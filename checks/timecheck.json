@@ -1,0 +1,29 @@
+[
+  {
+    "file": "V1_原片与模型同步.mp4",
+    "frames": 715,
+    "sourceFrames": 715,
+    "lastPTS": 23.8,
+    "maximum_time_difference_sec": 0.0,
+    "tracked": 704,
+    "gaps": 11
+  },
+  {
+    "file": "V2_原片与模型同步.mp4",
+    "frames": 2920,
+    "sourceFrames": 2919,
+    "lastPTS": 48.65,
+    "maximum_time_difference_sec": 0.0,
+    "tracked": 2532,
+    "gaps": 387
+  },
+  {
+    "file": "V3_原片与模型同步.mp4",
+    "frames": 1907,
+    "sourceFrames": 1907,
+    "lastPTS": 31.766667,
+    "maximum_time_difference_sec": 0.0,
+    "tracked": 1907,
+    "gaps": 0
+  }
+]

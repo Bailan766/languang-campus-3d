@@ -1,0 +1,46 @@
+name: Campus Pages
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: campus-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Fetch only the required release files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir payload
+          gh release download v2.0.0 --repo "$GITHUB_REPOSITORY" --dir payload --pattern 'v1-comparison.mp4' --pattern 'v2-comparison.mp4' --pattern 'v3-comparison.mp4' --pattern 'web-media.zip' --pattern 'languang-r2.glb'
+      - run: npm run build && npm run check
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy campus viewer
+        uses: actions/deploy-pages@v4
+        id: deployment

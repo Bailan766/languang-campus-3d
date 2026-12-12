@@ -1,0 +1,8 @@
+<dialog id="cinema" aria-labelledby="cinemaTitle">
+  <div class="cinemaHead"><strong id="cinemaTitle">原片与模型对照</strong><button id="dismiss">返回校园</button></div>
+  <video id="screen" aria-label="左侧原片、右侧简化校园；无声" controls playsinline muted preload="none"></video>
+  <div class="films" role="group" aria-label="选择对照视频">
+    <button data-film="1">V1　正面与运动区</button><button data-film="2">V2　校门与楼群</button><button data-film="3">V3　全校长拉远</button>
+  </div>
+  <div class="caption"><span id="filmHint" aria-live="polite"></span><a id="downloadFilm" download>下载当前视频</a></div>
+</dialog>

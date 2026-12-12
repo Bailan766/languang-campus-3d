@@ -1,0 +1,63 @@
+{
+  "testedOnLocalhost": true,
+  "subpath": "/languang-campus-3d/",
+  "initial": [
+    "index.html",
+    "plan.svg",
+    "viewer.js",
+    "campus.glb.gz"
+  ],
+  "videoOnFirstLoad": false,
+  "frames": [
+    {
+      "pos": [
+        12,
+        1
+      ],
+      "video": 17833333,
+      "display": 17833333,
+      "width": 896
+    },
+    {
+      "pos": [
+        1,
+        1
+      ],
+      "video": 7000000,
+      "display": 7000000,
+      "width": 896
+    },
+    {
+      "pos": [
+        5,
+        1
+      ],
+      "video": 32066667,
+      "display": 32066667,
+      "width": 896
+    }
+  ],
+  "videos": [
+    [
+      1920,
+      596,
+      48.666667
+    ],
+    [
+      1920,
+      596,
+      23.833333
+    ],
+    [
+      1920,
+      596,
+      31.783333
+    ]
+  ],
+  "errors": [],
+  "viewports": [
+    1366,
+    390,
+    320
+  ]
+}
