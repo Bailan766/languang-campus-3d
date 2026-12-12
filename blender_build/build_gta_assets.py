@@ -254,21 +254,21 @@ def build_sculpted_head(col, parent_torso, loc_on_torso, mat_face, mat_skin, mat
     _apply_hair_uv(hair_cap)
     smooth_subsurf(hair_cap, levels=2, apply_mod=True)
 
-    # 3. Continuous Sculpted Scalloped Forehead Fringe Curtain (zero comb gaps!)
+    # 3. Continuous Sculpted Dome-Hugging Forehead Fringe Curtain (rounded crown, zero flat hat!)
     fringe = new_mesh_obj("Hair_Fringe", col, mat_hair, parent=head)
     fbm = bmesh.new()
     n_u = 28
     top_rings = []
-    for vi, z_off in enumerate((0.232, 0.195, 0.156, 0.126)):
+    # Match ellipsoid skull radii at each height so hair flows smoothly out of rounded crown!
+    for vi, (z_off, rad_xy, rad_f) in enumerate(((0.228, 0.044, 0.044), (0.200, 0.088, 0.090), (0.162, 0.109, 0.112), (0.126, 0.108, 0.110))):
         row = []
         for ui in range(n_u):
             t = (ui / (n_u - 1)) * 2.0 - 1.0  # -1..+1 left-to-right temple
-            ang = t * 1.18
-            rad = 0.111 if vi < 2 else (0.113 if vi == 2 else 0.108)
-            x = math.sin(ang) * rad
-            y = math.cos(ang) * rad + (0.006 if vi == 2 else 0.0)
-            scallop = 0.010 * math.sin(ui * 1.9) if vi == 3 else 0.0
-            part_notch = 0.016 * math.exp(-((t / 0.16) ** 2)) if vi == 3 else 0.0
+            ang = t * 1.22
+            x = math.sin(ang) * rad_xy
+            y = math.cos(ang) * rad_f
+            scallop = 0.009 * math.sin(ui * 1.9) if vi == 3 else 0.0
+            part_notch = 0.015 * math.exp(-((t / 0.16) ** 2)) if vi == 3 else 0.0
             row.append((x, y, z_off + scallop + part_notch))
         top_rings.append(row)
     loft_rings(fbm, top_rings, cap_bottom=False, cap_top=False, closed_u=False)
@@ -418,7 +418,7 @@ def build_arm_and_hand(col, name, parent_torso, side, shoulder_loc, mat_sleeve, 
     link_obj(arm, col)
     arm.parent = parent_torso
     arm.location = Vector(shoulder_loc)
-    arm.rotation_euler = Euler((0.0, side * -0.11, 0.0))
+    arm.rotation_euler = Euler((0.0, side * 0.09, 0.0))
 
     sl_obj = new_mesh_obj(name + "_Sleeve", col, mat_sleeve, parent=arm)
     bm = bmesh.new()
@@ -645,18 +645,18 @@ def build_hero_jk_girl() -> None:
         ell_ring(-0.02, 0.132, 0.092, cy=0.0, segs=36, front_pinch=0.03),
         ell_ring(0.14, 0.118, 0.084, cy=0.004, segs=36, front_pinch=0.04),
         ell_ring(0.32, 0.148, 0.102, cy=0.008, segs=36, front_pinch=0.16),
-        ell_ring(0.45, 0.156, 0.096, cy=0.002, segs=36, front_pinch=0.06),
-        ell_ring(0.51, 0.095, 0.075, cy=0.0, segs=36),
+        ell_ring(0.43, 0.154, 0.094, cy=0.002, segs=36, front_pinch=0.05),
+        ell_ring(0.46, 0.068, 0.060, cy=0.0, segs=36),
     ]
     loft_rings(bm, rings, cap_bottom=True, cap_top=True)
     bm.to_mesh(t_obj.data)
     bm.free()
-    _apply_cylindrical_uv(t_obj, -0.02, 0.52)
+    _apply_cylindrical_uv(t_obj, -0.02, 0.47)
     smooth_subsurf(t_obj, levels=2, apply_mod=True)
 
     neck = new_mesh_obj("Torso_Neck", col, mat_skin, parent=torso)
     nbm = bmesh.new()
-    loft_rings(nbm, [ell_ring(0.48, 0.044, 0.044, cy=0.0, segs=24), ell_ring(0.60, 0.039, 0.039, cy=0.0, segs=24)])
+    loft_rings(nbm, [ell_ring(0.43, 0.043, 0.043, cy=0.0, segs=24), ell_ring(0.60, 0.038, 0.038, cy=0.0, segs=24)])
     nbm.to_mesh(neck.data)
     nbm.free()
     smooth_subsurf(neck, levels=1, apply_mod=True)

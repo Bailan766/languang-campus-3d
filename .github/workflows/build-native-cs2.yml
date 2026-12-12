@@ -155,11 +155,13 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path godot_bin, templates_tmp | Out-Null
-          curl.exe -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_win64.exe.zip"
+          curl.exe -fsSL --retry 4 --retry-delay 3 --ssl-no-revoke -o godot.zip "https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_win64.exe.zip"
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path godot.zip)) { throw "Failed to download Godot win64 zip" }
           tar.exe -xf godot.zip -C godot_bin
           Remove-Item godot.zip -Force
 
-          curl.exe -fsSL -o templates.zip "https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz"
+          curl.exe -fsSL --retry 4 --retry-delay 3 --ssl-no-revoke -o templates.zip "https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz"
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path templates.zip)) { throw "Failed to download Godot export templates" }
           tar.exe -xf templates.zip -C templates_tmp
           Remove-Item templates.zip -Force
 
