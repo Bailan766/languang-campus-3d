@@ -1,4 +1,4 @@
-# 蓝光中学 3D 数字孪生与 CS2 级实景校园 — 开发者完整交接文档 (`v4.1.0`)
+# 蓝光中学 3D 数字孪生与圣安地列斯级双端开放世界 — 开发者完整交接文档 (`v5.0.0`)
 
 > 本文档面向接手本项目的二次开发人员，覆盖 **仓库/目录地图、像素-三维-航拍相机数学坐标系、云端 Blender 4.2 建模/烘焙/音频管线、Godot 4.3 Forward+ 模块化原生引擎、WebGL 版结构、GitHub Actions 纯云端 CI/CD、显卡驱动层与引擎层性能优化手册、二次开发实操指南以及避坑清单**。
 
@@ -18,7 +18,8 @@
 | `v2.1.0` | Three.js + Vite | 1P/3P `LGZX` 校服角色、82 张实拍细节、离线单 HTML | `全校第一人称_R2/` & Release `v2.1.0` |
 | `v3.0.0` | Blender 4.2 + Godot 4.3 | 去周围假建筑 `X`、阴天柔光 PBR、21 镜头 5143 帧航拍、Win64 `.exe` | Release `v3.0.0` |
 | `v4.0.0` | 模块化 Godot + Shader | 抖音张拉膜校门/校名墙、可进门厅与 101 教室、Ray-AO、晚自习夜景、声景/投篮/雷达/拍照/卷帘 | Release `v4.0.0` |
-| **`v4.1.0`** | **全修 + 稳帧 + 监控版** | **修 4 项 Bug、3D 窗台/屋顶/门柱/篮架精雕、动态 FSR 稳 60+ FPS、实时 GPU/CPU/1%低帧监控** | **Release `v4.1.0`（当前主线）** |
+| **`v4.1.0`** | **全修 + 稳帧 + 监控版** | **修 4 项 Bug、3D 窗台/屋顶/门柱/篮架精雕、动态 FSR 稳 60+ FPS、实时 GPU/CPU/1%低帧监控** | **Release `v4.1.0`** |
+| **`v5.0.0`** | **双端 GTA 圣安地列斯旗舰版** | **Poly Haven CC0 高清 PBR、5x 精雕双女主+男生 GLB、6 台可驾载具（氮气/飘移）、4 大校园 FM 电台、8 大 GTA 任务、20 校徽/5星通缉/巡逻追缉、Win64 `.exe` + Android 骁龙专优 `arm64-v8a` `.apk`** | **Release `v5.0.0`（当前最新主线）** |
 
 - **原始素材与本地工程目录 (`D:\蓝光3d\`)**：
   - `D:\蓝光3d\照片实拍\`：82 张校园地面与建筑实拍照片（校门、主楼字牌、连廊、`三字经`、`每天四问`文化牌、校服、广场等）。
@@ -208,3 +209,14 @@
 8. **Godot 内置字体缺中文**：所有新建 `Control` / `Theme`（含 `RadarMapControl` 与 `AerialSync`）务必绑定 `SystemFont`（`Microsoft YaHei UI`），切忌使用 `ThemeDB.fallback_font` 绘制中文。
 9. **材质关键字过宽污染夜景**：匹配玻璃发光务必严格限定 `.to_lower().contains("glass")`，切勿包含 `blue` 或 `aqua`（否则主楼蓝立柱和双跨蓝弧顶体育馆会在夜景整块发白光）。
 10. **Windows 终端与 GitHub YAML 细节**：本地 Windows PowerShell 5.1 不支持 `&&`，需用 `;` 与 `$LASTEXITCODE`；在 GitHub Actions `pwsh` 多行脚本写入批处理文件时，优先用数组 `-join "\`r\`n"` 而非易因缩进报错的 `@'...'@` Here-String。
+11. **Godot 4.3 Android 移动端纯云端打包踩坑总结 (`v5.0.0`)**：
+    - `project.godot` 必须显式配置 `renderer/rendering_method.mobile="mobile"` 与 `textures/vram_compression/import_etc2_astc=true`（否则 Android `--export-debug` 会拒绝导出）；
+    - `ubuntu-latest` CI 里写入 `~/.config/godot/editor_settings-4.3.tres` 时禁止在 YAML heredoc 内保留行首空格缩进，推荐用 `python3` 脚本零缩进写出并注入 `$ANDROID_HOME`、`$JAVA_HOME` 及 `keytool` 生成的 `debug.keystore`；
+    - Windows Runner 下载 `Godot` 安装包建议携带 `curl.exe --ssl-no-revoke --retry 4` 规避 Runner 偶发证书吊销服务器超时 (`0x80092013`)；
+    - Blender 雕塑造型的车辆车体务必使用 `AutoBevel` 而非对单一 8 顶点立方体直接施用 `SUBSURF`（否则 Catmull-Clark 会把车体缩成球芯浮在车窗里）；人物刘海与肩臀接口采用紧贴发冠的连续渐变片与关节咬合重叠设计。
+
+---
+
+## 10. `v5.0.0` 双端 GTA 新增模块速查（Win64 + Android Snapdragon）
+- **云端资产脚本 (`blender_build/`)**：`fetch_cc0_pbr.py`（Poly Haven CC0 砖墙/石板/沥青/草地/木纹 + 2K 天空 HDRI）、`gen_character_textures.py`（2048px 精细眼眸与双红杠 JK 贴图/车牌）、`build_gta_assets.py`（3 位高精雕塑角色 + 6 台倒角 GTA 载具 + 3 张 Cycles 校验图）。
+- **核心玩法脚本 (`godot-campus/scripts/`)**：`character_visual.gd`（4 款角色切换与发丝飘动）、`vehicle_system.gd`（6 载具驾驶/氮气/飘移烟雾/空投召唤）、`campus_npcs.gd`（全校巡逻学生）、`gta_rpg_system.gd`（金钱/生命/体能/5星通缉/警灯巡逻车/20枚黄金校徽与 `user://languang_sa_save.json` 存档）、`gta_missions.gd`（8 大 GTA 任务 + 3D 头顶 GPS 箭头）、`gta_radio.gd`（4 套 FM 校园电台）、`gta_menu_overlay.gd`（`F1`/`I` 控制中心：全校交互地图 GPS/刷车库/作弊码/骁龙画质）、`mobile_touch_hud.gd`（多指虚拟摇杆与触控按键，Android 自动激活，`F4` 键 PC 可预览）。
