@@ -334,9 +334,9 @@ def add_walkable_rooms(detail_col):
     # Main Lobby cavity: px 764..799, pz 638..658, height 1.15m..4.35m (top of main steps = 1.155m)
     lb_p0 = px_to_blender_m(764, 1.15, 658)
     lb_p1 = px_to_blender_m(799, 4.35, 638)
-    # West Wing Classroom 101 cavity: px 480..512, pz 760..791, height 0.08m..3.50m
-    cr_p0 = px_to_blender_m(480, 0.08, 791)
-    cr_p1 = px_to_blender_m(512, 3.50, 760)
+    # West Wing Classroom 101 cavity: px 479..514, pz 759..792.5, height 0.08m..3.52m
+    cr_p0 = px_to_blender_m(479, 0.08, 792.5)
+    cr_p1 = px_to_blender_m(514, 3.52, 759)
 
     for ob in list(bpy.context.scene.objects):
         if ob.type != 'MESH':
@@ -422,11 +422,9 @@ def add_walkable_rooms(detail_col):
         cr_obj.data.materials.append(m)
     detail_col.objects.link(cr_obj)
 
-    # Classroom Front Chalkboard & Red-Gold Slogan Banner (on west wall facing +X / +90 deg? Let's check yaw!)
-    # Textured plane local quad spans X in (-hw, +hw), Z in (-hh, +hh), normal faces -Y (south).
-    # Rotate yaw=-90 deg around Z -> -Y rotates to +X (into the classroom)!
-    make_textured_plane('Classroom_Chalkboard', signs / 'classroom_chalkboard.png', 480.55, 1.58, 774.5, 4.4, 1.38, -90.0, detail_col, height_is_meters=True)
-    make_textured_plane('Classroom_SloganBanner', signs / 'classroom_slogan.png', 480.58, 2.65, 774.5, 4.8, 0.56, -90.0, detail_col, height_is_meters=True)
+    # Classroom Front Chalkboard & Red-Gold Slogan Banner (yaw=+90 deg -> front normal points +X into classroom!)
+    make_textured_plane('Classroom_Chalkboard', signs / 'classroom_chalkboard.png', 480.55, 1.58, 774.5, 4.4, 1.38, 90.0, detail_col, height_is_meters=True)
+    make_textured_plane('Classroom_SloganBanner', signs / 'classroom_slogan.png', 480.58, 2.65, 774.5, 4.8, 0.56, 90.0, detail_col, height_is_meters=True)
 
     # ---- 4. Pivotable Doors (Origin at Hinge Edge for Godot E-Key Animation!) ----
     def create_hinge_door(obj_name, hinge_px, h_bottom_m, hinge_pz, width_m, height_m, is_glass_door):
@@ -1114,8 +1112,8 @@ def render_verification_stills_and_mp4(scene, sun, world_bg):
         if k in ('glass', 'blue', 'aqua'):
             changed_mats.append((m, bsdf.inputs['Emission Strength'].default_value,
                                  tuple(bsdf.inputs['Emission Color'].default_value)))
-            bsdf.inputs['Emission Color'].default_value = (1.0, 0.93, 0.78, 1.0)
-            bsdf.inputs['Emission Strength'].default_value = 2.6
+            bsdf.inputs['Emission Color'].default_value = (1.0, 0.90, 0.72, 1.0)
+            bsdf.inputs['Emission Strength'].default_value = 0.72
         elif k == 'Mat_LampBulb':
             changed_mats.append((m, bsdf.inputs['Emission Strength'].default_value,
                                  tuple(bsdf.inputs['Emission Color'].default_value)))
@@ -1141,7 +1139,7 @@ def render_verification_stills_and_mp4(scene, sun, world_bg):
             bsdf.inputs['Emission Strength'].default_value = old_s
             bsdf.inputs['Emission Color'].default_value = old_c
 
-    # 7: 80-frame V3 shot 20 Cycles highlight sequence (768x432 @ 10 samples + OIDN -> CI turns into 10s 1280x720 MP4)
+    # 7: 48-frame V3 shot 20 Cycles highlight sequence (640x360 @ 8 samples + OIDN -> CI encodes smooth 8s 720p MP4)
     tracks_path = DATA_R2 / '航拍相机.json'
     if tracks_path.is_file():
         seq = json.loads(tracks_path.read_text(encoding='utf8'))
@@ -1149,14 +1147,14 @@ def render_verification_stills_and_mp4(scene, sun, world_bg):
         poses = sh['pose']
         mp4_dir = OUT / 'mp4_frames'
         mp4_dir.mkdir(exist_ok=True)
-        scene.render.resolution_x = 768
-        scene.render.resolution_y = 432
-        scene.cycles.samples = 10
-        scene.cycles.max_bounces = 4
+        scene.render.resolution_x = 640
+        scene.render.resolution_y = 360
+        scene.cycles.samples = 8
+        scene.cycles.max_bounces = 3
         scene.cycles.diffuse_bounces = 2
         scene.render.image_settings.file_format = 'PNG'
         cam_obj.rotation_mode = 'QUATERNION'
-        n_frames = 80
+        n_frames = 48
         idxs = [int(round(i * (len(poses) - 1) / (n_frames - 1))) for i in range(n_frames)]
         for fi, pi in enumerate(idxs):
             q = poses[pi]
@@ -1167,7 +1165,7 @@ def render_verification_stills_and_mp4(scene, sun, world_bg):
             cam_data.lens = q[6] * 36.0 / 800.0
             scene.render.filepath = str(mp4_dir / f'frame_{fi:04d}.png')
             bpy.ops.render.render(write_still=True)
-        print(f'Rendered {n_frames} Cycles frames for 10s aerial MP4 showcase.')
+        print(f'Rendered {n_frames} Cycles frames for 8s aerial MP4 showcase.')
 
 
 def add_aerial_cameras_to_blend(scene):

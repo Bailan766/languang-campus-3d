@@ -50,9 +50,9 @@ jobs:
           ./blender-4.2.3-linux-x64/blender --background --python-exit-code 1 \
             --python blender_build/build_campus_hq.py -- payload . tex_work blender_out
 
-      - name: Encode 10s 720p/24fps Cycles Aerial Showcase MP4 & cleanup raw frames
+      - name: Encode 8s 720p/24fps Cycles Aerial Showcase MP4 & cleanup raw frames
         run: |
-          ffmpeg -y -framerate 8 -i blender_out/mp4_frames/frame_%04d.png \
+          ffmpeg -y -framerate 6 -i blender_out/mp4_frames/frame_%04d.png \
             -vf "framerate=fps=24,scale=1280:720:flags=lanczos" \
             -c:v libx264 -pix_fmt yuv420p -crf 20 -preset medium -movflags +faststart \
             blender_out/cycles_aerial_showcase_v4.mp4
