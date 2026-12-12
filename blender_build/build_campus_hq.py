@@ -386,9 +386,9 @@ def add_walkable_rooms(detail_col):
     add_box_mesh(bm, 479.5, 512.5, 0.08, 3.40, 759.5, 760.6, 1)  # North wall (clean plaster lining)
     add_box_mesh(bm, 479.5, 480.6, 0.08, 3.40, 760.0, 789.0, 1)  # West podium/chalkboard wall
     add_box_mesh(bm, 511.4, 512.5, 0.08, 3.40, 760.0, 789.0, 1)  # East rear wall
-    add_box_mesh(bm, 480.0, 503.0, 0.08, 3.40, 786.6, 788.4, 1)  # Thick south drywall lining (hides any outer brick sliver!)
-    add_box_mesh(bm, 509.0, 512.0, 0.08, 3.40, 786.6, 788.4, 1)  # South wall right of door
-    add_box_mesh(bm, 503.0, 509.0, 2.52, 3.40, 786.6, 788.4, 2)  # Transom above classroom door
+    add_box_mesh(bm, 480.0, 503.0, 0.08, 3.40, 785.2, 787.0, 1)  # South drywall lining inside outer brick face
+    add_box_mesh(bm, 509.0, 512.0, 0.08, 3.40, 785.2, 787.0, 1)  # South wall right of door
+    add_box_mesh(bm, 503.0, 509.0, 2.52, 3.40, 785.2, 787.0, 2)  # Transom above classroom door
     # North-wall bright simulated daylight classroom window bay (px 488..506)
     add_box_mesh(bm, 488.0, 506.0, 1.05, 2.65, 760.5, 760.8, 7)
     add_box_mesh(bm, 487.8, 506.2, 0.98, 1.05, 760.4, 761.0, 2)  # Window sill
@@ -426,9 +426,9 @@ def add_walkable_rooms(detail_col):
         cr_obj.data.materials.append(m)
     detail_col.objects.link(cr_obj)
 
-    # Classroom Front Chalkboard & Red-Gold Slogan Banner (yaw=+90 deg -> front normal points +X into classroom!)
-    make_textured_plane('Classroom_Chalkboard', signs / 'classroom_chalkboard.png', 480.55, 1.58, 774.5, 4.4, 1.38, 90.0, detail_col, height_is_meters=True)
-    make_textured_plane('Classroom_SloganBanner', signs / 'classroom_slogan.png', 480.58, 2.65, 774.5, 4.8, 0.56, 90.0, detail_col, height_is_meters=True)
+    # Classroom Front Chalkboard & Red-Gold Slogan Banner (placed at px 480.88 strictly inside west drywall!)
+    make_textured_plane('Classroom_Chalkboard', signs / 'classroom_chalkboard.png', 480.88, 1.58, 774.5, 4.4, 1.38, 90.0, detail_col, height_is_meters=True)
+    make_textured_plane('Classroom_SloganBanner', signs / 'classroom_slogan.png', 480.90, 2.65, 774.5, 4.8, 0.56, 90.0, detail_col, height_is_meters=True)
 
     # ---- 4. Pivotable Doors (Origin at Hinge Edge for Godot E-Key Animation!) ----
     def create_hinge_door(obj_name, hinge_px, h_bottom_m, hinge_pz, width_m, height_m, is_glass_door):
@@ -447,7 +447,7 @@ def add_walkable_rooms(detail_col):
         return ob
 
     create_hinge_door('Door_MainLobby', 777.0, 1.15, 655.7, 2.85, 2.48, True)
-    create_hinge_door('Door_Classroom1', 503.0, 0.08, 788.6, 1.90, 2.40, False)
+    create_hinge_door('Door_Classroom1', 503.0, 0.08, 786.1, 1.90, 2.40, False)
 
 
 def add_southeast_gate_and_lights(detail_col):
@@ -707,8 +707,8 @@ def add_v41_architectural_polish(detail_col):
 
     # 3. Batched Campus_PlazaGateMicro (portico stone columns, stair planters, plaza benches, electric gate, court backboards)
     bm_p = bmesh.new()
-    # 6 Main Building Portico stone columns matching Douyin square column design (px 744..819, pz 665.2)
-    for col_px in (744, 759, 774, 789, 804, 819):
+    # 4 Main Building Portico stone columns placed between the 4 red lanterns (lanterns at 760, 774.5, 788.5, 803)
+    for col_px in (747, 767, 796, 816):
         box(bm_p, col_px, 2.95, 665.2, 0.68, 0.68, 3.6, 0)
     # Granite planter beds & greenery flanking main building stairs
     for pl_px in (726, 837):

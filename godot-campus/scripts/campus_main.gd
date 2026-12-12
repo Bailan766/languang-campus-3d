@@ -933,9 +933,9 @@ func _is_blocked(wx: float, wz: float, fy: float) -> bool:
 	if interactions.lobby_door_open and px >= 777.5 and px <= 785.5 and pz >= 654.2 and pz <= 657.2:
 		return false
 
-	if px >= 480.9 and px <= 511.1 and pz >= 760.8 and pz <= 787.9:
+	if px >= 481.0 and px <= 511.1 and pz >= 760.8 and pz <= 785.0:
 		return false
-	if interactions.classroom_door_open and px >= 503.4 and px <= 508.6 and pz >= 787.2 and pz <= 790.2:
+	if interactions.classroom_door_open and px >= 503.4 and px <= 508.6 and pz >= 784.6 and pz <= 790.2:
 		return false
 
 	var r := 0.36
