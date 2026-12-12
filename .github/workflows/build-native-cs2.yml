@@ -179,7 +179,14 @@ jobs:
             throw "Godot --import detected script or shader errors!"
           }
 
-          $expOut = & .\godot_bin\Godot_v4.3-stable_win64_console.exe --headless --path godot-campus --export-release "Windows Desktop" "../build/LanguangCampusCS2.exe" 2>&1 | Out-String
+          New-Item -ItemType Directory -Force -Path "$env:LOCALAPPDATA\Godot" | Out-Null
+          $expOut = ""
+          for ($try = 1; $try -le 2; $try++) {
+            $expOut = & .\godot_bin\Godot_v4.3-stable_win64_console.exe --headless --path godot-campus --export-release "Windows Desktop" "../build/LanguangCampusCS2.exe" 2>&1 | Out-String
+            if ($LASTEXITCODE -eq 0) { break }
+            Write-Warning "Win64 export attempt $try exited $LASTEXITCODE, retrying once..."
+            Start-Sleep -Seconds 3
+          }
           Write-Host $expOut
           if ($LASTEXITCODE -ne 0) { throw "Godot --export-release exited with $LASTEXITCODE" }
           if ($expOut -match 'SCRIPT ERROR:|Parse Error:|Failed to load script|SHADER ERROR') {
