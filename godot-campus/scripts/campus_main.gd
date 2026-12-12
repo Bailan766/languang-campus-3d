@@ -360,7 +360,11 @@ func _load_campus_and_trees() -> void:
 				mm.set_instance_color(j, palette[idx % palette.size()])
 			var mmi := MultiMeshInstance3D.new()
 			mmi.multimesh = mm
-			var is_leaf := part_mesh.resource_name.contains("Lush") or (part_mesh.get_surface_count() > 0 and part_mesh.surface_get_material(0) is ShaderMaterial and (part_mesh.surface_get_material(0) as ShaderMaterial).get_shader_parameter("is_foliage"))
+			var is_leaf: bool = part_mesh.resource_name.contains("Lush")
+			if not is_leaf and part_mesh.get_surface_count() > 0:
+				var sm_chk := part_mesh.surface_get_material(0) as ShaderMaterial
+				if sm_chk != null:
+					is_leaf = bool(sm_chk.get_shader_parameter("is_foliage"))
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if is_leaf else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mmi.visibility_range_end = 275.0
 			add_child(mmi)

@@ -7,13 +7,19 @@ on:
         description: "GitHub Release tag to publish"
         required: true
         default: "v4.1.0"
+      reuse_blender_run_id:
+        description: "Optional Run ID to reuse blender-hq-assets-v4 artifact (fast 60s Godot rebuild)"
+        required: false
+        default: ""
 
 permissions:
+  actions: read
   contents: write
 
 jobs:
   blender_bake:
     name: "1. Blender 4.2.3 LTS Sculpt, Ray-AO, Audio & Cycles Verification"
+    if: ${{ inputs.reuse_blender_run_id == '' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -78,16 +84,28 @@ jobs:
   godot_build:
     name: "2. Compile Modular Win64 Forward+ Client (Godot 4.3)"
     needs: blender_bake
+    if: ${{ always() && (needs.blender_bake.result == 'success' || (needs.blender_bake.result == 'skipped' && inputs.reuse_blender_run_id != '')) }}
     runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download Blender v4 assets & WAV audio
+      - name: Download Blender v4 assets & WAV audio (current run)
+        if: ${{ inputs.reuse_blender_run_id == '' }}
         uses: actions/download-artifact@v4
         with:
           name: blender-hq-assets-v4
           path: blender_out
+
+      - name: Reuse Blender v4 assets & WAV audio from Run ID
+        if: ${{ inputs.reuse_blender_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path blender_out | Out-Null
+          gh run download "${{ inputs.reuse_blender_run_id }}" -n blender-hq-assets-v4 -D blender_out
+          Get-ChildItem blender_out | Select-Object Name, Length
 
       - name: Stage GLBs, audio WAVs & R2 coordinate/aerial data into Godot project
         shell: pwsh
@@ -124,14 +142,25 @@ jobs:
           }
           .\godot_bin\Godot_v4.3-stable_win64_console.exe --version
 
-      - name: Headless import assets/shaders & export Windows x64 Release
+      - name: Headless import assets/shaders & export Windows x64 Release (with strict error gate)
         shell: pwsh
         run: |
-          .\godot_bin\Godot_v4.3-stable_win64_console.exe --headless --path godot-campus --import
+          $impOut = & .\godot_bin\Godot_v4.3-stable_win64_console.exe --headless --path godot-campus --import 2>&1 | Out-String
+          Write-Host $impOut
+          if ($LASTEXITCODE -ne 0) { throw "Godot --import exited with $LASTEXITCODE" }
           if (-not (Test-Path "godot-campus\.godot\imported")) {
             throw "Godot headless import did not create .godot/imported!"
           }
-          .\godot_bin\Godot_v4.3-stable_win64_console.exe --headless --path godot-campus --export-release "Windows Desktop" "../build/LanguangCampusCS2.exe"
+          if ($impOut -match 'SCRIPT ERROR:|Parse Error:|Failed to load script|SHADER ERROR') {
+            throw "Godot --import detected script or shader errors!"
+          }
+
+          $expOut = & .\godot_bin\Godot_v4.3-stable_win64_console.exe --headless --path godot-campus --export-release "Windows Desktop" "../build/LanguangCampusCS2.exe" 2>&1 | Out-String
+          Write-Host $expOut
+          if ($LASTEXITCODE -ne 0) { throw "Godot --export-release exited with $LASTEXITCODE" }
+          if ($expOut -match 'SCRIPT ERROR:|Parse Error:|Failed to load script|SHADER ERROR') {
+            throw "Godot --export-release detected script or shader errors!"
+          }
           if (-not (Test-Path "build\LanguangCampusCS2.exe") -or -not (Test-Path "build\LanguangCampusCS2.pck")) {
             throw "Godot export failed: exe or pck missing!"
           }
@@ -212,17 +241,28 @@ jobs:
           retention-days: 7
 
   publish_release:
-    name: "3. Publish GitHub Release v4.0.0"
+    name: "3. Publish GitHub Release v4.1.0"
     needs: [blender_bake, godot_build]
+    if: ${{ always() && needs.godot_build.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download build artifacts
+      - name: Download build artifacts (full run)
+        if: ${{ inputs.reuse_blender_run_id == '' }}
         uses: actions/download-artifact@v4
         with:
           path: dist_artifacts
+
+      - name: Download Godot + reused Blender artifacts
+        if: ${{ inputs.reuse_blender_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dist_artifacts/godot-win64-release-v4 dist_artifacts/blender-hq-assets-v4
+          gh run download "${{ github.run_id }}" -n godot-win64-release-v4 -D dist_artifacts/godot-win64-release-v4
+          gh run download "${{ inputs.reuse_blender_run_id }}" -n blender-hq-assets-v4 -D dist_artifacts/blender-hq-assets-v4
 
       - name: Create or update GitHub Release
         env:
