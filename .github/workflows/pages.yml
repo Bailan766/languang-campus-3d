@@ -19,12 +19,13 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Fetch only the required release files
+      - name: Fetch release assets (v2.0.0 core + v2.1.0 roaming assets)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir payload
+          mkdir -p payload
           gh release download v2.0.0 --repo "$GITHUB_REPOSITORY" --dir payload --pattern 'v1-comparison.mp4' --pattern 'v2-comparison.mp4' --pattern 'v3-comparison.mp4' --pattern 'web-media.zip' --pattern 'languang-r2.glb'
+          gh release download v2.1.0 --repo "$GITHUB_REPOSITORY" --dir payload --pattern 'walk-assets-v2.1.0.zip'
       - run: npm run build && npm run check
       - uses: actions/upload-pages-artifact@v4
         with:

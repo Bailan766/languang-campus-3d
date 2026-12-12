@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <meta name="campus-version" content="v2.1.0">
+  <link rel="icon" href="data:,">
+  <title>蓝光中学 · 全校第一/第三人称漫游 R2</title>
+  <style>@@STYLES@@</style>
+</head>
+<body>
+  <canvas id="scene-canvas" tabindex="0" aria-label="蓝光中学全校第一与第三人称三维漫游场景"></canvas>
+  <div id="crosshair" class="hud-el" aria-hidden="true"></div>
+
+  <header class="hud-top hud-el">
+    <div class="hud-group glass-bar">
+      <a href="../" style="color:#ecc274;text-decoration:none;font-weight:700;font-size:12.5px;padding:4px 7px;border-radius:6px;background:rgba(255,255,255,0.08);white-space:nowrap;" title="返回蓝光中学全校三维总览">← 总览</a>
+      <span class="brand-chip">蓝光 R2</span>
+      <select id="spawn-select" aria-label="传送到校园地标"></select>
+      <button type="button" id="view-btn" title="按 C 切换第一/第三人称视角">第一人称</button>
+      <button type="button" id="mode-btn" title="按 V 切换行走或飞行模式">地面行走</button>
+      <button type="button" id="speed-btn" title="按 Tab 切换步速">速度：漫步</button>
+    </div>
+
+    <div class="compass-pill glass-bar">
+      <span id="compass-dir">北 N</span>
+      <span id="compass-deg">000°</span>
+      <span id="zone-name">主楼广场</span>
+      <span id="altitude-tag">海拔 0.11m</span>
+      <span id="gpu-tag" style="font-size:11px;color:#7cf2a6;">GPU</span>
+      <span id="fps-tag" style="font-size:11px;color:#8ee6a8;font-variant-numeric:tabular-nums;">-- FPS</span>
+    </div>
+
+    <div class="hud-group glass-bar">
+      <select id="time-select" aria-label="光照时间">
+        <option value="morning" selected>上午晴空</option>
+        <option value="noon">正午明朗</option>
+        <option value="dusk">金色黄昏</option>
+      </select>
+      <select id="quality-select" aria-label="画质与显卡档位">
+        <option value="ultra">独显高精</option>
+        <option value="high">精细阴影</option>
+        <option value="standard" selected>标准均衡</option>
+        <option value="low">省电无影</option>
+      </select>
+      <div class="layers-wrap">
+        <button type="button" id="layers-btn">图层</button>
+        <div id="layers-menu" class="layers-menu">
+          <label style="justify-content:space-between;">
+            <span>树木模式</span>
+            <select id="tree-mode-select" style="padding:3px 6px;font-size:12px;">
+              <option value="real" selected>写实三维树</option>
+              <option value="r2">R2 球冠树</option>
+              <option value="off">隐藏树木</option>
+            </select>
+          </label>
+          <label><input type="checkbox" id="toggle-details" checked> 实拍校园细节</label>
+          <label><input type="checkbox" id="toggle-outside" checked> 校外远景 (X)</label>
+          <label><input type="checkbox" id="toggle-bob" checked> 行走步态晃动</label>
+        </div>
+      </div>
+      <button type="button" id="shot-btn">截图</button>
+      <button type="button" id="fullscreen-btn">全屏</button>
+      <button type="button" id="pause-btn" title="Esc 打开菜单">菜单</button>
+    </div>
+  </header>
+
+  <aside class="zone-card glass-bar hud-el">
+    <div id="zone-note">正对主楼中段玻璃门厅、顶部金球与升旗台，向前可直达主楼六级台阶。</div>
+    <div id="lock-tip">拖动或双击锁定视角 · C 切换1P/3P · 滚轮缩放 · Esc 暂停</div>
+  </aside>
+
+  <section class="minimap-box glass-bar hud-el" aria-label="校园平面小地图">
+    <div class="minimap-head">
+      <span>校园小地图（点击放大/传送）</span>
+      <button type="button" id="map-close">收起</button>
+    </div>
+    <canvas id="minimap-canvas" width="420" height="328"></canvas>
+  </section>
+
+  <div class="touch-controls hud-el">
+    <div id="joystick" aria-label="移动摇杆"></div>
+    <div class="touch-actions">
+      <button type="button" id="touch-view">3P</button>
+      <button type="button" id="touch-fly">飞行</button>
+      <button type="button" id="touch-jump">跳跃</button>
+    </div>
+  </div>
+
+  <div id="overlay">
+    <div class="welcome-card">
+      <div class="welcome-head">
+        <svg viewBox="0 0 48 48" aria-hidden="true">
+          <rect width="48" height="48" rx="10" fill="#15516a"/>
+          <g fill="none" stroke="#fefdf9" stroke-width="2">
+            <path d="M5 37h38M8 37V18h10m12 0h10v19M18 37V13h12v24M12 23h3m-3 5h3m18-5h3m-3 5h3M22 18v14m4-14v14"/>
+          </g>
+          <circle cx="24" cy="9" r="3" fill="#f4bf6e"/>
+        </svg>
+        <div>
+          <h1>蓝光中学 · 全校第一 / 第三人称漫游</h1>
+          <p>R2 航拍校正模型 · 82 张实拍细节还原 · 独显高精渲染（v2.1.0）</p>
+        </div>
+      </div>
+
+      <div id="load-status">正在初始化三维场景与检测显卡…</div>
+      <div style="display:flex;gap:10px;">
+        <button type="button" id="enter-btn" disabled style="flex:1;">正在加载模型…</button>
+        <button type="button" id="enter-3p-btn" disabled style="flex:1;padding:13px 16px;border:1px solid rgba(236,194,116,0.55);border-radius:10px;background:rgba(21,81,106,0.88);color:#fff;font-size:15px;font-weight:700;font-family:inherit;cursor:pointer;">第三人称校服进入</button>
+      </div>
+
+      <div class="section-label">快捷传送出生点（点击直达）</div>
+      <div id="quick-spawns"></div>
+
+      <div class="keys-grid">
+        <div><b>WASD / 方向键</b>：前后左右行走</div>
+        <div><b>鼠标 / 滚轮</b>：环顾四周 / 3P 拉近拉远</div>
+        <div><b>C</b>：第一人称 ↔ 第三人称无缝切换</div>
+        <div><b>V</b>：地面行走 ↔ 自由飞行切换</div>
+        <div><b>Shift / Tab</b>：奔跑 / 切换步速</div>
+        <div><b>Space / M / H / Esc</b>：跳跃 / 小地图 / 隐藏 / 菜单</div>
+      </div>
+    </div>
+  </div>
+
+  <script>@@PAYLOAD@@</script>
+  <script>@@BUNDLE@@</script>
+</body>
+</html>
