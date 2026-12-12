@@ -146,10 +146,10 @@ def build_realistic_material(mat):
         return tile_m
 
     if name in ('glass', 'blue', 'aqua'):
-        col_map = {'glass': (0.14, 0.24, 0.34, 1.0), 'blue': (0.11, 0.22, 0.36, 1.0), 'aqua': (0.24, 0.44, 0.56, 1.0)}
+        col_map = {'glass': (0.07, 0.13, 0.19, 1.0), 'blue': (0.09, 0.19, 0.31, 1.0), 'aqua': (0.18, 0.36, 0.46, 1.0)}
         bsdf.inputs['Base Color'].default_value = col_map[name]
-        bsdf.inputs['Roughness'].default_value = 0.08
-        bsdf.inputs['Metallic'].default_value = 0.35
+        bsdf.inputs['Roughness'].default_value = 0.06
+        bsdf.inputs['Metallic'].default_value = 0.52
         return 3.0
 
     if name == 'dark':
@@ -407,40 +407,64 @@ def build_tree_template_meshes():
     sy = 1.0 / max(0.01, b['height'])
     sz = 1.0 / max(0.01, b['depth'])
 
-    decimate_ratios = {0: 1.0, 1: 0.20, 2: 0.45}
     part_meshes = []
     for idx, part in enumerate(lod['meshes']):
         pos = np.frombuffer(base64.b64decode(part['position']), dtype='<f4').reshape(-1, 3)
         uvs = np.frombuffer(base64.b64decode(part['uv']), dtype='<f4').reshape(-1, 2)
         indices = np.frombuffer(base64.b64decode(part['indices']), dtype='<u4').reshape(-1, 3)
 
-        verts = [(float(p[0] * sx), float(-p[2] * sz), float(p[1] * sy)) for p in pos]
-        faces = [(int(f[0]), int(f[1]), int(f[2])) for f in indices]
+        # Convert Y-up glTF coords -> Z-up Blender coords normalized to unit bounds
+        pts = np.stack([pos[:, 0] * sx, -pos[:, 2] * sz, pos[:, 1] * sy], axis=1)
 
-        mesh = bpy.data.meshes.new(f'TreePart_{idx}')
-        mesh.from_pydata(verts, [], faces)
-        mesh.uv_layers.new(name='UVMap')
-        uv_data = mesh.uv_layers.active.data
-        for poly in mesh.polygons:
-            for li in poly.loop_indices:
-                vi = mesh.loops[li].vertex_index
-                uv_data[li].uv = (float(uvs[vi][0]), float(1.0 - uvs[vi][1]))
-        mesh.update()
-        mesh.materials.append(mats[part['material']])
-
-        ratio = decimate_ratios.get(part['material'], 1.0)
-        if ratio < 0.99:
-            tmp = bpy.data.objects.new(f'_TmpDecimate_{idx}', mesh)
-            bpy.context.scene.collection.objects.link(tmp)
-            mod = tmp.modifiers.new('Decimate', 'DECIMATE')
-            mod.ratio = ratio
-            deps = bpy.context.evaluated_depsgraph_get()
-            eval_obj = tmp.evaluated_get(deps)
-            new_mesh = bpy.data.meshes.new_from_object(eval_obj)
-            new_mesh.name = f'TreePart_{idx}_Opt'
-            bpy.data.objects.remove(tmp, do_unlink=True)
-            bpy.data.meshes.remove(mesh, do_unlink=True)
-            mesh = new_mesh
+        if part['material'] == 1:
+            # Disconnected leaf cards: NEVER run Collapse Decimate (it shreds leaves into bare twigs)!
+            # Keep 34% of intact leaf triangles (~5,100 lush cards) and scale each card 1.65x around its centroid.
+            keep = indices[::3]
+            tri_pts = pts[keep]                           # (N, 3, 3)
+            tri_uvs = uvs[keep]                           # (N, 3, 2)
+            centroids = tri_pts.mean(axis=1, keepdims=True)
+            tri_pts = centroids + (tri_pts - centroids) * 1.68
+            n_tri = len(keep)
+            flat_pts = tri_pts.reshape(-1, 3)
+            flat_uvs = tri_uvs.reshape(-1, 2)
+            verts = [tuple(map(float, p)) for p in flat_pts]
+            faces = [(i * 3, i * 3 + 1, i * 3 + 2) for i in range(n_tri)]
+            mesh = bpy.data.meshes.new(f'TreePart_{idx}_Lush')
+            mesh.from_pydata(verts, [], faces)
+            mesh.uv_layers.new(name='UVMap')
+            uv_data = mesh.uv_layers.active.data
+            for poly in mesh.polygons:
+                for li in poly.loop_indices:
+                    vi = mesh.loops[li].vertex_index
+                    uv_data[li].uv = (float(flat_uvs[vi][0]), float(1.0 - flat_uvs[vi][1]))
+            mesh.update()
+            mesh.materials.append(mats[part['material']])
+        else:
+            verts = [tuple(map(float, p)) for p in pts]
+            faces = [(int(f[0]), int(f[1]), int(f[2])) for f in indices]
+            mesh = bpy.data.meshes.new(f'TreePart_{idx}')
+            mesh.from_pydata(verts, [], faces)
+            mesh.uv_layers.new(name='UVMap')
+            uv_data = mesh.uv_layers.active.data
+            for poly in mesh.polygons:
+                for li in poly.loop_indices:
+                    vi = mesh.loops[li].vertex_index
+                    uv_data[li].uv = (float(uvs[vi][0]), float(1.0 - uvs[vi][1]))
+            mesh.update()
+            mesh.materials.append(mats[part['material']])
+            if part['material'] == 2:
+                # Light decimate on continuous branch geometry only
+                tmp = bpy.data.objects.new(f'_TmpDecimate_{idx}', mesh)
+                bpy.context.scene.collection.objects.link(tmp)
+                mod = tmp.modifiers.new('Decimate', 'DECIMATE')
+                mod.ratio = 0.55
+                deps = bpy.context.evaluated_depsgraph_get()
+                eval_obj = tmp.evaluated_get(deps)
+                new_mesh = bpy.data.meshes.new_from_object(eval_obj)
+                new_mesh.name = f'TreePart_{idx}_Opt'
+                bpy.data.objects.remove(tmp, do_unlink=True)
+                bpy.data.meshes.remove(mesh, do_unlink=True)
+                mesh = new_mesh
 
         part_meshes.append(mesh)
     return part_meshes
@@ -713,13 +737,26 @@ def main():
     export_glb_safe(out_glb)
     print(f'Exported campus-only HQ GLB: {out_glb} ({out_glb.stat().st_size / 1024 / 1024:.2f} MB)')
 
-    # Populate all 698 scanned 3D trees + 21 tracked aerial cameras before Cycles verification & .blend save
+    # Populate all 698 lush 3D scanned trees + subtle distant horizon apron for Cycles verification
     tree_meshes = build_tree_template_meshes()
     populate_campus_trees_in_cycles(scene, tree_meshes)
-    add_aerial_cameras_to_blend(scene)
 
+    bpy.ops.mesh.primitive_plane_add(size=3600.0, location=(0.0, 0.0, -0.35))
+    apron = bpy.context.active_object
+    apron.name = 'Horizon_Ground_Apron'
+    amat = bpy.data.materials.new('Mat_HorizonApron')
+    amat.use_nodes = True
+    absdf = amat.node_tree.nodes.get('Principled BSDF')
+    absdf.inputs['Base Color'].default_value = (0.36, 0.39, 0.34, 1.0)
+    absdf.inputs['Roughness'].default_value = 0.96
+    apron.data.materials.append(amat)
+
+    # IMPORTANT: render all 4 verification shots BEFORE adding timeline camera markers
+    # (timeline camera markers override scene.camera during bpy.ops.render.render()!)
     setup_overcast_cycles_world(scene)
     render_aerial_verification_shots(scene)
+
+    add_aerial_cameras_to_blend(scene)
 
     blend_out = OUT / 'languang_campus_hq_v3.blend'
     bpy.ops.wm.save_as_mainfile(filepath=str(blend_out), compress=True)

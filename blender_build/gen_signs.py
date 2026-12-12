@@ -176,6 +176,10 @@ def main():
     for name, src_key, rgb, sat, br in tint_specs:
         tint_image(raw[src_key], tinted / f'{name}.png', rgb, sat, br)
 
+    # Enhance botanical foliage leaf texture slightly for lush natural campus canopy
+    if 'tree_leaves' in raw:
+        tint_image(raw['tree_leaves'], raw['tree_leaves'], (0.86, 1.04, 0.78), sat=1.12, bright=1.08)
+
     # Generate all real-photo signage PNGs
     signs = TEX_WORK / 'signs'
     signs.mkdir(exist_ok=True)
