@@ -506,7 +506,7 @@ def build_languang_uniform_person(is_boy: bool = False) -> None:
         ell_ring(0.34,  0.160 * w_sc, 0.112, cy=0.006, segs=36, front_pinch=0.07 if is_boy else 0.15),
         ell_ring(0.46,  0.172 * w_sc, 0.108, cy=0.002, segs=36, front_pinch=0.06),
         ell_ring(0.51,  0.118 * w_sc, 0.088, cy=0.0, segs=36),
-        ell_ring(0.57,  0.073, 0.073, cy=-0.002, segs=32),
+        ell_ring(0.57,  0.073, 0.073, cy=-0.002, segs=36),
     ]
     loft_rings(bm, rings, cap_bottom=True, cap_top=True)
     bm.to_mesh(j_obj.data)
