@@ -130,25 +130,36 @@ jobs:
       - name: Bundle NVIDIA dGPU launcher & Chinese user guide
         shell: pwsh
         run: |
-          $launcherVulkan = @'
-          @echo off
-          chcp 65001 >nul
-          set "EXE=%~dp0LanguangCampusCS2.exe"
-          reg add "HKCU\Software\Microsoft\DirectX\UserGpuPreferences" /v "%EXE%" /t REG_SZ /d "GpuPreference=2;" /f >nul 2>&1
-          echo 正在使用独立显卡 (Vulkan Forward+) 启动 蓝光中学 CS2级实景校园 v3.0 ...
-          start "" "%EXE%" --rendering-driver vulkan
-          '@
-          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "build\用独显启动_CS2版.cmd"), $launcherVulkan, [System.Text.UTF8Encoding]::new($false))
+          $launcherMain = @(
+            '@echo off',
+            'chcp 65001 >nul',
+            'set "EXE=%~dp0LanguangCampusCS2.exe"',
+            'reg add "HKCU\Software\Microsoft\DirectX\UserGpuPreferences" /v "%EXE%" /t REG_SZ /d "GpuPreference=2;" /f >nul 2>&1',
+            'echo 正在使用独立显卡 (Direct3D 12 Forward+ 完整光影) 启动 蓝光中学 CS2级实景校园 v3.0 ...',
+            'echo 首次启动需编译 D3D12 着色器约 8-15 秒，请稍候~',
+            'start "" "%EXE%" --rendering-driver d3d12'
+          ) -join "`r`n"
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "build\用独显启动_CS2版.cmd"), $launcherMain, [System.Text.UTF8Encoding]::new($false))
 
-          $launcherD3D12 = @'
-          @echo off
-          chcp 65001 >nul
-          set "EXE=%~dp0LanguangCampusCS2.exe"
-          reg add "HKCU\Software\Microsoft\DirectX\UserGpuPreferences" /v "%EXE%" /t REG_SZ /d "GpuPreference=2;" /f >nul 2>&1
-          echo 正在使用独立显卡 (Direct3D 12 Forward+) 启动 蓝光中学 CS2级实景校园 v3.0 ...
-          start "" "%EXE%" --rendering-driver d3d12
-          '@
-          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "build\用D3D12兼容启动_CS2版.cmd"), $launcherD3D12, [System.Text.UTF8Encoding]::new($false))
+          $launcherVulkan = @(
+            '@echo off',
+            'chcp 65001 >nul',
+            'set "EXE=%~dp0LanguangCampusCS2.exe"',
+            'reg add "HKCU\Software\Microsoft\DirectX\UserGpuPreferences" /v "%EXE%" /t REG_SZ /d "GpuPreference=2;" /f >nul 2>&1',
+            'echo 正在使用独立显卡 (Vulkan Forward+ 需较新显卡驱动) 启动 蓝光中学 CS2级实景校园 v3.0 ...',
+            'start "" "%EXE%" --rendering-driver vulkan'
+          ) -join "`r`n"
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "build\用Vulkan启动_新驱动专用.cmd"), $launcherVulkan, [System.Text.UTF8Encoding]::new($false))
+
+          $launcherGL = @(
+            '@echo off',
+            'chcp 65001 >nul',
+            'set "EXE=%~dp0LanguangCampusCS2.exe"',
+            'reg add "HKCU\Software\Microsoft\DirectX\UserGpuPreferences" /v "%EXE%" /t REG_SZ /d "GpuPreference=2;" /f >nul 2>&1',
+            'echo 正在使用独立显卡 (OpenGL3 极速秒开模式) 启动 蓝光中学实景校园 v3.0 ...',
+            'start "" "%EXE%" --rendering-method gl_compatibility --rendering-driver opengl3'
+          ) -join "`r`n"
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "build\用OpenGL3秒开_备用.cmd"), $launcherGL, [System.Text.UTF8Encoding]::new($false))
 
           $readme = @'
           ============================================================
