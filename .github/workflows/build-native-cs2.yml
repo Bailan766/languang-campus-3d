@@ -311,20 +311,31 @@ jobs:
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=LanguangCampus3D,C=CN"
           fi
-          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          JDK_DIR="${JAVA_HOME:-/usr/lib/jvm/temurin-17-jdk-amd64}"
-          cat > "$HOME/.config/godot/editor_settings-4.3.tres" <<EOF
-          [gd_resource type="EditorSettings" format=3]
-
-          [resource]
-          export/android/android_sdk_path = "${SDK_DIR}"
-          export/android/java_sdk_path = "${JDK_DIR}"
-          export/android/debug_keystore = "$HOME/.android/debug.keystore"
-          export/android/debug_keystore_user = "androiddebugkey"
-          export/android/debug_keystore_pass = "android"
-          EOF
-          echo "SDK=${SDK_DIR} JDK=${JDK_DIR}"
-          ls -l "$HOME/.android/debug.keystore"
+          export SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export JDK_DIR="${JAVA_HOME:-/usr/lib/jvm/temurin-17-jdk-amd64}"
+          BT_DIR=$(ls -d "${SDK_DIR}/build-tools/"* 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$BT_DIR" ]; then echo "$BT_DIR" >> "$GITHUB_PATH"; fi
+          echo "${SDK_DIR}/platform-tools" >> "$GITHUB_PATH"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          cfg = Path.home() / ".config/godot/editor_settings-4.3.tres"
+          cfg.parent.mkdir(parents=True, exist_ok=True)
+          ks = str(Path.home() / ".android/debug.keystore")
+          sdk = os.environ["SDK_DIR"]
+          jdk = os.environ["JDK_DIR"]
+          cfg.write_text(
+              '[gd_resource type="EditorSettings" format=3]\n\n[resource]\n'
+              f'export/android/android_sdk_path = "{sdk}"\n'
+              f'export/android/java_sdk_path = "{jdk}"\n'
+              f'export/android/debug_keystore = "{ks}"\n'
+              'export/android/debug_keystore_user = "androiddebugkey"\n'
+              'export/android/debug_keystore_pass = "android"\n',
+              encoding="utf-8",
+          )
+          print(cfg.read_text())
+          PY
+          ls -l "$HOME/.android/debug.keystore" "${BT_DIR:-/none}"
 
       - name: Headless import assets & export Android Debug APK (with strict error gate)
         run: |
@@ -335,7 +346,7 @@ jobs:
           fi
 
           APK_OUT="build_android/LanguangCampus-GTA-${{ inputs.release_tag }}.apk"
-          ./godot_bin/Godot_v4.3-stable_linux.x86_64 --headless --path godot-campus \
+          ./godot_bin/Godot_v4.3-stable_linux.x86_64 --headless --verbose --path godot-campus \
             --export-debug "Android" "../${APK_OUT}" 2>&1 | tee export_android.log
           if grep -E "SCRIPT ERROR:|Parse Error:|Failed to load script|SHADER ERROR" export_android.log; then
             echo "Detected GDScript or Shader error during Android export!"

@@ -1,16 +1,11 @@
-"""Languang Campus v5.0.0 5x-Precision Stylized Characters & 6 GTA Vehicles Builder (Blender 4.2 Headless).
+"""Languang Campus v5.0.0 Polished 5x-Precision Heroes & 6 Automotive-Beveled GTA Vehicles (Blender 4.2).
 
-Usage:
-  blender -b -P build_gta_assets.py -- <tex_work> <out_dir>
-
-Outputs to <out_dir>:
-  - hero_languang_girl.glb         (Subsurf-2 sculpted hero: glasses, navy/white/gold winter jacket, 13 bangs, hairline)
-  - hero_jk_girl.glb               (Subsurf-2 sculpted hero: JK sailor double-crimson collar, 36 pleats, slouch socks, Hachiware cat charm)
-  - hero_boy_uniform.glb           (Subsurf-2 sculpted boy hero in Languang winter uniform & layered short hair)
-  - campus_vehicles.glb            (6 drivable GTA vehicles: SuperGT, MuscleGT, CampusEV, SchoolBus, Scooter, SportBike)
-  - cycles_characters_showcase.jpg (1600x900 full-body studio lineup of all 3 heroes)
-  - cycles_character_closeup.jpg   (1600x900 85mm close-up portrait of hero_languang_girl + hero_jk_girl)
-  - cycles_vehicles_showcase.jpg   (1600x900 wide 3/4 showcase of all 6 GTA vehicles)
+Fixes from Round-1 Visual Audit:
+  1. Seamless organic A-pose shoulder/hip sockets, flush bridged wrists/hands, textured cylindrical track pants (zero floating sticks!).
+  2. Snug Hair_Crown + continuous overlapping scalloped curtain fringe + inward-curving temple locks + plush HairBack (zero spiky comb teeth!).
+  3. Expressive mid-head eyes (face_girl.png 2048px) + thin wire-frame glasses aligned right around eyes + proud 3D JK crimson bow & bag charm.
+  4. Automotive BEVEL geometry (NO single-cube Subsurf shrinkage!) across all 6 GTA vehicles + crisp SuperGT aero silhouette.
+  5. Full head-to-shoe studio showcase framing + clean 68mm dual-hero close-up portrait proof.
 """
 import math
 import sys
@@ -53,11 +48,12 @@ def load_img(name: str, non_color: bool = False):
     return img
 
 
-def make_mat(name: str, color=(0.8, 0.8, 0.8, 1.0), roughness=0.65, metallic=0.0, sss=0.0, tex_img=None, alpha=1.0, em=None, em_str=0.0):
+def make_mat(name: str, color=(0.8, 0.8, 0.8, 1.0), roughness=0.65, metallic=0.0, sss=0.0, tex_img=None, alpha=1.0, em=None, em_str=0.0, double_sided=False):
     if name in bpy.data.materials:
         return bpy.data.materials[name]
     m = bpy.data.materials.new(name)
     m.use_nodes = True
+    m.use_backface_culling = not double_sided
     nt = m.node_tree
     bsdf = nt.nodes.get("Principled BSDF")
     bsdf.inputs["Roughness"].default_value = roughness
@@ -111,14 +107,28 @@ def smooth_subsurf(obj, levels=2, apply_mod=True):
     return obj
 
 
+def bevel_auto(obj, width=0.05, segments=3):
+    for p in obj.data.polygons:
+        p.use_smooth = True
+    mod = obj.modifiers.new("AutoBevel", "BEVEL")
+    mod.width = width
+    mod.segments = segments
+    mod.limit_method = "ANGLE"
+    mod.angle_limit = math.radians(28.0)
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    obj.select_set(False)
+    for p in obj.data.polygons:
+        p.use_smooth = True
+    return obj
+
+
 def loft_rings(bm, rings, cap_bottom=True, cap_top=True, closed_u=True):
-    v_rings = []
-    for ring in rings:
-        v_rings.append([bm.verts.new(Vector(pt)) for pt in ring])
+    v_rings = [[bm.verts.new(Vector(pt)) for pt in ring] for ring in rings]
     n = len(v_rings[0])
     for r_i in range(len(v_rings) - 1):
-        r0 = v_rings[r_i]
-        r1 = v_rings[r_i + 1]
+        r0, r1 = v_rings[r_i], v_rings[r_i + 1]
         max_k = n if closed_u else n - 1
         for k in range(max_k):
             kn = (k + 1) % n
@@ -130,15 +140,12 @@ def loft_rings(bm, rings, cap_bottom=True, cap_top=True, closed_u=True):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 
 
-def ell_ring(z, rx, ry, cx=0.0, cy=0.0, segs=28, front_pinch=0.0, back_flat=0.0):
+def ell_ring(z, rx, ry, cx=0.0, cy=0.0, segs=32, front_pinch=0.0, back_flat=0.0):
     pts = []
     for i in range(segs):
         ang = 2.0 * math.pi * i / segs
-        ca = math.cos(ang)
-        sa = math.sin(ang)
-        x = cx + rx * ca
-        y = cy + ry * sa * (1.0 + front_pinch if sa > 0 else 1.0 - back_flat)
-        pts.append((x, y, z))
+        ca, sa = math.cos(ang), math.sin(ang)
+        pts.append((cx + rx * ca, cy + ry * sa * (1.0 + front_pinch if sa > 0 else 1.0 - back_flat), z))
     return pts
 
 
@@ -172,35 +179,31 @@ def _apply_cylindrical_uv(obj, z_min, z_max):
 
 
 def build_sculpted_head(col, parent_torso, loc_on_torso, mat_face, mat_skin, mat_hair, variant="languang"):
-    """Sculpt 5x refined anime-realistic head + 3D nose/brow depth + ears + 13 bangs + back hair."""
     head = bpy.data.objects.new("Head", None)
     link_obj(head, col)
     head.parent = parent_torso
     head.location = Vector(loc_on_torso)
 
+    # 1. Organic Subsurf-2 anime-realistic oval face
     face_obj = new_mesh_obj("Head_Face", col, mat_face, parent=head, loc=(0.0, 0.0, 0.115))
     bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=48, v_segments=32, radius=0.105)
+    bmesh.ops.create_uvsphere(bm, u_segments=48, v_segments=32, radius=0.104)
     for v in bm.verts:
         x, y, z = v.co.x, v.co.y, v.co.z
-        z *= 1.13
+        z *= 1.12
         if variant == "boy":
             x *= 1.03
-        # Delicate anime chin taper & jawline curve
         if z < 0.0:
             t = min(1.0, -z / 0.12)
-            x *= 1.0 - (0.31 if variant == "boy" else 0.37) * (t ** 1.35)
-            y *= 1.0 - 0.24 * (t ** 1.40)
+            x *= 1.0 - (0.30 if variant == "boy" else 0.36) * (t ** 1.35)
+            y *= 1.0 - 0.22 * (t ** 1.40)
             if y > 0.02 and t > 0.45:
                 y += 0.011 * (t - 0.45) * math.exp(-((x / 0.04) ** 2))
         if y > 0.04:
-            # Subtle 3D orbital eye socket recess + sculpted nose bridge & tip
-            eye_recess = sum(math.exp(-(((x - sx * 0.029) / 0.017) ** 2) - (((z - 0.005) / 0.013) ** 2)) for sx in (-1.0, 1.0))
-            y -= 0.0045 * eye_recess
-            nose_bump = math.exp(-((x / 0.013) ** 2) - (((z + 0.013) / 0.022) ** 2))
-            y += 0.0165 * nose_bump
-            cheek_bump = math.exp(-(((abs(x) - 0.046) / 0.032) ** 2) - (((z + 0.026) / 0.028) ** 2))
-            y += 0.0085 * cheek_bump
+            nose_bump = math.exp(-((x / 0.013) ** 2) - (((z + 0.016) / 0.022) ** 2))
+            y += 0.015 * nose_bump
+            cheek_bump = math.exp(-(((abs(x) - 0.048) / 0.032) ** 2) - (((z + 0.028) / 0.028) ** 2))
+            y += 0.008 * cheek_bump
         v.co = Vector((x, y, z))
     bm.to_mesh(face_obj.data)
     bm.free()
@@ -214,53 +217,76 @@ def build_sculpted_head(col, parent_torso, loc_on_torso, mat_face, mat_skin, mat
         for li in poly.loop_indices:
             co = verts[mesh.loops[li].vertex_index].co
             if co.y >= -0.015:
-                u = max(0.03, min(0.97, 0.50 - co.x / 0.21))
-                vv = max(0.03, min(0.97, 0.535 + co.z / 0.225))
+                u = max(0.03, min(0.97, 0.50 - co.x / 0.205))
+                vv = max(0.03, min(0.97, 0.505 + co.z / 0.220))
             else:
                 u, vv = 0.06, 0.08
             uv[li].uv = (u, vv)
     smooth_subsurf(face_obj, levels=2, apply_mod=True)
 
-    # Tucked delicate ears
+    # Ears nestled gently inside cheek side
     for side in (-1.0, 1.0):
-        ear = new_mesh_obj(f"Ear_{'L' if side < 0 else 'R'}", col, mat_skin, parent=head, loc=(side * 0.098, -0.004, 0.100), rot=(0.0, side * 0.18, -side * 0.25))
+        ear = new_mesh_obj(f"Ear_{'L' if side < 0 else 'R'}", col, mat_skin, parent=head, loc=(side * 0.095, -0.004, 0.098), rot=(0.0, side * 0.16, -side * 0.22))
         ebm = bmesh.new()
-        bmesh.ops.create_uvsphere(ebm, u_segments=16, v_segments=12, radius=0.022)
+        bmesh.ops.create_uvsphere(ebm, u_segments=14, v_segments=10, radius=0.020)
         for v in ebm.verts:
-            v.co.x *= 0.42
-            v.co.z *= 1.35
+            v.co.x *= 0.40
+            v.co.z *= 1.30
         ebm.to_mesh(ear.data)
         ebm.free()
         smooth_subsurf(ear, levels=1, apply_mod=True)
 
-    # Hair crown dome
-    hair_cap = new_mesh_obj("Hair_Crown", col, mat_hair, parent=head, loc=(0.0, -0.006, 0.122))
+    # 2. Snug Hair Crown Dome wrapping skull smoothly (zero halo gap!)
+    hair_cap = new_mesh_obj("Hair_Crown", col, mat_hair, parent=head, loc=(0.0, -0.004, 0.120))
     hbm = bmesh.new()
-    bmesh.ops.create_uvsphere(hbm, u_segments=42, v_segments=28, radius=0.114)
+    bmesh.ops.create_uvsphere(hbm, u_segments=42, v_segments=28, radius=0.109)
     to_del = []
     for v in hbm.verts:
         x, y, z = v.co.x, v.co.y, v.co.z
         z *= 1.11
-        if y > 0.012 and z < 0.068 - 0.018 * math.cos(x * 16.0):
+        if y > 0.016 and z < 0.056:
             to_del.append(v)
         else:
-            y -= 0.006
-            v.co = Vector((x, y, z))
+            v.co = Vector((x, y - 0.003, z))
     bmesh.ops.delete(hbm, geom=to_del, context="VERTS")
     hbm.to_mesh(hair_cap.data)
     hbm.free()
     _apply_hair_uv(hair_cap)
     smooth_subsurf(hair_cap, levels=2, apply_mod=True)
 
-    def add_hair_ribbon(rname, parent_node, p_base, pts_ctrl, w_start, w_end, thick=0.008):
-        robj = new_mesh_obj(rname, col, mat_hair, parent=parent_node, loc=p_base)
+    # 3. Continuous Sculpted Scalloped Forehead Fringe Curtain (zero comb gaps!)
+    fringe = new_mesh_obj("Hair_Fringe", col, mat_hair, parent=head)
+    fbm = bmesh.new()
+    n_u = 28
+    top_rings = []
+    for vi, z_off in enumerate((0.232, 0.195, 0.156, 0.126)):
+        row = []
+        for ui in range(n_u):
+            t = (ui / (n_u - 1)) * 2.0 - 1.0  # -1..+1 left-to-right temple
+            ang = t * 1.18
+            rad = 0.111 if vi < 2 else (0.113 if vi == 2 else 0.108)
+            x = math.sin(ang) * rad
+            y = math.cos(ang) * rad + (0.006 if vi == 2 else 0.0)
+            scallop = 0.010 * math.sin(ui * 1.9) if vi == 3 else 0.0
+            part_notch = 0.016 * math.exp(-((t / 0.16) ** 2)) if vi == 3 else 0.0
+            row.append((x, y, z_off + scallop + part_notch))
+        top_rings.append(row)
+    loft_rings(fbm, top_rings, cap_bottom=False, cap_top=False, closed_u=False)
+    fbm.to_mesh(fringe.data)
+    fbm.free()
+    _apply_hair_uv(fringe)
+    smooth_subsurf(fringe, levels=1, apply_mod=True)
+
+    # Helper to build soft inward-hugging cheek & back hair ribbons
+    def add_hair_ribbon(rname, parent_node, pts_ctrl, w_start, w_end, thick=0.009):
+        robj = new_mesh_obj(rname, col, mat_hair, parent=parent_node)
         rbm = bmesh.new()
         n_seg = len(pts_ctrl)
         prev_ring = None
         for i, pt in enumerate(pts_ctrl):
             t = i / max(1, n_seg - 1)
             w = w_start * (1.0 - t) + w_end * t
-            th = thick * (1.0 - 0.55 * t)
+            th = thick * (1.0 - 0.50 * t)
             p0 = Vector(pts_ctrl[max(0, i - 1)])
             p1 = Vector(pts_ctrl[min(n_seg - 1, i + 1)])
             tan = (p1 - p0)
@@ -273,13 +299,7 @@ def build_sculpted_head(col, parent_torso, loc_on_torso, mat_face, mat_skin, mat
             right.normalize()
             fwd = right.cross(tan).normalized()
             c = Vector(pt)
-            ring_pts = [
-                c - right * w + fwd * th,
-                c + fwd * th * 1.25,
-                c + right * w + fwd * th,
-                c + right * (w * 0.7) - fwd * th,
-                c - right * (w * 0.7) - fwd * th,
-            ]
+            ring_pts = [c - right * w + fwd * th, c + fwd * th * 1.2, c + right * w + fwd * th, c + right * (w * 0.72) - fwd * th, c - right * (w * 0.72) - fwd * th]
             ring_vs = [rbm.verts.new(rp) for rp in ring_pts]
             if prev_ring is not None:
                 for k in range(5):
@@ -297,98 +317,90 @@ def build_sculpted_head(col, parent_torso, loc_on_torso, mat_face, mat_skin, mat
         smooth_subsurf(robj, levels=1, apply_mod=True)
         return robj
 
-    # 13 fine tapered forehead bangs (air-bangs wispy rhythm!)
-    for bi in range(13):
-        t = (bi / 12.0) * 2.0 - 1.0  # -1..+1
-        bx = t * 0.082
-        by = 0.112 * math.cos(t * 0.85)
-        len_z = (0.072 if variant != "boy" else 0.062) + 0.010 * math.sin(bi * 2.3)
-        w0 = 0.012 if bi % 2 == 0 else 0.009
-        w1 = 0.004
-        ctrl = [
-            (bx * 0.62, by * 0.88, 0.218),
-            (bx * 0.90, by * 1.06, 0.188),
-            (bx * 1.02, by * 1.04, 0.188 - len_z * 0.55),
-            (bx * 1.05, by * 0.96, 0.188 - len_z),
-        ]
-        add_hair_ribbon(f"Bang_{bi}", head, (0, 0, 0), ctrl, w0, w1, thick=0.0055)
-
-    # Flowing cheek-framing side locks (long girls / cropped temple locks boy)
+    # Soft cheek-hugging temple locks curving naturally inward past chin
     for side in (-1.0, 1.0):
-        drop_s = -0.025 if variant == "boy" else -0.082
+        drop_s = -0.015 if variant == "boy" else -0.068
         ctrl_s = [
-            (side * 0.095, 0.052, 0.175),
-            (side * 0.106, 0.056, 0.095),
-            (side * 0.098, 0.048, 0.015),
-            (side * 0.082, 0.036, drop_s),
+            (side * 0.095, 0.048, 0.172),
+            (side * 0.098, 0.056, 0.095),
+            (side * 0.088, 0.062, 0.015),
+            (side * 0.072, 0.054, drop_s),
         ]
-        add_hair_ribbon(f"SideLock_{'L' if side < 0 else 'R'}", head, (0, 0, 0), ctrl_s, 0.024, 0.008, thick=0.010)
+        add_hair_ribbon(f"SideLock_{'L' if side < 0 else 'R'}", head, ctrl_s, 0.025, 0.008, thick=0.011)
 
-    # Animated HairBack parent node
+    # 4. Lush Continuous Layered HairBack (sways dynamically in Godot!)
     hair_back = bpy.data.objects.new("HairBack", None)
     link_obj(hair_back, col)
     hair_back.parent = head
-    hair_back.location = Vector((0.0, -0.048, 0.140))
+    hair_back.location = Vector((0.0, -0.040, 0.145))
 
-    back_angles = [-0.66, -0.46, -0.26, -0.08, 0.08, 0.26, 0.46, 0.66]
-    for k, ang in enumerate(back_angles):
-        sx = math.sin(ang) * 0.098
-        sy = -math.cos(ang) * 0.058
-        drop = 0.125 if variant == "boy" else (0.310 if variant == "jk" else 0.275)
-        ctrl_b = [
-            (sx * 0.72, sy * 0.78, 0.025),
-            (sx * 1.04, sy * 1.15, -drop * 0.34),
-            (sx * 1.12, sy * 1.25 - 0.010, -drop * 0.68),
-            (sx * 1.06, sy * 1.18 - 0.015, -drop),
-        ]
-        add_hair_ribbon(f"HairBack_Strand_{k}", hair_back, (0, 0, 0), ctrl_b, 0.034, 0.013, thick=0.013)
+    hb_obj = new_mesh_obj("HairBack_Mantle", col, mat_hair, parent=hair_back)
+    hbbm = bmesh.new()
+    drop = 0.135 if variant == "boy" else (0.315 if variant == "jk" else 0.275)
+    mantle_rings = []
+    n_arc = 18
+    for zi, z_val in enumerate((0.03, -drop * 0.33, -drop * 0.68, -drop)):
+        row = []
+        flare = 1.0 + 0.16 * (zi / 3.0)
+        for ai in range(n_arc):
+            t = (ai / (n_arc - 1)) * 2.0 - 1.0  # -1..+1 around back hemisphere
+            ang = math.pi + t * 1.15
+            rx = 0.106 * flare
+            ry = 0.075 * flare
+            row.append((math.sin(ang) * rx, math.cos(ang) * ry - 0.010, z_val))
+        mantle_rings.append(row)
+    loft_rings(hbbm, mantle_rings, cap_bottom=False, cap_top=False, closed_u=False)
+    hbbm.to_mesh(hb_obj.data)
+    hbbm.free()
+    _apply_hair_uv(hb_obj)
+    smooth_subsurf(hb_obj, levels=1, apply_mod=True)
 
-    # Accessories on hair & glasses
+    # Wire-frame glasses for Languang Winter Girl cleanly centered around enlarged eyes!
     if variant == "languang":
-        mat_clip = make_mat("Mat_HairClip", (0.86, 0.88, 0.92, 1.0), roughness=0.22, metallic=0.85)
-        clip = new_mesh_obj("HairClip", col, mat_clip, parent=head, loc=(-0.068, 0.072, 0.175), rot=(0.2, 0.3, 0.4))
+        mat_clip = make_mat("Mat_HairClip", (0.86, 0.88, 0.92, 1.0), roughness=0.20, metallic=0.88)
+        clip = new_mesh_obj("HairClip", col, mat_clip, parent=head, loc=(-0.068, 0.082, 0.178), rot=(0.15, 0.35, 0.3))
         cbm = bmesh.new()
         bmesh.ops.create_cube(cbm, size=1.0, matrix=Matrix.Diagonal((0.032, 0.008, 0.007, 1.0)))
         cbm.to_mesh(clip.data)
         cbm.free()
 
-        mat_wire = make_mat("Mat_GlassesWire", (0.14, 0.15, 0.18, 1.0), roughness=0.20, metallic=0.90)
-        mat_lens = make_mat("Mat_GlassesLens", (0.90, 0.95, 1.0, 1.0), roughness=0.04, metallic=0.0, alpha=0.14)
+        mat_wire = make_mat("Mat_GlassesWire", (0.14, 0.15, 0.18, 1.0), roughness=0.18, metallic=0.92)
+        mat_lens = make_mat("Mat_GlassesLens", (0.90, 0.96, 1.0, 1.0), roughness=0.04, metallic=0.0, alpha=0.14)
         gl = bpy.data.objects.new("Glasses", None)
         link_obj(gl, col)
         gl.parent = head
-        gl.location = Vector((0.0, 0.118, 0.124))
+        gl.location = Vector((0.0, 0.116, 0.112))
         gbm = bmesh.new()
         for side in (-1.0, 1.0):
-            cx = side * 0.030
+            cx = side * 0.032
             segs = 24
-            r_in, r_out = 0.0185, 0.0202
-            ring_f = [gbm.verts.new((cx + r_out * math.cos(2 * math.pi * s / segs), 0.002, r_out * 0.86 * math.sin(2 * math.pi * s / segs))) for s in range(segs)]
-            ring_b = [gbm.verts.new((cx + r_out * math.cos(2 * math.pi * s / segs), -0.002, r_out * 0.86 * math.sin(2 * math.pi * s / segs))) for s in range(segs)]
-            r_in_f = [gbm.verts.new((cx + r_in * math.cos(2 * math.pi * s / segs), 0.002, r_in * 0.86 * math.sin(2 * math.pi * s / segs))) for s in range(segs)]
-            r_in_b = [gbm.verts.new((cx + r_in * math.cos(2 * math.pi * s / segs), -0.002, r_in * 0.86 * math.sin(2 * math.pi * s / segs))) for s in range(segs)]
+            r_in, r_out = 0.0205, 0.0225
+            ring_f = [gbm.verts.new((cx + r_out * math.cos(2 * math.pi * s / segs), 0.002, r_out * 0.85 * math.sin(2 * math.pi * s / segs))) for s in range(segs)]
+            ring_b = [gbm.verts.new((cx + r_out * math.cos(2 * math.pi * s / segs), -0.002, r_out * 0.85 * math.sin(2 * math.pi * s / segs))) for s in range(segs)]
+            r_in_f = [gbm.verts.new((cx + r_in * math.cos(2 * math.pi * s / segs), 0.002, r_in * 0.85 * math.sin(2 * math.pi * s / segs))) for s in range(segs)]
+            r_in_b = [gbm.verts.new((cx + r_in * math.cos(2 * math.pi * s / segs), -0.002, r_in * 0.85 * math.sin(2 * math.pi * s / segs))) for s in range(segs)]
             for s in range(segs):
                 sn = (s + 1) % segs
                 gbm.faces.new((ring_f[s], ring_f[sn], r_in_f[sn], r_in_f[s]))
                 gbm.faces.new((ring_b[sn], ring_b[s], r_in_b[s], r_in_b[sn]))
                 gbm.faces.new((ring_f[sn], ring_f[s], ring_b[s], ring_b[sn]))
-        bmesh.ops.create_cube(gbm, size=1.0, matrix=Matrix.Translation((0.0, 0.0, 0.004)) @ Matrix.Diagonal((0.020, 0.003, 0.0025, 1.0)))
+        bmesh.ops.create_cube(gbm, size=1.0, matrix=Matrix.Translation((0.0, 0.0, 0.004)) @ Matrix.Diagonal((0.022, 0.003, 0.0025, 1.0)))
         for side in (-1.0, 1.0):
-            bmesh.ops.create_cube(gbm, size=1.0, matrix=Matrix.Translation((side * 0.052, -0.054, 0.003)) @ Matrix.Diagonal((0.0025, 0.108, 0.0025, 1.0)))
+            bmesh.ops.create_cube(gbm, size=1.0, matrix=Matrix.Translation((side * 0.056, -0.054, 0.003)) @ Matrix.Diagonal((0.0025, 0.110, 0.0025, 1.0)))
         wire_obj = new_mesh_obj("Glasses_Frame", col, mat_wire, parent=gl)
         gbm.to_mesh(wire_obj.data)
         gbm.free()
 
         lbm = bmesh.new()
         for side in (-1.0, 1.0):
-            bmesh.ops.create_circle(lbm, cap_ends=True, radius=0.0185, segments=24, matrix=Matrix.Translation((side * 0.030, 0.0, 0.0)) @ Euler((math.pi * 0.5, 0, 0)).to_matrix().to_4x4() @ Matrix.Diagonal((1.0, 0.86, 1.0, 1.0)))
+            bmesh.ops.create_circle(lbm, cap_ends=True, radius=0.0205, segments=24, matrix=Matrix.Translation((side * 0.032, 0.0, 0.0)) @ Euler((math.pi * 0.5, 0, 0)).to_matrix().to_4x4() @ Matrix.Diagonal((1.0, 0.85, 1.0, 1.0)))
         lens_obj = new_mesh_obj("Glasses_Lens", col, mat_lens, parent=gl)
         lbm.to_mesh(lens_obj.data)
         lbm.free()
 
     elif variant == "jk":
         mat_bow = make_mat("Mat_BackRibbon", (0.74, 0.14, 0.19, 1.0), roughness=0.55)
-        bow = new_mesh_obj("HairBack_Bow", col, mat_bow, parent=hair_back, loc=(0.0, -0.072, -0.10))
+        bow = new_mesh_obj("HairBack_Bow", col, mat_bow, parent=hair_back, loc=(0.0, -0.095, -0.08))
         bbm = bmesh.new()
         bmesh.ops.create_cube(bbm, size=1.0, matrix=Matrix.Diagonal((0.022, 0.012, 0.020, 1.0)))
         for sx in (-1.0, 1.0):
@@ -401,19 +413,21 @@ def build_sculpted_head(col, parent_torso, loc_on_torso, mat_face, mat_skin, mat
 
 
 def build_arm_and_hand(col, name, parent_torso, side, shoulder_loc, mat_sleeve, mat_skin, mat_cuff=None, cuff_h=0.0):
+    # Subtle relaxed 7.5-degree outward A-pose so arms drape naturally beside torso with zero gap!
     arm = bpy.data.objects.new(name, None)
     link_obj(arm, col)
     arm.parent = parent_torso
     arm.location = Vector(shoulder_loc)
+    arm.rotation_euler = Euler((0.0, side * -0.11, 0.0))
 
     sl_obj = new_mesh_obj(name + "_Sleeve", col, mat_sleeve, parent=arm)
     bm = bmesh.new()
     rings = [
-        ell_ring(0.03, 0.045, 0.045, cx=0.0, cy=0.0, segs=22),
-        ell_ring(-0.02, 0.049, 0.049, cx=-side * 0.008, cy=0.0, segs=22),
-        ell_ring(-0.22, 0.042, 0.042, cx=-side * 0.014, cy=0.005, segs=22),
-        ell_ring(-0.42, 0.036, 0.036, cx=-side * 0.018, cy=0.012, segs=22),
-        ell_ring(-0.45, 0.032, 0.032, cx=-side * 0.018, cy=0.014, segs=22),
+        ell_ring(0.045, 0.052, 0.052, cx=side * 0.016, cy=0.0, segs=22),  # Tucks cleanly inside shoulder!
+        ell_ring(0.000, 0.054, 0.052, cx=0.0, cy=0.0, segs=22),
+        ell_ring(-0.20, 0.044, 0.044, cx=0.0, cy=0.004, segs=22),
+        ell_ring(-0.40, 0.036, 0.036, cx=0.0, cy=0.010, segs=22),
+        ell_ring(-0.43, 0.031, 0.031, cx=0.0, cy=0.012, segs=22),
     ]
     loft_rings(bm, rings, cap_bottom=True, cap_top=True)
     bm.to_mesh(sl_obj.data)
@@ -424,27 +438,37 @@ def build_arm_and_hand(col, name, parent_torso, side, shoulder_loc, mat_sleeve, 
         cuff = new_mesh_obj(name + "_Cuff", col, mat_cuff, parent=arm)
         cbm = bmesh.new()
         loft_rings(cbm, [
-            ell_ring(-0.45 + cuff_h, 0.037, 0.037, cx=-side * 0.018, cy=0.012, segs=22),
-            ell_ring(-0.45,          0.035, 0.035, cx=-side * 0.018, cy=0.014, segs=22),
+            ell_ring(-0.43 + cuff_h, 0.038, 0.038, cx=0.0, cy=0.010, segs=22),
+            ell_ring(-0.43,          0.035, 0.035, cx=0.0, cy=0.012, segs=22),
         ])
         cbm.to_mesh(cuff.data)
         cbm.free()
         smooth_subsurf(cuff, levels=1, apply_mod=True)
 
-    # Refined palm + 5 sculpted finger cylinders
-    hand = new_mesh_obj(name + "_Hand", col, mat_skin, parent=arm, loc=(-side * 0.018, 0.016, -0.485))
+    # Continuous bridged wrist inside cuff -> delicate sculpted hand!
+    wrist = new_mesh_obj(name + "_Wrist", col, mat_skin, parent=arm)
+    wbm = bmesh.new()
+    loft_rings(wbm, [
+        ell_ring(-0.39, 0.023, 0.023, cx=0.0, cy=0.012, segs=16),
+        ell_ring(-0.445, 0.020, 0.018, cx=0.0, cy=0.013, segs=16),
+    ])
+    wbm.to_mesh(wrist.data)
+    wbm.free()
+    smooth_subsurf(wrist, levels=1, apply_mod=True)
+
+    hand = new_mesh_obj(name + "_Hand", col, mat_skin, parent=arm, loc=(0.0, 0.014, -0.458))
     hbm = bmesh.new()
-    bmesh.ops.create_uvsphere(hbm, u_segments=14, v_segments=10, radius=0.024)
+    bmesh.ops.create_uvsphere(hbm, u_segments=14, v_segments=10, radius=0.022)
     for v in hbm.verts:
         v.co.x *= 0.62
         v.co.y *= 1.00
         v.co.z *= 1.25
-    bmesh.ops.create_cone(hbm, cap_ends=True, segments=10, radius1=0.007, radius2=0.0055, depth=0.030,
-                          matrix=Matrix.Translation((side * 0.014, 0.015, -0.008)) @ Euler((-0.3, side * 0.3, 0)).to_matrix().to_4x4())
-    for fi, fy in enumerate((-0.012, -0.004, 0.004, 0.012)):
-        flen = 0.036 - abs(fi - 1.5) * 0.004
-        bmesh.ops.create_cone(hbm, cap_ends=True, segments=8, radius1=0.0052, radius2=0.0042, depth=flen,
-                              matrix=Matrix.Translation((0.0, fy, -0.028 - flen * 0.35)))
+    bmesh.ops.create_cone(hbm, cap_ends=True, segments=10, radius1=0.007, radius2=0.0055, depth=0.028,
+                          matrix=Matrix.Translation((side * 0.013, 0.014, -0.006)) @ Euler((-0.3, side * 0.3, 0)).to_matrix().to_4x4())
+    for fi, fy in enumerate((-0.011, -0.004, 0.004, 0.011)):
+        flen = 0.032 - abs(fi - 1.5) * 0.004
+        bmesh.ops.create_cone(hbm, cap_ends=True, segments=8, radius1=0.005, radius2=0.004, depth=flen,
+                              matrix=Matrix.Translation((0.0, fy, -0.024 - flen * 0.35)))
     hbm.to_mesh(hand.data)
     hbm.free()
     smooth_subsurf(hand, levels=1, apply_mod=True)
@@ -473,17 +497,17 @@ def build_languang_uniform_person(is_boy: bool = False) -> None:
     face_img = load_img("face_boy.png" if is_boy else "face_girl.png")
     hair_img = load_img("hair_strand.png")
     uni_img = load_img("uniform_boy_languang.png" if is_boy else "uniform_languang_winter.png")
+    pants_img = load_img("pants_languang.png")
 
-    mat_face = make_mat("Mat_Face", roughness=0.50, sss=0.24, tex_img=face_img)
-    mat_skin = make_mat("Mat_Skin", (0.94, 0.84, 0.76, 1.0) if is_boy else (0.98, 0.88, 0.81, 1.0), roughness=0.50, sss=0.25)
-    mat_hair = make_mat("Mat_Hair", roughness=0.34, tex_img=hair_img)
+    mat_face = make_mat("Mat_Face", roughness=0.48, sss=0.24, tex_img=face_img)
+    mat_skin = make_mat("Mat_Skin", (0.94, 0.84, 0.76, 1.0) if is_boy else (0.98, 0.88, 0.81, 1.0), roughness=0.48, sss=0.25)
+    mat_hair = make_mat("Mat_Hair", roughness=0.34, tex_img=hair_img, double_sided=True)
     mat_jacket = make_mat("Mat_LanguangJacket", roughness=0.74, tex_img=uni_img)
     mat_navy_sl = make_mat("Mat_LanguangSleeveNavy", (0.11, 0.15, 0.23, 1.0), roughness=0.76)
     mat_white_sl = make_mat("Mat_LanguangSleeveWhite", (0.94, 0.95, 0.97, 1.0), roughness=0.68)
     mat_gold_sl = make_mat("Mat_LanguangGold", (0.93, 0.75, 0.20, 1.0), roughness=0.60)
     mat_zip = make_mat("Mat_SilverZip", (0.82, 0.85, 0.90, 1.0), roughness=0.20, metallic=0.88)
-    mat_pants = make_mat("Mat_TrackPants", (0.09, 0.12, 0.19, 1.0), roughness=0.80)
-    mat_stripe = make_mat("Mat_TrackStripe", (0.92, 0.94, 0.97, 1.0), roughness=0.68)
+    mat_pants = make_mat("Mat_TrackPants", roughness=0.80, tex_img=pants_img)
     mat_shoe = make_mat("Mat_SneakerWhite", (0.94, 0.95, 0.96, 1.0), roughness=0.38)
     mat_sole = make_mat("Mat_SneakerSole", (0.86, 0.87, 0.90, 1.0), roughness=0.60)
 
@@ -500,21 +524,20 @@ def build_languang_uniform_person(is_boy: bool = False) -> None:
     j_obj = new_mesh_obj("Torso_Jacket", col, mat_jacket, parent=torso)
     bm = bmesh.new()
     rings = [
-        ell_ring(-0.04, 0.156 * w_sc, 0.114, cy=0.0, segs=36, front_pinch=0.04),
+        ell_ring(-0.07, 0.156 * w_sc, 0.114, cy=0.0, segs=36, front_pinch=0.04),
         ell_ring(0.05,  0.146 * w_sc, 0.106, cy=0.002, segs=36, front_pinch=0.04),
         ell_ring(0.20,  0.138 * w_sc, 0.098, cy=0.004, segs=36, front_pinch=0.05 if is_boy else 0.07),
         ell_ring(0.34,  0.160 * w_sc, 0.112, cy=0.006, segs=36, front_pinch=0.07 if is_boy else 0.15),
-        ell_ring(0.46,  0.172 * w_sc, 0.108, cy=0.002, segs=36, front_pinch=0.06),
+        ell_ring(0.46,  0.168 * w_sc, 0.108, cy=0.002, segs=36, front_pinch=0.06),
         ell_ring(0.51,  0.118 * w_sc, 0.088, cy=0.0, segs=36),
         ell_ring(0.57,  0.073, 0.073, cy=-0.002, segs=36),
     ]
     loft_rings(bm, rings, cap_bottom=True, cap_top=True)
     bm.to_mesh(j_obj.data)
     bm.free()
-    _apply_cylindrical_uv(j_obj, -0.04, 0.57)
+    _apply_cylindrical_uv(j_obj, -0.07, 0.57)
     smooth_subsurf(j_obj, levels=2, apply_mod=True)
 
-    # 3D metallic zipper puller at chest top
     ztab = new_mesh_obj("Torso_ZipPull", col, mat_zip, parent=torso, loc=(0.0, 0.112, 0.45))
     zbm = bmesh.new()
     bmesh.ops.create_cube(zbm, size=1.0, matrix=Matrix.Diagonal((0.012, 0.010, 0.026, 1.0)))
@@ -523,62 +546,51 @@ def build_languang_uniform_person(is_boy: bool = False) -> None:
 
     neck = new_mesh_obj("Torso_Neck", col, mat_skin, parent=torso)
     nbm = bmesh.new()
-    loft_rings(nbm, [
-        ell_ring(0.50, 0.047, 0.047, cy=-0.002, segs=24),
-        ell_ring(0.61, 0.041, 0.041, cy=0.0, segs=24),
-    ])
+    loft_rings(nbm, [ell_ring(0.50, 0.047, 0.047, cy=-0.002, segs=24), ell_ring(0.61, 0.041, 0.041, cy=0.0, segs=24)])
     nbm.to_mesh(neck.data)
     nbm.free()
     smooth_subsurf(neck, levels=1, apply_mod=True)
 
     build_sculpted_head(col, torso, (0.0, 0.0, 0.56), mat_face, mat_skin, mat_hair, variant="boy" if is_boy else "languang")
 
+    # Sleeves overlapped seamlessly inside shoulders!
     for side in (-1.0, 1.0):
-        arm = build_arm_and_hand(col, f"Arm{'L' if side < 0 else 'R'}", torso, side, (-side * (0.184 if is_boy else 0.172), 0.0, 0.455), mat_navy_sl, mat_skin)
+        arm = build_arm_and_hand(col, f"Arm{'L' if side < 0 else 'R'}", torso, side, (-side * (0.165 if is_boy else 0.155), 0.0, 0.445), mat_navy_sl, mat_skin)
         acc = new_mesh_obj(f"Arm{'L' if side < 0 else 'R'}_Yoke", col, mat_white_sl, parent=arm)
         abm = bmesh.new()
-        loft_rings(abm, [
-            ell_ring(-0.04, 0.051, 0.051, cx=-side * 0.008, cy=0.0, segs=22),
-            ell_ring(-0.14, 0.046, 0.046, cx=-side * 0.011, cy=0.002, segs=22),
-        ])
+        loft_rings(abm, [ell_ring(-0.04, 0.052, 0.052, cx=0.0, cy=0.0, segs=22), ell_ring(-0.14, 0.047, 0.047, cx=0.0, cy=0.002, segs=22)])
         abm.to_mesh(acc.data)
         abm.free()
         smooth_subsurf(acc, levels=1, apply_mod=True)
 
         ycap = new_mesh_obj(f"Arm{'L' if side < 0 else 'R'}_Gold", col, mat_gold_sl, parent=arm)
         ybm = bmesh.new()
-        loft_rings(ybm, [
-            ell_ring(0.028, 0.047, 0.047, cx=0.0, cy=0.0, segs=22),
-            ell_ring(-0.042, 0.052, 0.052, cx=-side * 0.008, cy=0.0, segs=22),
-        ])
+        loft_rings(ybm, [ell_ring(0.025, 0.049, 0.049, cx=side * 0.01, cy=0.0, segs=22), ell_ring(-0.042, 0.054, 0.054, cx=0.0, cy=0.0, segs=22)])
         ybm.to_mesh(ycap.data)
         ybm.free()
         smooth_subsurf(ycap, levels=1, apply_mod=True)
 
+    # Legs tucked inside hip pelvis + crisp striped texture mapped cleanly!
     for side in (-1.0, 1.0):
         lname = f"Leg{'L' if side < 0 else 'R'}"
         leg = bpy.data.objects.new(lname, None)
         link_obj(leg, col)
         leg.parent = root
-        leg.location = Vector((-side * 0.090, 0.0, hip_h))
+        leg.location = Vector((-side * 0.084, 0.0, hip_h))
 
         pant = new_mesh_obj(lname + "_Pants", col, mat_pants, parent=leg)
         pbm = bmesh.new()
         loft_rings(pbm, [
-            ell_ring(0.02,  0.072, 0.072, segs=24),
-            ell_ring(-0.38, 0.064, 0.064, cy=0.002, segs=24),
+            ell_ring(0.06,  0.078, 0.078, segs=24),
+            ell_ring(-0.10, 0.072, 0.072, segs=24),
+            ell_ring(-0.40, 0.064, 0.064, cy=0.002, segs=24),
             ell_ring(-hip_h + 0.12, 0.052, 0.052, cy=-0.002, segs=24),
-            ell_ring(-hip_h + 0.08, 0.044, 0.044, cy=0.0, segs=24),
+            ell_ring(-hip_h + 0.07, 0.044, 0.044, cy=0.0, segs=24),
         ])
         pbm.to_mesh(pant.data)
         pbm.free()
+        _apply_cylindrical_uv(pant, -hip_h + 0.07, 0.06)
         smooth_subsurf(pant, levels=2, apply_mod=True)
-
-        stp = new_mesh_obj(lname + "_Stripe", col, mat_stripe, parent=leg)
-        sbm = bmesh.new()
-        bmesh.ops.create_cube(sbm, size=1.0, matrix=Matrix.Translation((-side * 0.062, 0.0, -hip_h * 0.44)) @ Matrix.Diagonal((0.012, 0.018, hip_h * 0.85, 1.0)))
-        sbm.to_mesh(stp.data)
-        sbm.free()
 
         shoe = new_mesh_obj(lname + "_Shoe", col, mat_shoe, parent=leg)
         sole = new_mesh_obj(lname + "_Sole", col, mat_sole, parent=leg)
@@ -605,13 +617,13 @@ def build_hero_jk_girl() -> None:
     jk_img = load_img("uniform_jk_sailor.png")
     cat_img = load_img("plush_cat.png")
 
-    mat_face = make_mat("Mat_Face", roughness=0.50, sss=0.24, tex_img=face_img)
-    mat_skin = make_mat("Mat_Skin", (0.98, 0.88, 0.81, 1.0), roughness=0.50, sss=0.25)
-    mat_hair = make_mat("Mat_Hair", roughness=0.34, tex_img=hair_img)
+    mat_face = make_mat("Mat_Face", roughness=0.48, sss=0.24, tex_img=face_img)
+    mat_skin = make_mat("Mat_Skin", (0.98, 0.88, 0.81, 1.0), roughness=0.48, sss=0.25)
+    mat_hair = make_mat("Mat_Hair", roughness=0.34, tex_img=hair_img, double_sided=True)
     mat_jk_top = make_mat("Mat_JKSailorTop", roughness=0.72, tex_img=jk_img)
-    mat_navy = make_mat("Mat_JKSkirtNavy", (0.09, 0.12, 0.20, 1.0), roughness=0.74)
+    mat_navy = make_mat("Mat_JKSkirtNavy", (0.09, 0.12, 0.20, 1.0), roughness=0.74, double_sided=True)
     mat_cream = make_mat("Mat_JKCream", (0.96, 0.94, 0.90, 1.0), roughness=0.66)
-    mat_crimson = make_mat("Mat_JKCrimson", (0.74, 0.14, 0.19, 1.0), roughness=0.60)
+    mat_crimson = make_mat("Mat_JKCrimson", (0.76, 0.13, 0.19, 1.0), roughness=0.58)
     mat_sock = make_mat("Mat_SlouchSocks", (0.95, 0.94, 0.92, 1.0), roughness=0.82)
     mat_shoe = make_mat("Mat_JKSneaker", (0.95, 0.95, 0.96, 1.0), roughness=0.38)
     mat_sole = make_mat("Mat_JKSole", (0.85, 0.86, 0.88, 1.0), roughness=0.58)
@@ -630,7 +642,7 @@ def build_hero_jk_girl() -> None:
     t_obj = new_mesh_obj("Torso_JKBlouse", col, mat_jk_top, parent=torso)
     bm = bmesh.new()
     rings = [
-        ell_ring(0.00, 0.132, 0.092, cy=0.0, segs=36, front_pinch=0.03),
+        ell_ring(-0.02, 0.132, 0.092, cy=0.0, segs=36, front_pinch=0.03),
         ell_ring(0.14, 0.118, 0.084, cy=0.004, segs=36, front_pinch=0.04),
         ell_ring(0.32, 0.148, 0.102, cy=0.008, segs=36, front_pinch=0.16),
         ell_ring(0.45, 0.156, 0.096, cy=0.002, segs=36, front_pinch=0.06),
@@ -639,28 +651,26 @@ def build_hero_jk_girl() -> None:
     loft_rings(bm, rings, cap_bottom=True, cap_top=True)
     bm.to_mesh(t_obj.data)
     bm.free()
-    _apply_cylindrical_uv(t_obj, 0.00, 0.52)
+    _apply_cylindrical_uv(t_obj, -0.02, 0.52)
     smooth_subsurf(t_obj, levels=2, apply_mod=True)
 
     neck = new_mesh_obj("Torso_Neck", col, mat_skin, parent=torso)
     nbm = bmesh.new()
-    loft_rings(nbm, [
-        ell_ring(0.48, 0.044, 0.044, cy=0.0, segs=24),
-        ell_ring(0.60, 0.039, 0.039, cy=0.0, segs=24),
-    ])
+    loft_rings(nbm, [ell_ring(0.48, 0.044, 0.044, cy=0.0, segs=24), ell_ring(0.60, 0.039, 0.039, cy=0.0, segs=24)])
     nbm.to_mesh(neck.data)
     nbm.free()
     smooth_subsurf(neck, levels=1, apply_mod=True)
 
-    bow = new_mesh_obj("Torso_Ribbon", col, mat_crimson, parent=torso, loc=(0.0, 0.106, 0.385))
+    # Prominent crisp crimson JK ribbon bow sitting proudly in front of collar V!
+    bow = new_mesh_obj("Torso_Ribbon", col, mat_crimson, parent=torso, loc=(0.0, 0.128, 0.355))
     rbm = bmesh.new()
-    bmesh.ops.create_cube(rbm, size=1.0, matrix=Matrix.Diagonal((0.026, 0.020, 0.024, 1.0)))
+    bmesh.ops.create_cube(rbm, size=1.0, matrix=Matrix.Diagonal((0.026, 0.018, 0.024, 1.0)))
     for side in (-1.0, 1.0):
-        bmesh.ops.create_cube(rbm, size=1.0, matrix=Matrix.Translation((side * 0.034, -0.002, 0.004)) @ Euler((0, -side * 0.18, 0)).to_matrix().to_4x4() @ Matrix.Diagonal((0.052, 0.016, 0.032, 1.0)))
-        bmesh.ops.create_cube(rbm, size=1.0, matrix=Matrix.Translation((side * 0.018, 0.002, -0.056)) @ Euler((0, side * 0.14, 0)).to_matrix().to_4x4() @ Matrix.Diagonal((0.022, 0.008, 0.105, 1.0)))
+        bmesh.ops.create_cube(rbm, size=1.0, matrix=Matrix.Translation((side * 0.036, -0.003, 0.004)) @ Euler((0, -side * 0.18, 0)).to_matrix().to_4x4() @ Matrix.Diagonal((0.056, 0.014, 0.034, 1.0)))
+        bmesh.ops.create_cube(rbm, size=1.0, matrix=Matrix.Translation((side * 0.020, 0.002, -0.058)) @ Euler((0, side * 0.14, 0)).to_matrix().to_4x4() @ Matrix.Diagonal((0.022, 0.008, 0.108, 1.0)))
     rbm.to_mesh(bow.data)
     rbm.free()
-    smooth_subsurf(bow, levels=2, apply_mod=True)
+    bevel_auto(bow, width=0.003, segments=2)
 
     flap = new_mesh_obj("Torso_SailorFlap", col, mat_cream, parent=torso)
     fbm = bmesh.new()
@@ -676,23 +686,20 @@ def build_hero_jk_girl() -> None:
     build_sculpted_head(col, torso, (0.0, 0.0, 0.56), mat_face, mat_skin, mat_hair, variant="jk")
 
     for side in (-1.0, 1.0):
-        arm = build_arm_and_hand(col, f"Arm{'L' if side < 0 else 'R'}", torso, side, (-side * 0.162, 0.0, 0.455), mat_navy, mat_skin, mat_cuff=mat_cream, cuff_h=0.055)
-        for ci, dz in enumerate((-0.415, -0.435)):
+        arm = build_arm_and_hand(col, f"Arm{'L' if side < 0 else 'R'}", torso, side, (-side * 0.152, 0.0, 0.445), mat_navy, mat_skin, mat_cuff=mat_cream, cuff_h=0.055)
+        for ci, dz in enumerate((-0.398, -0.418)):
             st = new_mesh_obj(f"Arm{'L' if side < 0 else 'R'}_Stripe_{ci}", col, mat_crimson, parent=arm)
             sbm = bmesh.new()
-            loft_rings(sbm, [
-                ell_ring(dz + 0.006, 0.038, 0.038, cx=-side * 0.018, cy=0.013, segs=22),
-                ell_ring(dz - 0.006, 0.038, 0.038, cx=-side * 0.018, cy=0.013, segs=22),
-            ], cap_bottom=False, cap_top=False)
+            loft_rings(sbm, [ell_ring(dz + 0.006, 0.039, 0.039, cx=0.0, cy=0.011, segs=22), ell_ring(dz - 0.006, 0.039, 0.039, cx=0.0, cy=0.011, segs=22)], cap_bottom=False, cap_top=False)
             sbm.to_mesh(st.data)
             sbm.free()
 
-    bag = new_mesh_obj("Torso_Bag", col, mat_bag, parent=torso, loc=(0.168, -0.035, -0.04), rot=(0.06, 0.08, -0.18))
+    bag = new_mesh_obj("Torso_Bag", col, mat_bag, parent=torso, loc=(0.155, -0.025, -0.04), rot=(0.06, 0.08, -0.18))
     bbm = bmesh.new()
     bmesh.ops.create_cube(bbm, size=1.0, matrix=Matrix.Diagonal((0.085, 0.22, 0.17, 1.0)))
     bbm.to_mesh(bag.data)
     bbm.free()
-    smooth_subsurf(bag, levels=1, apply_mod=True)
+    bevel_auto(bag, width=0.012, segments=2)
 
     clasp = new_mesh_obj("Torso_BagClasp", col, mat_brass, parent=bag, loc=(0.045, 0.0, -0.01))
     clbm = bmesh.new()
@@ -700,7 +707,7 @@ def build_hero_jk_girl() -> None:
     clbm.to_mesh(clasp.data)
     clbm.free()
 
-    cat = new_mesh_obj("Torso_CatPlushie", col, mat_cat, parent=torso, loc=(0.205, 0.055, -0.05))
+    cat = new_mesh_obj("Torso_CatPlushie", col, mat_cat, parent=torso, loc=(0.195, 0.055, -0.05))
     cbm = bmesh.new()
     bmesh.ops.create_uvsphere(cbm, u_segments=22, v_segments=16, radius=0.042)
     for es in (-1.0, 1.0):
@@ -718,7 +725,7 @@ def build_hero_jk_girl() -> None:
             cuv[li].uv = (max(0.04, min(0.96, 0.50 - co.x / 0.09)), max(0.04, min(0.96, 0.50 + co.z / 0.11)))
     smooth_subsurf(cat, levels=2, apply_mod=True)
 
-    # 36 crisp knife-pleated JK skirt folds!
+    # 36 crisp knife-pleated skirt folds
     skirt = new_mesh_obj("Skirt", col, mat_navy, parent=root, loc=(0.0, 0.0, 0.86))
     skbm = bmesh.new()
     segs = 72
@@ -741,11 +748,12 @@ def build_hero_jk_girl() -> None:
         leg = bpy.data.objects.new(lname, None)
         link_obj(leg, col)
         leg.parent = root
-        leg.location = Vector((-side * 0.080, 0.0, 0.86))
+        leg.location = Vector((-side * 0.078, 0.0, 0.86))
 
         skin_leg = new_mesh_obj(lname + "_Skin", col, mat_skin, parent=leg)
         lbm = bmesh.new()
         loft_rings(lbm, [
+            ell_ring(0.02,  0.065, 0.065, segs=24),
             ell_ring(-0.08, 0.062, 0.062, segs=24),
             ell_ring(-0.36, 0.052, 0.052, cy=0.004, segs=24),
             ell_ring(-0.56, 0.044, 0.044, cy=-0.002, segs=24),
@@ -840,7 +848,7 @@ def _add_plate_plane(col, parent, loc, rot_z, mat_plate):
 
 
 def build_campus_vehicles() -> None:
-    """Export campus_vehicles.glb with all 6 drivable GTA San Andreas campus vehicles."""
+    """Export campus_vehicles.glb using clean automotive BEVEL edges (zero Subsurf box shrinkage!)."""
     clear_scene()
     col = ensure_collection("Vehicles")
 
@@ -851,7 +859,7 @@ def build_campus_vehicles() -> None:
     mat_bus_yellow = make_mat("Mat_Bus_Yellow", (0.95, 0.72, 0.10, 1.0), roughness=0.26, metallic=0.18)
     mat_mint = make_mat("Mat_Scooter_Mint", (0.58, 0.90, 0.84, 1.0), roughness=0.22, metallic=0.25)
     mat_carbon = make_mat("Mat_Carbon", (0.08, 0.09, 0.11, 1.0), roughness=0.32, metallic=0.25)
-    mat_glass = make_mat("Mat_AutoGlass", (0.08, 0.14, 0.22, 1.0), roughness=0.06, metallic=0.10, alpha=0.68)
+    mat_glass = make_mat("Mat_AutoGlass", (0.09, 0.15, 0.24, 1.0), roughness=0.06, metallic=0.15, alpha=0.72)
     mat_tire = make_mat("Mat_Tire", (0.07, 0.07, 0.08, 1.0), roughness=0.86)
     mat_alloy = make_mat("Mat_Alloy", (0.78, 0.81, 0.86, 1.0), roughness=0.18, metallic=0.92)
     mat_caliper = make_mat("Mat_CaliperRed", (0.86, 0.10, 0.12, 1.0), roughness=0.32, metallic=0.45)
@@ -861,107 +869,112 @@ def build_campus_vehicles() -> None:
     mat_siren_b = make_mat("Mat_BeaconBlue", (0.12, 0.56, 1.0, 1.0), roughness=0.18, em=(0.12, 0.56, 1.0, 1.0), em_str=2.8)
     mat_siren_r = make_mat("Mat_BeaconRed", (1.0, 0.14, 0.16, 1.0), roughness=0.18, em=(1.0, 0.14, 0.16, 1.0), em_str=2.8)
 
-    # 1. Vehicle_SuperGT (Pearl White Sports Coupe)
+    # 1. Vehicle_SuperGT (Sleek Beveled White GT Coupe)
     gt = bpy.data.objects.new("Vehicle_SuperGT", None)
     link_obj(gt, col)
     body = new_mesh_obj("SuperGT_Body", col, mat_white_car, parent=gt)
     bm = bmesh.new()
-    gt_rings = []
-    for z, hw, hl, yoff in ((0.22, 0.88, 2.08, 0.02), (0.56, 0.94, 2.15, 0.00), (0.84, 0.90, 1.98, -0.05), (1.06, 0.74, 0.88, -0.24), (1.24, 0.64, 0.56, -0.22)):
-        yf, yr = yoff + hl, yoff - hl
-        gt_rings.append([(-hw * 0.86, yf * 0.95, z), (0.0, yf, z), (hw * 0.86, yf * 0.95, z), (hw, 0.35 * hl + yoff, z), (hw, -0.45 * hl + yoff, z), (hw * 0.90, yr * 0.96, z), (0.0, yr, z), (-hw * 0.90, yr * 0.96, z), (-hw, -0.45 * hl + yoff, z), (-hw, 0.35 * hl + yoff, z)])
-    loft_rings(bm, gt_rings, cap_bottom=True, cap_top=True)
+    bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation((0.0, 0.0, 0.52)) @ Matrix.Diagonal((1.84, 4.24, 0.56, 1.0)))
+    bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation((0.0, -0.30, 0.96)) @ Matrix.Diagonal((1.42, 1.88, 0.42, 1.0)))
     bm.to_mesh(body.data)
     bm.free()
-    smooth_subsurf(body, levels=1, apply_mod=True)
+    bevel_auto(body, width=0.065, segments=3)
 
     cabin = new_mesh_obj("SuperGT_Glass", col, mat_glass, parent=gt)
     gbm = bmesh.new()
-    bmesh.ops.create_cube(gbm, size=1.0, matrix=Matrix.Translation((0.0, -0.18, 1.04)) @ Matrix.Diagonal((1.34, 1.56, 0.34, 1.0)))
+    bmesh.ops.create_cube(gbm, size=1.0, matrix=Matrix.Translation((0.0, -0.28, 0.95)) @ Matrix.Diagonal((1.45, 1.60, 0.32, 1.0)))
     gbm.to_mesh(cabin.data)
     gbm.free()
-    smooth_subsurf(cabin, levels=1, apply_mod=True)
+    bevel_auto(cabin, width=0.03, segments=2)
 
     trim = new_mesh_obj("SuperGT_Trim", col, mat_carbon, parent=gt)
     tbm = bmesh.new()
-    bmesh.ops.create_cube(tbm, size=1.0, matrix=Matrix.Translation((0.0, 2.08, 0.19)) @ Matrix.Diagonal((1.78, 0.24, 0.05, 1.0)))
-    bmesh.ops.create_cube(tbm, size=1.0, matrix=Matrix.Translation((0.0, -1.96, 1.04)) @ Matrix.Diagonal((1.64, 0.24, 0.04, 1.0)))
-    bmesh.ops.create_cube(tbm, size=1.0, matrix=Matrix.Translation((0.0, 0.0, 0.20)) @ Matrix.Diagonal((1.88, 3.80, 0.06, 1.0)))
-    for sx in (-1.0, 1.0):
-        bmesh.ops.create_cube(tbm, size=1.0, matrix=Matrix.Translation((sx * 0.96, 0.45, 0.86)) @ Matrix.Diagonal((0.18, 0.10, 0.08, 1.0)))
+    bmesh.ops.create_cube(tbm, size=1.0, matrix=Matrix.Translation((0.0, 2.08, 0.22)) @ Matrix.Diagonal((1.82, 0.20, 0.06, 1.0)))
+    bmesh.ops.create_cube(tbm, size=1.0, matrix=Matrix.Translation((0.0, -2.02, 1.02)) @ Matrix.Diagonal((1.68, 0.24, 0.04, 1.0)))
+    for sx in (-0.62, 0.62):
+        bmesh.ops.create_cube(tbm, size=1.0, matrix=Matrix.Translation((sx, -1.96, 0.90)) @ Matrix.Diagonal((0.05, 0.06, 0.22, 1.0)))
+    bmesh.ops.create_cube(tbm, size=1.0, matrix=Matrix.Translation((0.0, 0.0, 0.22)) @ Matrix.Diagonal((1.86, 3.80, 0.06, 1.0)))
     tbm.to_mesh(trim.data)
     tbm.free()
 
     hl_obj = new_mesh_obj("SuperGT_Headlights", col, mat_head, parent=gt)
     hlbm = bmesh.new()
-    for sx in (-0.64, 0.64):
-        bmesh.ops.create_cube(hlbm, size=1.0, matrix=Matrix.Translation((sx, 2.12, 0.60)) @ Matrix.Diagonal((0.32, 0.08, 0.10, 1.0)))
+    for sx in (-0.66, 0.66):
+        bmesh.ops.create_cube(hlbm, size=1.0, matrix=Matrix.Translation((sx, 2.11, 0.60)) @ Matrix.Diagonal((0.30, 0.06, 0.10, 1.0)))
     hlbm.to_mesh(hl_obj.data)
     hlbm.free()
 
     tl_obj = new_mesh_obj("SuperGT_Taillights", col, mat_tail, parent=gt)
     tlbm = bmesh.new()
-    bmesh.ops.create_cube(tlbm, size=1.0, matrix=Matrix.Translation((0.0, -2.14, 0.72)) @ Matrix.Diagonal((1.56, 0.06, 0.09, 1.0)))
+    bmesh.ops.create_cube(tlbm, size=1.0, matrix=Matrix.Translation((0.0, -2.12, 0.66)) @ Matrix.Diagonal((1.58, 0.06, 0.10, 1.0)))
     tlbm.to_mesh(tl_obj.data)
     tlbm.free()
-    _add_plate_plane(col, gt, (0.0, -2.17, 0.50), math.pi, mat_plate)
-    _add_plate_plane(col, gt, (0.0, 2.17, 0.36), 0.0, mat_plate)
-    for wn, wx, wy in (("Wheel_FL", -0.84, 1.32), ("Wheel_FR", 0.84, 1.32), ("Wheel_RL", -0.84, -1.28), ("Wheel_RR", 0.84, -1.28)):
+    _add_plate_plane(col, gt, (0.0, -2.14, 0.42), math.pi, mat_plate)
+    _add_plate_plane(col, gt, (0.0, 2.14, 0.36), 0.0, mat_plate)
+    for wn, wx, wy in (("Wheel_FL", -0.86, 1.32), ("Wheel_FR", 0.86, 1.32), ("Wheel_RL", -0.86, -1.28), ("Wheel_RR", 0.86, -1.28)):
         _build_wheel(col, wn, gt, (wx, wy, 0.34), 0.34, 0.24, mat_tire, mat_alloy, mat_caliper)
 
-    # 2. Vehicle_MuscleGT (Crimson San Andreas Muscle Coupe + Twin White Stripes + Blower)
+    # 2. Vehicle_MuscleGT (Crimson San Andreas Muscle Coupe w/ flush hood & stripes!)
     mg = bpy.data.objects.new("Vehicle_MuscleGT", None)
     link_obj(mg, col)
     mb = new_mesh_obj("MuscleGT_Body", col, mat_crimson_car, parent=mg)
     mbm = bmesh.new()
-    bmesh.ops.create_cube(mbm, size=1.0, matrix=Matrix.Translation((0.0, 0.0, 0.56)) @ Matrix.Diagonal((1.88, 4.46, 0.64, 1.0)))
-    bmesh.ops.create_cube(mbm, size=1.0, matrix=Matrix.Translation((0.0, -0.35, 1.08)) @ Matrix.Diagonal((1.50, 1.95, 0.48, 1.0)))
+    bmesh.ops.create_cube(mbm, size=1.0, matrix=Matrix.Translation((0.0, 0.0, 0.56)) @ Matrix.Diagonal((1.88, 4.44, 0.60, 1.0)))
+    bmesh.ops.create_cube(mbm, size=1.0, matrix=Matrix.Translation((0.0, -0.35, 1.06)) @ Matrix.Diagonal((1.50, 1.92, 0.44, 1.0)))
     mbm.to_mesh(mb.data)
     mbm.free()
-    smooth_subsurf(mb, levels=1, apply_mod=True)
+    bevel_auto(mb, width=0.055, segments=3)
 
     mst = new_mesh_obj("MuscleGT_Stripes", col, mat_white_car, parent=mg)
     sbm = bmesh.new()
     for sx in (-0.22, 0.22):
-        bmesh.ops.create_cube(sbm, size=1.0, matrix=Matrix.Translation((sx, 1.35, 0.89)) @ Matrix.Diagonal((0.18, 1.75, 0.03, 1.0)))
-        bmesh.ops.create_cube(sbm, size=1.0, matrix=Matrix.Translation((sx, -1.70, 0.89)) @ Matrix.Diagonal((0.18, 0.95, 0.03, 1.0)))
+        bmesh.ops.create_cube(sbm, size=1.0, matrix=Matrix.Translation((sx, 1.35, 0.865)) @ Matrix.Diagonal((0.18, 1.72, 0.025, 1.0)))
+        bmesh.ops.create_cube(sbm, size=1.0, matrix=Matrix.Translation((sx, -1.72, 0.865)) @ Matrix.Diagonal((0.18, 0.90, 0.025, 1.0)))
     sbm.to_mesh(mst.data)
     sbm.free()
 
     mbl = new_mesh_obj("MuscleGT_Blower", col, mat_alloy, parent=mg)
     blbm = bmesh.new()
-    bmesh.ops.create_cube(blbm, size=1.0, matrix=Matrix.Translation((0.0, 1.20, 0.98)) @ Matrix.Diagonal((0.40, 0.58, 0.22, 1.0)))
-    bmesh.ops.create_cube(blbm, size=1.0, matrix=Matrix.Translation((0.0, 2.24, 0.36)) @ Matrix.Diagonal((1.92, 0.14, 0.16, 1.0)))
-    bmesh.ops.create_cube(blbm, size=1.0, matrix=Matrix.Translation((0.0, -2.24, 0.36)) @ Matrix.Diagonal((1.92, 0.14, 0.16, 1.0)))
+    bmesh.ops.create_cube(blbm, size=1.0, matrix=Matrix.Translation((0.0, 1.25, 0.94)) @ Matrix.Diagonal((0.40, 0.54, 0.16, 1.0)))
+    bmesh.ops.create_cube(blbm, size=1.0, matrix=Matrix.Translation((0.0, 2.23, 0.36)) @ Matrix.Diagonal((1.90, 0.12, 0.14, 1.0)))
+    bmesh.ops.create_cube(blbm, size=1.0, matrix=Matrix.Translation((0.0, -2.23, 0.36)) @ Matrix.Diagonal((1.90, 0.12, 0.14, 1.0)))
     blbm.to_mesh(mbl.data)
     blbm.free()
 
     mgl = new_mesh_obj("MuscleGT_Glass", col, mat_glass, parent=mg)
     glbm = bmesh.new()
-    bmesh.ops.create_cube(glbm, size=1.0, matrix=Matrix.Translation((0.0, -0.35, 1.09)) @ Matrix.Diagonal((1.54, 1.65, 0.36, 1.0)))
+    bmesh.ops.create_cube(glbm, size=1.0, matrix=Matrix.Translation((0.0, -0.35, 1.05)) @ Matrix.Diagonal((1.53, 1.62, 0.34, 1.0)))
     glbm.to_mesh(mgl.data)
     glbm.free()
 
     mhl = new_mesh_obj("MuscleGT_Lights", col, mat_head, parent=mg)
     hlm = bmesh.new()
     for sx in (-0.72, -0.52, 0.52, 0.72):
-        bmesh.ops.create_cube(hlm, size=1.0, matrix=Matrix.Translation((sx, 2.23, 0.60)) @ Matrix.Diagonal((0.14, 0.06, 0.12, 1.0)))
+        bmesh.ops.create_cube(hlm, size=1.0, matrix=Matrix.Translation((sx, 2.22, 0.60)) @ Matrix.Diagonal((0.14, 0.06, 0.12, 1.0)))
     hlm.to_mesh(mhl.data)
     hlm.free()
-    _add_plate_plane(col, mg, (0.0, -2.26, 0.54), math.pi, mat_plate)
+    _add_plate_plane(col, mg, (0.0, -2.24, 0.52), math.pi, mat_plate)
     for wn, wx, wy in (("Wheel_FL", -0.88, 1.42), ("Wheel_FR", 0.88, 1.42), ("Wheel_RL", -0.88, -1.38), ("Wheel_RR", 0.88, -1.38)):
         _build_wheel(col, wn, mg, (wx, wy, 0.36), 0.36, 0.28, mat_tire, mat_alloy, mat_caliper)
 
-    # 3. Vehicle_CampusEV (Patrol Shuttle w/ Red-Blue Beacon)
+    # 3. Vehicle_CampusEV (Crisp Beveled Patrol Shuttle EV)
     ev = bpy.data.objects.new("Vehicle_CampusEV", None)
     link_obj(ev, col)
     ev_body = new_mesh_obj("CampusEV_Body", col, mat_ev_blue, parent=ev)
     ebm = bmesh.new()
-    bmesh.ops.create_cube(ebm, size=1.0, matrix=Matrix.Translation((0.0, 0.0, 0.42)) @ Matrix.Diagonal((1.42, 3.35, 0.48, 1.0)))
-    bmesh.ops.create_cube(ebm, size=1.0, matrix=Matrix.Translation((0.0, 1.35, 0.78)) @ Matrix.Diagonal((1.38, 0.64, 0.44, 1.0)))
+    bmesh.ops.create_cube(ebm, size=1.0, matrix=Matrix.Translation((0.0, 0.0, 0.42)) @ Matrix.Diagonal((1.42, 3.35, 0.44, 1.0)))
+    bmesh.ops.create_cube(ebm, size=1.0, matrix=Matrix.Translation((0.0, 1.32, 0.76)) @ Matrix.Diagonal((1.38, 0.64, 0.44, 1.0)))
     ebm.to_mesh(ev_body.data)
     ebm.free()
-    smooth_subsurf(ev_body, levels=1, apply_mod=True)
+    bevel_auto(ev_body, width=0.04, segments=2)
+
+    ev_seats = new_mesh_obj("CampusEV_Seats", col, mat_carbon, parent=ev)
+    st_bm = bmesh.new()
+    for sy in (-0.65, 0.35):
+        bmesh.ops.create_cube(st_bm, size=1.0, matrix=Matrix.Translation((0.0, sy, 0.78)) @ Matrix.Diagonal((1.12, 0.46, 0.16, 1.0)))
+        bmesh.ops.create_cube(st_bm, size=1.0, matrix=Matrix.Translation((0.0, sy - 0.18, 1.06)) @ Matrix.Diagonal((1.12, 0.12, 0.46, 1.0)))
+    st_bm.to_mesh(ev_seats.data)
+    st_bm.free()
 
     ev_roof = new_mesh_obj("CampusEV_Roof", col, mat_white_car, parent=ev)
     rbm = bmesh.new()
@@ -991,34 +1004,34 @@ def build_campus_vehicles() -> None:
     for wn, wx, wy in (("Wheel_FL", -0.68, 1.12), ("Wheel_FR", 0.68, 1.12), ("Wheel_RL", -0.68, -1.12), ("Wheel_RR", 0.68, -1.12)):
         _build_wheel(col, wn, ev, (wx, wy, 0.26), 0.26, 0.18, mat_tire, mat_alloy)
 
-    # 4. Vehicle_SchoolBus (Yellow & Navy Campus Minibus)
+    # 4. Vehicle_SchoolBus (Flush Beveled Yellow/Navy Languang Minibus)
     sb = bpy.data.objects.new("Vehicle_SchoolBus", None)
     link_obj(sb, col)
     sbb = new_mesh_obj("SchoolBus_Body", col, mat_bus_yellow, parent=sb)
     sbbm = bmesh.new()
-    bmesh.ops.create_cube(sbbm, size=1.0, matrix=Matrix.Translation((0.0, 0.0, 1.32)) @ Matrix.Diagonal((2.16, 5.85, 2.02, 1.0)))
+    bmesh.ops.create_cube(sbbm, size=1.0, matrix=Matrix.Translation((0.0, 0.0, 1.32)) @ Matrix.Diagonal((2.16, 5.85, 1.98, 1.0)))
     sbbm.to_mesh(sbb.data)
     sbbm.free()
-    smooth_subsurf(sbb, levels=1, apply_mod=True)
+    bevel_auto(sbb, width=0.08, segments=3)
 
     sb_gl = new_mesh_obj("SchoolBus_Glass", col, mat_glass, parent=sb)
     sgl = bmesh.new()
-    bmesh.ops.create_cube(sgl, size=1.0, matrix=Matrix.Translation((0.0, 2.88, 1.56)) @ Matrix.Diagonal((1.94, 0.12, 0.88, 1.0)))
-    bmesh.ops.create_cube(sgl, size=1.0, matrix=Matrix.Translation((0.0, -0.10, 1.58)) @ Matrix.Diagonal((2.20, 4.95, 0.78, 1.0)))
+    bmesh.ops.create_cube(sgl, size=1.0, matrix=Matrix.Translation((0.0, 2.91, 1.56)) @ Matrix.Diagonal((1.92, 0.06, 0.86, 1.0)))
+    bmesh.ops.create_cube(sgl, size=1.0, matrix=Matrix.Translation((0.0, -0.10, 1.58)) @ Matrix.Diagonal((2.18, 4.88, 0.76, 1.0)))
     sgl.to_mesh(sb_gl.data)
     sgl.free()
 
     sb_ac = new_mesh_obj("SchoolBus_Trim", col, mat_carbon, parent=sb)
     sac = bmesh.new()
-    bmesh.ops.create_cube(sac, size=1.0, matrix=Matrix.Translation((0.0, -0.40, 2.46)) @ Matrix.Diagonal((1.35, 2.15, 0.28, 1.0)))
-    bmesh.ops.create_cube(sac, size=1.0, matrix=Matrix.Translation((0.0, 2.95, 0.42)) @ Matrix.Diagonal((2.14, 0.14, 0.22, 1.0)))
+    bmesh.ops.create_cube(sac, size=1.0, matrix=Matrix.Translation((0.0, -0.40, 2.40)) @ Matrix.Diagonal((1.35, 2.15, 0.22, 1.0)))
+    bmesh.ops.create_cube(sac, size=1.0, matrix=Matrix.Translation((0.0, 2.94, 0.42)) @ Matrix.Diagonal((2.14, 0.12, 0.20, 1.0)))
     sac.to_mesh(sb_ac.data)
     sac.free()
-    _add_plate_plane(col, sb, (0.0, -2.96, 0.56), math.pi, mat_plate)
+    _add_plate_plane(col, sb, (0.0, -2.94, 0.56), math.pi, mat_plate)
     for wn, wx, wy in (("Wheel_FL", -0.96, 1.88), ("Wheel_FR", 0.96, 1.88), ("Wheel_RL", -0.96, -1.78), ("Wheel_RR", 0.96, -1.78)):
         _build_wheel(col, wn, sb, (wx, wy, 0.44), 0.44, 0.26, mat_tire, mat_alloy)
 
-    # 5. Vehicle_Scooter (Mint-White Campus Electric Moped)
+    # 5. Vehicle_Scooter (Crisp Beveled Mint Campus Electric Moped)
     sc_v = bpy.data.objects.new("Vehicle_Scooter", None)
     link_obj(sc_v, col)
     sc_b = new_mesh_obj("Scooter_Body", col, mat_mint, parent=sc_v)
@@ -1028,7 +1041,7 @@ def build_campus_vehicles() -> None:
     bmesh.ops.create_cube(scbm, size=1.0, matrix=Matrix.Translation((0.0, -0.36, 0.54)) @ Matrix.Diagonal((0.38, 0.66, 0.36, 1.0)))
     scbm.to_mesh(sc_b.data)
     scbm.free()
-    smooth_subsurf(sc_b, levels=1, apply_mod=True)
+    bevel_auto(sc_b, width=0.035, segments=2)
 
     sc_st = new_mesh_obj("Scooter_SeatAndBars", col, mat_carbon, parent=sc_v)
     stbm = bmesh.new()
@@ -1046,7 +1059,7 @@ def build_campus_vehicles() -> None:
     _build_wheel(col, "Wheel_FL", sc_v, (0.0, 0.62, 0.24), 0.24, 0.11, mat_tire, mat_alloy)
     _build_wheel(col, "Wheel_RL", sc_v, (0.0, -0.58, 0.24), 0.24, 0.11, mat_tire, mat_alloy)
 
-    # 6. Vehicle_SportBike (Campus Road Bicycle)
+    # 6. Vehicle_SportBike
     bk = bpy.data.objects.new("Vehicle_SportBike", None)
     link_obj(bk, col)
     bk_fr = new_mesh_obj("SportBike_Frame", col, mat_white_car, parent=bk)
@@ -1075,7 +1088,7 @@ def build_campus_vehicles() -> None:
     bmesh.ops.create_cube(sbm, size=1.0, matrix=Matrix.Translation((0.0, -0.12, 0.90)) @ Matrix.Diagonal((0.14, 0.26, 0.05, 1.0)))
     sbm.to_mesh(bk_seat.data)
     sbm.free()
-    smooth_subsurf(bk_seat, levels=1, apply_mod=True)
+    bevel_auto(bk_seat, width=0.015, segments=2)
     _build_wheel(col, "Wheel_FL", bk, (0.0, 0.56, 0.34), 0.34, 0.05, mat_tire, mat_alloy)
     _build_wheel(col, "Wheel_RL", bk, (0.0, -0.52, 0.34), 0.34, 0.05, mat_tire, mat_alloy)
 
@@ -1138,7 +1151,6 @@ def _imp_glb(fname, offset, rot_z=0.0):
 
 
 def render_showcases() -> None:
-    # 1 & 2: Full-body Hero Lineup + 85mm Close-Up Portrait Proof
     clear_scene()
     sc = bpy.context.scene
     _setup_studio_world(sc)
@@ -1146,24 +1158,25 @@ def render_showcases() -> None:
     _imp_glb("hero_jk_girl.glb", (0.00, 0.28, 0.0), rot_z=-0.06)
     _imp_glb("hero_boy_uniform.glb", (0.85, 0.15, 0.0), rot_z=-0.16)
 
+    # Full head-to-shoe lineup framing!
     cam_d = bpy.data.cameras.new("ShowcaseCam")
-    cam_d.lens = 50.0
+    cam_d.lens = 44.0
     cam_o = bpy.data.objects.new("ShowcaseCam", cam_d)
     sc.collection.objects.link(cam_o)
-    cam_o.location = Vector((0.0, 3.60, 1.15))
-    cam_o.rotation_euler = (Vector((0.0, 0.20, 0.94)) - cam_o.location).normalized().to_track_quat("-Z", "Y").to_euler()
+    cam_o.location = Vector((0.0, 4.45, 0.94))
+    cam_o.rotation_euler = (Vector((0.0, 0.20, 0.86)) - cam_o.location).normalized().to_track_quat("-Z", "Y").to_euler()
     sc.camera = cam_o
     sc.render.filepath = str(OUT_DIR / "cycles_characters_showcase.jpg")
     bpy.ops.render.render(write_still=True)
 
-    # Close-up 85mm portrait of Languang Winter Girl + JK Sailor Girl
-    cam_d.lens = 85.0
-    cam_o.location = Vector((-0.38, 1.95, 1.46))
-    cam_o.rotation_euler = (Vector((-0.38, 0.24, 1.40)) - cam_o.location).normalized().to_track_quat("-Z", "Y").to_euler()
+    # Clean dual-hero head & shoulders portrait proof
+    cam_d.lens = 68.0
+    cam_o.location = Vector((-0.41, 2.30, 1.38))
+    cam_o.rotation_euler = (Vector((-0.41, 0.24, 1.36)) - cam_o.location).normalized().to_track_quat("-Z", "Y").to_euler()
     sc.render.filepath = str(OUT_DIR / "cycles_character_closeup.jpg")
     bpy.ops.render.render(write_still=True)
 
-    # 3: All 6 GTA Campus Vehicles Studio Showcase
+    # 6 Vehicles Showcase
     clear_scene()
     sc2 = bpy.context.scene
     _setup_studio_world(sc2)

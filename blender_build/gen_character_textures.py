@@ -83,16 +83,17 @@ def make_face_texture(path: Path, is_boy: bool = False) -> None:
     skin_b *= 1.0 - nose_tip_sh * 0.18
 
     # Soft smiling lips
-    lip_u = (u - 0.50) / (0.062 if not is_boy else 0.056)
-    lip_v = (v - 0.315) / (0.024 if not is_boy else 0.018)
-    lip_mask = _clamp01((1.0 - np.sqrt(lip_u ** 2 + lip_v ** 2)) * 3.8)
-    mouth_line = np.exp(-(((v - 0.317) / 0.0038) ** 2)) * _clamp01((1.0 - np.abs(u - 0.50) / 0.055) * 2.2)
-    lip_blend = 0.28 if is_boy else 0.50
-    skin_r = skin_r * (1.0 - lip_mask * lip_blend) + 230.0 * (lip_mask * lip_blend)
-    skin_g = skin_g * (1.0 - lip_mask * lip_blend) + 128.0 * (lip_mask * lip_blend)
-    skin_b = skin_b * (1.0 - lip_mask * lip_blend) + 128.0 * (lip_mask * lip_blend)
+    lip_u = (u - 0.50) / (0.054 if not is_boy else 0.048)
+    lip_v = (v - 0.305) / (0.022 if not is_boy else 0.017)
+    lip_dist = np.sqrt(lip_u ** 2 + lip_v ** 2)
+    lip_mask = _clamp01((1.0 - lip_dist) * 3.8)
+    mouth_line = np.exp(-(((v - 0.307) / 0.0036) ** 2)) * _clamp01((1.0 - np.abs(u - 0.50) / 0.050) * 2.2)
+    lip_blend = 0.30 if is_boy else 0.54
+    skin_r = skin_r * (1.0 - lip_mask * lip_blend) + 232.0 * (lip_mask * lip_blend)
+    skin_g = skin_g * (1.0 - lip_mask * lip_blend) + 124.0 * (lip_mask * lip_blend)
+    skin_b = skin_b * (1.0 - lip_mask * lip_blend) + 124.0 * (lip_mask * lip_blend)
     if not is_boy:
-        lip_gl = np.exp(-(((u - 0.50) / 0.022) ** 2 + ((v - 0.304) / 0.005) ** 2) * 2.5) * 0.42
+        lip_gl = np.exp(-(((u - 0.50) / 0.020) ** 2 + ((v - 0.295) / 0.005) ** 2) * 2.5) * 0.44
         skin_r += lip_gl * (255.0 - skin_r)
         skin_g += lip_gl * (242.0 - skin_g)
         skin_b += lip_gl * (242.0 - skin_b)
@@ -108,17 +109,17 @@ def make_face_texture(path: Path, is_boy: bool = False) -> None:
         return (uu * w, (1.0 - vv) * h)
 
     for side in (-1, 1):
-        eu = 0.50 + side * 0.132
-        ev = 0.555
-        rx = 0.064 if is_boy else 0.068
-        ry = 0.036 if is_boy else 0.044
+        eu = 0.50 + side * 0.145
+        ev = 0.508
+        rx = 0.072 if is_boy else 0.088
+        ry = 0.044 if is_boy else 0.058
 
         # Sclera almond
         pts_sclera = []
         for k in range(44):
             ang = 2.0 * math.pi * k / 44.0
             du = rx * math.cos(ang)
-            dv = ry * math.sin(ang) * (1.06 if math.sin(ang) > 0 else 0.85)
+            dv = ry * math.sin(ang) * (1.08 if math.sin(ang) > 0 else 0.86)
             pts_sclera.append(px(eu + du, ev + dv))
         draw.polygon(pts_sclera, fill=(252, 251, 253, 255))
 
@@ -126,15 +127,15 @@ def make_face_texture(path: Path, is_boy: bool = False) -> None:
         pts_sh = [px(eu - rx * 0.96, ev + ry * 0.25)]
         for k in range(21):
             ang = math.pi * k / 20.0
-            pts_sh.append(px(eu + rx * math.cos(ang), ev + ry * math.sin(ang) * 1.06))
+            pts_sh.append(px(eu + rx * math.cos(ang), ev + ry * math.sin(ang) * 1.08))
         pts_sh.append(px(eu + rx * 0.96, ev + ry * 0.18))
-        draw.polygon(pts_sh, fill=(210, 208, 222, 160))
+        draw.polygon(pts_sh, fill=(208, 206, 222, 165))
 
-        # Jewel-like multi-layered iris
-        iu = eu - side * 0.004
+        # Large luminous jewel-like iris
+        iu = eu - side * 0.005
         iv = ev + 0.002
-        irx = 0.037 if is_boy else 0.042
-        iry = 0.036 if is_boy else 0.041
+        irx = 0.042 if is_boy else 0.052
+        iry = 0.042 if is_boy else 0.054
         x0, y0 = px(iu - irx, iv + iry)
         x1, y1 = px(iu + irx, iv - iry)
         draw.ellipse([x0, y0, x1, y1], fill=(34, 20, 17, 255))
@@ -330,6 +331,27 @@ def make_plush_cat_texture(path: Path) -> None:
     img.save(path, "PNG")
 
 
+def make_track_pants_texture(path: Path) -> None:
+    """512x512 cylindrical navy track pant fabric with crisp twin white stripes on outer seam (u=0.25 / u=0.75)."""
+    w = h = 512
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    u = xx / w
+    v = 1.0 - (yy / h)
+    weave = (np.sin(u * math.pi * 220.0) * np.sin(v * math.pi * 220.0)) * 2.8
+    r = np.full((h, w), 24.0, dtype=np.float32) + weave
+    g = np.full((h, w), 32.0, dtype=np.float32) + weave
+    b = np.full((h, w), 52.0, dtype=np.float32) + weave
+    # Outer hip seams sit at u=0.25 or u=0.75 in cylindrical projection
+    s_l = np.minimum(np.abs(u - 0.235), np.abs(u - 0.265))
+    s_r = np.minimum(np.abs(u - 0.735), np.abs(u - 0.765))
+    stripe = (s_l < 0.011) | (s_r < 0.011)
+    r = np.where(stripe, 238.0, r)
+    g = np.where(stripe, 240.0, g)
+    b = np.where(stripe, 245.0, b)
+    rgb = np.stack([r, g, b], axis=-1).clip(0, 255).astype(np.uint8)
+    Image.fromarray(rgb, "RGB").save(path, "PNG")
+
+
 def make_license_plate(path: Path) -> None:
     w, h = 512, 160
     im = Image.new("RGB", (w, h), (18, 66, 152))
@@ -345,10 +367,11 @@ def main() -> None:
     make_hair_texture(OUT_DIR / "hair_strand.png")
     make_languang_winter_uniform(OUT_DIR / "uniform_languang_winter.png", is_boy=False)
     make_languang_winter_uniform(OUT_DIR / "uniform_boy_languang.png", is_boy=True)
+    make_track_pants_texture(OUT_DIR / "pants_languang.png")
     make_jk_sailor_uniform(OUT_DIR / "uniform_jk_sailor.png")
     make_plush_cat_texture(OUT_DIR / "plush_cat.png")
     make_license_plate(OUT_DIR / "license_plate.png")
-    print(f"Generated 8 HD character & plate textures in {OUT_DIR}")
+    print(f"Generated 9 HD character & plate textures in {OUT_DIR}")
 
 
 if __name__ == "__main__":
