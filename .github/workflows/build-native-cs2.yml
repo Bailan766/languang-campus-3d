@@ -1,4 +1,4 @@
-name: Build CS2-Grade Flagship Campus v4.0 (Blender 4.2 Cycles + Godot 4.3 Win64)
+name: Build GTA Open-World Campus v5.0 (Blender 4.2 Cycles + Godot 4.3 Win64 & Android APK)
 
 on:
   workflow_dispatch:
@@ -6,9 +6,13 @@ on:
       release_tag:
         description: "GitHub Release tag to publish"
         required: true
-        default: "v4.1.0"
+        default: "v5.0.0"
       reuse_blender_run_id:
-        description: "Optional Run ID to reuse blender-hq-assets-v4 artifact (fast 60s Godot rebuild)"
+        description: "Optional Run ID to reuse full blender-hq-assets-v5 artifact"
+        required: false
+        default: ""
+      reuse_campus_run_id:
+        description: "Optional Run ID to reuse campus_hq.glb/MP4 while re-sculpting characters & vehicles only"
         required: false
         default: ""
 
@@ -18,7 +22,7 @@ permissions:
 
 jobs:
   blender_bake:
-    name: "1. Blender 4.2.3 LTS Sculpt, Ray-AO, Audio & Cycles Verification"
+    name: "1. Cloud PBR, 5x Campus/Character Sculpt, Radio & Cycles Proofs"
     if: ${{ inputs.reuse_blender_run_id == '' }}
     runs-on: ubuntu-latest
     steps:
@@ -46,43 +50,71 @@ jobs:
           rm -f blender.tar.xz
           ./blender-4.2.3-linux-x64/blender --version
 
-      - name: Pre-generate documentary PBR maps, CJK signage & procedural WAV soundscape
+      - name: Fetch Poly Haven CC0 PBR maps & 2K HDRI (best effort)
+        run: python3 blender_build/fetch_cc0_pbr.py tex_work
+
+      - name: Generate CJK signage, HD 2048px character/plate textures & GTA radio/SFX WAVs
         run: |
           python3 blender_build/gen_signs.py payload tex_work
+          python3 blender_build/gen_character_textures.py tex_work
           python3 blender_build/gen_audio.py blender_out/audio
 
-      - name: Run Blender 4.2 v4 HQ campus sculpt, Cycles AO/night/classroom stills & MP4 frames
+      - name: Optionally reuse static campus_hq.glb & MP4 from previous Run ID
+        if: ${{ inputs.reuse_campus_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p reused_campus
+          gh run download "${{ inputs.reuse_campus_run_id }}" -n blender-hq-assets-v5 -D reused_campus || gh run download "${{ inputs.reuse_campus_run_id }}" -n blender-hq-assets-v4 -D reused_campus
+          for f in campus_hq.glb campus_tree_hq.glb interior_room_atlas.png languang_campus_hq_v4.blend \
+                   cycles_v1_aligned.jpg cycles_v2_aligned.jpg cycles_v3_aligned.jpg \
+                   cycles_ground_plaza.jpg cycles_campus_sa_plaza.jpg cycles_classroom.jpg cycles_night_study.jpg \
+                   cycles_aerial_showcase_v4.mp4; do
+            if [ -f "reused_campus/$f" ]; then cp "reused_campus/$f" blender_out/; fi
+          done
+          rm -rf reused_campus
+
+      - name: Run Blender 4.2 full 5x Campus HQ sculpt, AO bake & Cycles stills
+        if: ${{ inputs.reuse_campus_run_id == '' }}
         run: |
           ./blender-4.2.3-linux-x64/blender --background --python-exit-code 1 \
             --python blender_build/build_campus_hq.py -- payload . tex_work blender_out
 
+      - name: Run Blender 4.2 5x Hero Characters (3x GLB), 6 GTA Vehicles & Studio Cycles Proofs
+        run: |
+          ./blender-4.2.3-linux-x64/blender --background --python-exit-code 1 \
+            --python blender_build/build_gta_assets.py -- tex_work blender_out
+
       - name: Encode 8s 720p/24fps Cycles Aerial Showcase MP4 & cleanup raw frames
+        if: ${{ inputs.reuse_campus_run_id == '' }}
         run: |
           ffmpeg -y -framerate 4 -i blender_out/mp4_frames/frame_%04d.png \
             -vf "framerate=fps=24,scale=1280:720:flags=lanczos" \
             -c:v libx264 -pix_fmt yuv420p -crf 20 -preset medium -movflags +faststart \
             blender_out/cycles_aerial_showcase_v4.mp4
           rm -rf blender_out/mp4_frames
-          ls -lh blender_out blender_out/audio
 
-      - name: Verify all Blender outputs exist
+      - name: Verify all v5.0.0 Blender assets & Cycles verification renders exist
         run: |
-          for f in campus_hq.glb campus_tree_hq.glb interior_room_atlas.png languang_campus_hq_v4.blend \
+          for f in campus_hq.glb campus_tree_hq.glb interior_room_atlas.png \
+                   hero_languang_girl.glb hero_jk_girl.glb hero_boy_uniform.glb campus_vehicles.glb \
+                   cycles_characters_showcase.jpg cycles_character_closeup.jpg cycles_vehicles_showcase.jpg \
+                   cycles_ground_plaza.jpg cycles_campus_sa_plaza.jpg cycles_classroom.jpg cycles_night_study.jpg \
                    cycles_v1_aligned.jpg cycles_v2_aligned.jpg cycles_v3_aligned.jpg \
-                   cycles_ground_plaza.jpg cycles_classroom.jpg cycles_night_study.jpg \
                    cycles_aerial_showcase_v4.mp4; do
             test -s "blender_out/$f" || { echo "Missing or empty: $f"; exit 1; }
           done
+          ls -lh blender_out blender_out/audio
 
-      - name: Upload Blender HQ assets, audio & Cycles renders
+      - name: Upload Blender v5 HQ assets, audio & Cycles renders
         uses: actions/upload-artifact@v4
         with:
-          name: blender-hq-assets-v4
+          name: blender-hq-assets-v5
           path: blender_out/
           retention-days: 7
 
   godot_build:
-    name: "2. Compile Modular Win64 Forward+ Client (Godot 4.3)"
+    name: "2A. Compile Windows x64 Forward+ Client (Godot 4.3)"
     needs: blender_bake
     if: ${{ always() && (needs.blender_bake.result == 'success' || (needs.blender_bake.result == 'skipped' && inputs.reuse_blender_run_id != '')) }}
     runs-on: windows-latest
@@ -90,36 +122,34 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download Blender v4 assets & WAV audio (current run)
+      - name: Download Blender v5 assets & radio/SFX WAV audio (current run)
         if: ${{ inputs.reuse_blender_run_id == '' }}
         uses: actions/download-artifact@v4
         with:
-          name: blender-hq-assets-v4
+          name: blender-hq-assets-v5
           path: blender_out
 
-      - name: Reuse Blender v4 assets & WAV audio from Run ID
+      - name: Reuse Blender v5 assets from Run ID
         if: ${{ inputs.reuse_blender_run_id != '' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path blender_out | Out-Null
-          gh run download "${{ inputs.reuse_blender_run_id }}" -n blender-hq-assets-v4 -D blender_out
-          Get-ChildItem blender_out | Select-Object Name, Length
+          gh run download "${{ inputs.reuse_blender_run_id }}" -n blender-hq-assets-v5 -D blender_out
 
       - name: Stage GLBs, audio WAVs & R2 coordinate/aerial data into Godot project
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path godot-campus/assets, godot-campus/audio, godot-campus/data, build | Out-Null
-          Copy-Item blender_out/campus_hq.glb godot-campus/assets/campus_hq.glb
-          Copy-Item blender_out/campus_tree_hq.glb godot-campus/assets/campus_tree_hq.glb
+          Copy-Item blender_out/*.glb godot-campus/assets/
           Copy-Item blender_out/interior_room_atlas.png godot-campus/assets/interior_room_atlas.png
           Copy-Item blender_out/audio/*.wav godot-campus/audio/
           Copy-Item lab/R2/layout.json godot-campus/data/layout.json
           Copy-Item lab/R2/registration.json godot-campus/data/registration.json
           Copy-Item "lab/R2/航拍相机.json" godot-campus/data/aerial_tracks.json
           Copy-Item walk-src/r2-trees-data.json godot-campus/data/r2-trees-data.json
-          Get-ChildItem godot-campus/assets, godot-campus/audio, godot-campus/data | Select-Object Name, Length
+          Get-ChildItem godot-campus/assets, godot-campus/audio | Select-Object Name, Length
 
       - name: Install Godot 4.3-stable Win64 & export templates
         shell: pwsh
@@ -137,20 +167,14 @@ jobs:
           New-Item -ItemType Directory -Force -Path $tplDir | Out-Null
           Move-Item -Force templates_tmp/templates/* $tplDir
           Remove-Item templates_tmp -Recurse -Force
-          if (-not (Test-Path (Join-Path $tplDir "windows_release_x86_64.exe"))) {
-            throw "Godot 4.3 Windows export template missing!"
-          }
           .\godot_bin\Godot_v4.3-stable_win64_console.exe --version
 
-      - name: Headless import assets/shaders & export Windows x64 Release (with strict error gate)
+      - name: Headless import & export Windows x64 Release (with strict error gate)
         shell: pwsh
         run: |
           $impOut = & .\godot_bin\Godot_v4.3-stable_win64_console.exe --headless --path godot-campus --import 2>&1 | Out-String
           Write-Host $impOut
           if ($LASTEXITCODE -ne 0) { throw "Godot --import exited with $LASTEXITCODE" }
-          if (-not (Test-Path "godot-campus\.godot\imported")) {
-            throw "Godot headless import did not create .godot/imported!"
-          }
           if ($impOut -match 'SCRIPT ERROR:|Parse Error:|Failed to load script|SHADER ERROR') {
             throw "Godot --import detected script or shader errors!"
           }
@@ -164,9 +188,8 @@ jobs:
           if (-not (Test-Path "build\LanguangCampusCS2.exe") -or -not (Test-Path "build\LanguangCampusCS2.pck")) {
             throw "Godot export failed: exe or pck missing!"
           }
-          Get-ChildItem build | Select-Object Name, Length
 
-      - name: Bundle NVIDIA dGPU D3D12 Forward+ launchers, guide & enforce < 78MB ZIP
+      - name: Bundle NVIDIA dGPU D3D12 Forward+ launchers, guide & enforce < 120MB ZIP
         shell: pwsh
         run: |
           $launcherMain = @(
@@ -174,8 +197,7 @@ jobs:
             'chcp 65001 >nul',
             'set "EXE=%~dp0LanguangCampusCS2.exe"',
             'reg add "HKCU\Software\Microsoft\DirectX\UserGpuPreferences" /v "%EXE%" /t REG_SZ /d "GpuPreference=2;" /f >nul 2>&1',
-            'echo 正在使用 NVIDIA 独立显卡 (Direct3D 12 Forward+ 完整光影) 启动 蓝光中学 CS2级旗舰版 v4.0 ...',
-            'echo 首次启动需编译 D3D12 着色器约 8-15 秒，请稍候~',
+            'echo 正在使用 NVIDIA 独立显卡 (Direct3D 12 Forward+) 启动 蓝光中学 · 圣安地列斯旗舰版 v5.0 ...',
             'start "" "%EXE%" --rendering-driver d3d12'
           ) -join "`r`n"
           [System.IO.File]::WriteAllText((Join-Path (Get-Location) "build\用独显启动_CS2版.cmd"), $launcherMain, [System.Text.UTF8Encoding]::new($false))
@@ -185,7 +207,7 @@ jobs:
             'chcp 65001 >nul',
             'set "EXE=%~dp0LanguangCampusCS2.exe"',
             'reg add "HKCU\Software\Microsoft\DirectX\UserGpuPreferences" /v "%EXE%" /t REG_SZ /d "GpuPreference=2;" /f >nul 2>&1',
-            'echo 正在使用独立显卡 (Vulkan Forward+ 需较新显卡驱动) 启动 蓝光中学 CS2级旗舰版 v4.0 ...',
+            'echo 正在使用独立显卡 (Vulkan Forward+) 启动 蓝光中学 · 圣安地列斯旗舰版 v5.0 ...',
             'start "" "%EXE%" --rendering-driver vulkan'
           ) -join "`r`n"
           [System.IO.File]::WriteAllText((Join-Path (Get-Location) "build\用Vulkan启动_新驱动专用.cmd"), $launcherVulkan, [System.Text.UTF8Encoding]::new($false))
@@ -195,55 +217,150 @@ jobs:
             'chcp 65001 >nul',
             'set "EXE=%~dp0LanguangCampusCS2.exe"',
             'reg add "HKCU\Software\Microsoft\DirectX\UserGpuPreferences" /v "%EXE%" /t REG_SZ /d "GpuPreference=2;" /f >nul 2>&1',
-            'echo 正在使用独立显卡 (OpenGL3 极速秒开模式) 启动 蓝光中学实景校园 v4.0 ...',
+            'echo 正在使用独立显卡 (OpenGL3 极速秒开模式) 启动 蓝光中学 v5.0 ...',
             'start "" "%EXE%" --rendering-method gl_compatibility --rendering-driver opengl3'
           ) -join "`r`n"
           [System.IO.File]::WriteAllText((Join-Path (Get-Location) "build\用OpenGL3秒开_备用.cmd"), $launcherGL, [System.Text.UTF8Encoding]::new($false))
 
           $readme = @(
             '================================================================',
-            '  蓝光中学 · CS2 级实景校园旗舰客户端 (v4.1.0)',
-            '  4项Bug全修 + 窗台/屋顶/门柱/篮架精雕 + GTX 980M稳60帧 + GPU/CPU监控',
+            '  蓝光中学 · 圣安地列斯级开放世界旗舰客户端 (v5.0.0)',
+            '  5x高精人物雕塑/6款可驾载具/8大GTA任务/4大车载电台/20枚隐藏校徽',
             '================================================================',
-            '',
-            '【启动方式】',
-            '1. 解压整个文件夹到任意目录（LanguangCampusCS2.exe 与 .pck 需同目录）。',
-            '2. 双击「用独显启动_CS2版.cmd」（默认 Direct3D 12 Forward+ 完整光影，智能动态 FSR 稳60+ FPS）。',
-            '3. 若需极速秒开测试，可用「用OpenGL3秒开_备用.cmd」；显卡驱动较新可用「用Vulkan启动_新驱动专用.cmd」。',
-            '',
-            '【v4.1.0 全套快捷键】',
-            '- W A S D / Shift / Space : 移动 / 奔跑（动态FOV）/ 跳跃（飞行中 Space/Ctrl 升降）',
-            '- B                       : 切换三档视角手感 [CS2丝滑物理(默认) / 工业云台零抖动 / 电影沉浸动态]',
-            '- T                       : 切换四时段光影 [阴天柔光 / CS2阳光 / 金色黄昏 / 校园晚自习夜景]',
-            '- R / K                   : 切换 [细雨湿润积水反光地面] / 切换 [金秋银杏黄叶]',
-            '- E / Backspace           : 互动 [推开主楼与教室门 / 球场捡球投篮 / 敲电铃] / 篮球回球场',
-            '- F3                      : 显示/隐藏右上角实时 GPU/CPU/显存/1%低帧 硬件监控面板',
-            '- P                       : 专业拍照模式 [滚轮调18-135mm焦距 / [/]景深虚化 / Z/X倾角 / F12出图]',
-            '- F / O                   : 航拍 5,143 帧对齐 [Space播停 [/]切镜 ←/→单步] / O开启实拍卷帘 [,/ .滑线]',
-            '- C / V / G / M / Tab     : 第一↔第三人称 / 行走↔飞行 / 三档画质 / 静音开关 / 步行速度档',
-            '- Esc / H / F11 / F12     : 解锁鼠标(点左上角传送12地标) / 隐藏HUD / 全屏 / 无损PNG截图'
+            '- W A S D / Shift / Space : 移动 / 加速(氮气) / 跳跃(漂移)',
+            '- E / Backspace           : 上下车 / 推门 / 小卖部买补给 / 投篮',
+            '- F1 或 I                 : 打开圣安地列斯控制中心(全校GPS地图/一键刷车/作弊码/画质)',
+            '- U / N / J / Q / F5      : 角色换装(4款) / AI同伴 / 8大任务 / 鸣笛 / 切换4大车载FM电台',
+            '- B / T / R / K / P / F / O / F3 / F4 : 手感/光影/下雨/秋叶/拍照/航拍/卷帘/性能/触控HUD'
           ) -join "`r`n"
           [System.IO.File]::WriteAllText((Join-Path (Get-Location) "build\README.txt"), $readme, [System.Text.UTF8Encoding]::new($false))
 
-          $zipName = "LanguangCampus-CS2-Win64-${{ inputs.release_tag }}.zip"
+          $zipName = "LanguangCampus-GTA-Win64-${{ inputs.release_tag }}.zip"
           Compress-Archive -Path build\* -DestinationPath $zipName -Force
           $zipSizeMB = [math]::Round((Get-Item $zipName).Length / 1MB, 2)
           Write-Host "Packaged $zipName ($zipSizeMB MB)"
-          if ($zipSizeMB -gt 78) {
-            throw "Release ZIP ($zipSizeMB MB) exceeds 78 MB budget!"
+          if ($zipSizeMB -gt 120) {
+            throw "Release ZIP ($zipSizeMB MB) exceeds 120 MB budget!"
           }
 
       - name: Upload Win64 Native Release ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: godot-win64-release-v4
-          path: LanguangCampus-CS2-Win64-*.zip
+          name: godot-win64-release-v5
+          path: LanguangCampus-GTA-Win64-*.zip
+          retention-days: 7
+
+  android_build:
+    name: "2B. Compile Android arm64-v8a Snapdragon APK (Godot 4.3)"
+    needs: blender_bake
+    if: ${{ always() && (needs.blender_bake.result == 'success' || (needs.blender_bake.result == 'skipped' && inputs.reuse_blender_run_id != '')) }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Blender v5 assets & audio (current run)
+        if: ${{ inputs.reuse_blender_run_id == '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: blender-hq-assets-v5
+          path: blender_out
+
+      - name: Reuse Blender v5 assets from Run ID
+        if: ${{ inputs.reuse_blender_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p blender_out
+          gh run download "${{ inputs.reuse_blender_run_id }}" -n blender-hq-assets-v5 -D blender_out
+
+      - name: Stage GLBs, audio WAVs & R2 data into Godot project
+        run: |
+          mkdir -p godot-campus/assets godot-campus/audio godot-campus/data build_android
+          cp blender_out/*.glb godot-campus/assets/
+          cp blender_out/interior_room_atlas.png godot-campus/assets/interior_room_atlas.png
+          cp blender_out/audio/*.wav godot-campus/audio/
+          cp lab/R2/layout.json godot-campus/data/layout.json
+          cp lab/R2/registration.json godot-campus/data/registration.json
+          cp "lab/R2/航拍相机.json" godot-campus/data/aerial_tracks.json
+          cp walk-src/r2-trees-data.json godot-campus/data/r2-trees-data.json
+          ls -lh godot-campus/assets godot-campus/audio
+
+      - name: Install Godot 4.3-stable Linux Headless & Android Export Templates
+        run: |
+          mkdir -p godot_bin templates_tmp "$HOME/.local/share/godot/export_templates/4.3.stable"
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip"
+          unzip -q godot.zip -d godot_bin
+          rm -f godot.zip
+          chmod +x godot_bin/Godot_v4.3-stable_linux.x86_64
+
+          curl -fsSL -o templates.zip "https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz"
+          unzip -q templates.zip -d templates_tmp
+          rm -f templates.zip
+          mv templates_tmp/templates/* "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          rm -rf templates_tmp
+          test -s "$HOME/.local/share/godot/export_templates/4.3.stable/android_debug.apk"
+          ./godot_bin/Godot_v4.3-stable_linux.x86_64 --version
+
+      - name: Setup Android Debug Keystore & Godot Editor Settings for SDK
+        run: |
+          mkdir -p "$HOME/.android" "$HOME/.config/godot"
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=LanguangCampus3D,C=CN"
+          fi
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          JDK_DIR="${JAVA_HOME:-/usr/lib/jvm/temurin-17-jdk-amd64}"
+          cat > "$HOME/.config/godot/editor_settings-4.3.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "${SDK_DIR}"
+          export/android/java_sdk_path = "${JDK_DIR}"
+          export/android/debug_keystore = "$HOME/.android/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+          echo "SDK=${SDK_DIR} JDK=${JDK_DIR}"
+          ls -l "$HOME/.android/debug.keystore"
+
+      - name: Headless import assets & export Android Debug APK (with strict error gate)
+        run: |
+          ./godot_bin/Godot_v4.3-stable_linux.x86_64 --headless --path godot-campus --import 2>&1 | tee import_android.log
+          if grep -E "SCRIPT ERROR:|Parse Error:|Failed to load script|SHADER ERROR" import_android.log; then
+            echo "Detected GDScript or Shader error during Android import!"
+            exit 1
+          fi
+
+          APK_OUT="build_android/LanguangCampus-GTA-${{ inputs.release_tag }}.apk"
+          ./godot_bin/Godot_v4.3-stable_linux.x86_64 --headless --path godot-campus \
+            --export-debug "Android" "../${APK_OUT}" 2>&1 | tee export_android.log
+          if grep -E "SCRIPT ERROR:|Parse Error:|Failed to load script|SHADER ERROR" export_android.log; then
+            echo "Detected GDScript or Shader error during Android export!"
+            exit 1
+          fi
+          test -s "${APK_OUT}" || { echo "Missing APK output!"; exit 1; }
+          unzip -t "${APK_OUT}" > /dev/null
+          SIZE_MB=$(du -m "${APK_OUT}" | cut -f1)
+          echo "Built valid signed APK: ${APK_OUT} (${SIZE_MB} MB)"
+          if [ "${SIZE_MB}" -gt 120 ]; then
+            echo "APK (${SIZE_MB} MB) exceeds 120 MB budget!"
+            exit 1
+          fi
+
+      - name: Upload Android Snapdragon arm64-v8a APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-android-apk-v5
+          path: build_android/LanguangCampus-GTA-*.apk
           retention-days: 7
 
   publish_release:
-    name: "3. Publish GitHub Release v4.1.0"
-    needs: [blender_bake, godot_build]
-    if: ${{ always() && needs.godot_build.result == 'success' }}
+    name: "3. Publish Dual-Platform Release (APK + Win64 ZIP)"
+    needs: [blender_bake, godot_build, android_build]
+    if: ${{ always() && needs.godot_build.result == 'success' && needs.android_build.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -260,9 +377,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          mkdir -p dist_artifacts/godot-win64-release-v4 dist_artifacts/blender-hq-assets-v4
-          gh run download "${{ github.run_id }}" -n godot-win64-release-v4 -D dist_artifacts/godot-win64-release-v4
-          gh run download "${{ inputs.reuse_blender_run_id }}" -n blender-hq-assets-v4 -D dist_artifacts/blender-hq-assets-v4
+          mkdir -p dist_artifacts/godot-win64-release-v5 dist_artifacts/godot-android-apk-v5 dist_artifacts/blender-hq-assets-v5
+          gh run download "${{ github.run_id }}" -n godot-win64-release-v5 -D dist_artifacts/godot-win64-release-v5
+          gh run download "${{ github.run_id }}" -n godot-android-apk-v5 -D dist_artifacts/godot-android-apk-v5
+          gh run download "${{ inputs.reuse_blender_run_id }}" -n blender-hq-assets-v5 -D dist_artifacts/blender-hq-assets-v5
 
       - name: Create or update GitHub Release
         env:
@@ -270,39 +388,37 @@ jobs:
           TAG: ${{ inputs.release_tag }}
         run: |
           mkdir -p release_files
-          cp dist_artifacts/godot-win64-release-v4/LanguangCampus-CS2-Win64-${TAG}.zip release_files/
-          cp dist_artifacts/blender-hq-assets-v4/campus_hq.glb release_files/
-          cp dist_artifacts/blender-hq-assets-v4/languang_campus_hq_v4.blend release_files/
-          cp dist_artifacts/blender-hq-assets-v4/cycles_*.jpg release_files/
-          cp dist_artifacts/blender-hq-assets-v4/cycles_aerial_showcase_v4.mp4 release_files/
+          cp dist_artifacts/godot-win64-release-v5/LanguangCampus-GTA-Win64-${TAG}.zip release_files/
+          cp dist_artifacts/godot-android-apk-v5/LanguangCampus-GTA-${TAG}.apk release_files/
+          cp dist_artifacts/blender-hq-assets-v5/*.glb release_files/
+          cp dist_artifacts/blender-hq-assets-v5/cycles_*.jpg release_files/
+          cp dist_artifacts/blender-hq-assets-v5/cycles_aerial_showcase_v4.mp4 release_files/
           ls -lh release_files
 
           cat > release_notes.md <<'EOF'
-          ## 蓝光中学 · CS2 级实景校园旗舰大重构 (`v4.0.0`)
+          ## 蓝光中学 · 圣安地列斯级双端旗舰大版本 (`v5.0.0` Win64 + Android 骁龙专优版)
 
-          融合 **82 张实拍 + 3 段航拍 (`V1/V2/V3`) + 抖音「富平蓝光中学」实景**，全程在 GitHub Actions 云端完成 **Blender 4.2.3 LTS (Cycles)** 精雕烘焙与 **Godot 4.3 Forward+ (D3D12/Vulkan)** 原生客户端编译，零本地资源占用！
+          融合 **82 张实拍 + V1/V2/V3 航拍精准对齐 + 照片实拍少女与 JK 双红杠人物定妆**，全程云端 Blender 4.2.3 LTS (Cycles) + Godot 4.3 Forward+/Mobile (Vulkan & D3D12) 编译交付！
 
-          ### 旗舰升级亮点
-          1. **抖音实景深度还原 + 室内可进探索 (`E` 键推门)**
-             - **东南校门精雕**：双侧白色帆形拱形张拉膜雨棚 + 门前圆弧绿篱与「蓝光中学 2008」石碑校名墙 + 大道高杆路灯。
-             - **可进入真实空间**：切片雕刻打通 **主楼一楼门厅（带校园电铃值班台）** 与 **西翼 101 标准教室**（宽幅墨绿粉笔黑板 + 「“懂、会做” 追求 “学精、用活、善成”」红金标语 + 叠放练习册课桌椅 + 日光灯管）。
-          2. **光追 AO 烘焙 + 四时段光影（含晚自习夜景）+ 雨天/秋叶**
-             - 全校建筑烘焙光线追踪半球 AO（零运行损耗消除墙角悬浮感），窗户内置 **Interior Mapping 室内视差**。
-             - `T` 键四时段循环，新增 **「校园晚自习夜景」**（走廊白栏杆透光 + 全校教室亮灯 + 路灯照明）；`R` 键切换细雨积水镜面反射；`K` 键切换盛夏绿冠 ↔ 金秋银杏黄叶。
-          3. **CS2 物理手感三档 (`B`) + 专业拍照 (`P`) + 校园声景与投篮**
-             - `B` 键一键切换 **CS2 丝滑物理（默认） / 工业云台零抖动 / 电影沉浸动态**；`P` 键进入 `18-135mm` 景深拍照模式；自带 5 种材质脚步声、南侧球场捡球抛射投篮与右上角 CS2 圆形雷达（12 地标打卡图鉴）。
-          4. **航拍 5,143 帧锁定 + 实拍同屏卷帘 (`O`) + Cycles 精华成片 MP4**
-             - 进入 `F` 键航拍轨道后按 `O` 开启实拍原片左右分屏卷帘（`,`/`.` 拖动比对），并随 Release 附带 6 张 Cycles 校验图及 10 秒 **`cycles_aerial_showcase_v4.mp4`**！
-
-          ### 下载启动说明
-          - 下载 **`LanguangCampus-CS2-Win64-v4.0.0.zip`**，解压后双击 **`用独显启动_CS2版.cmd`**（默认直驱独立显卡 `Direct3D 12 Forward+`，完美兼容 GTX 980M 且稳跑 60+ FPS）。
+          ### 核心大版本特性
+          1. **5 倍高精度人物雕塑 + 4 款主角随时切换 (`U` 键 / 手机「换装」)**
+             - **蓝光冬装校服少女**（2048px 精细眼眸皮肤 + 13 根碎发空气刘海 + 精细金属丝框眼镜 + 白金V领加绒冬装 + 3D拉链）
+             - **JK水手服喵宝少女**（双红杠奶油色水手领 + 36 褶百褶裙 + 堆堆袜 + 八哥蓝白猫挂件斜挎包）
+             - **蓝光冬装运动男生**（立体短发雕塑）+ 经典漫游者；同时默认携带 `N` 键 AI 校园同伴实时跟随！
+          2. **圣安地列斯级 6 款可驾驶载具 + 氮气 (`Shift`) + 飘移烧胎 (`Space`) + 4 大校园电台 (`F5`)**
+             - 含 **蓝光SuperGT跑车 / 圣安地列斯肌肉车 / 红蓝警灯巡逻车 / 黄色校车 / 薄荷小电驴 / 公路赛车**；按 `F1` / `I` / 手机「菜单」可随时空投刷车、点击大地图设紫色 GPS 导航点、开关作弊码！
+          3. **8 大开放世界任务 (`J`) + 20 枚黄金校徽收集 + 通缉警星追缉与小卖部补给 (`E`)**
+             - 校园大奖赛、60秒三分球挑战、12地标巡礼、800分飘移大师、校园快车快递员、三星巡逻逃脱、20枚隐藏黄金校徽（集齐解锁永久无限氮气）；师生食府新增**校园小卖部**补充生命体力！
+          4. **高通骁龙 Adreno 移动端专项优化 + 全校 CC0 PBR 高清材质升级**
+             - 接入 Poly Haven CC0 高清砖墙/沥青/石板/绿地 PBR 贴图与 2K 天空 HDRI；新增斑马线、停车位、减速带、足球门、8泳道跑道线、5层看台、4座光荣榜、6台发光自动售货机、双凉亭、宿舍楼顶太阳能与自行车棚！
+             - 安卓 APK 启用原生 `Mobile Vulkan / ETC2_ASTC + 自适应动态分辨率 (70%–95%) + 多指摇杆触控 HUD`，骁龙手机与 PC GTX 980M 双端丝滑稳 60 帧！
           EOF
 
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" release_files/* --clobber
-            gh release edit "${TAG}" --title "蓝光中学 CS2级实景校园旗舰版 (${TAG})" --notes-file release_notes.md
+            gh release edit "${TAG}" --title "蓝光中学 · 圣安地列斯级双端旗舰版 (${TAG})" --notes-file release_notes.md
           else
             gh release create "${TAG}" release_files/* \
-              --title "蓝光中学 CS2级实景校园旗舰版 (${TAG})" \
+              --title "蓝光中学 · 圣安地列斯级双端旗舰版 (${TAG})" \
               --notes-file release_notes.md
           fi

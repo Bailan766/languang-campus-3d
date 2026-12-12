@@ -35,7 +35,12 @@ var env_res: Environment
 var sky_mat: ProceduralSkyMaterial
 var sun: DirectionalLight3D
 var camera: Camera3D
-var avatar: StudentAvatar
+var player_hero: CharacterVisual
+var companion_hero: CharacterVisual
+var companion_enabled: bool = true
+var companion_pos := Vector3(2.2, 0.12, 59.5)
+var companion_yaw: float = 0.0
+var is_mobile: bool = false
 var campus_root: Node3D
 var rain_particles: GPUParticles3D
 var night_lights: Array[OmniLight3D] = []
@@ -46,6 +51,13 @@ var interactions: CampusInteractions
 var aerial: AerialSync
 var hud: RadarHud
 var perf: PerfMonitor
+var vehicles: VehicleSystem
+var npcs: CampusNPCs
+var missions: GtaMissions
+var touch_hud: MobileTouchHud
+var rpg: GtaRpgSystem
+var radio: GtaRadio
+var gta_menu: GtaMenuOverlay
 
 var pbr_shader: Shader
 var foliage_shader: Shader
@@ -76,6 +88,8 @@ func _ready() -> void:
 	_load_campus_and_trees()
 	_setup_night_lights_and_rain()
 
+	is_mobile = OS.has_feature("android") or OS.get_name() == "Android"
+
 	camera = Camera3D.new()
 	camera.fov = 62.0
 	camera.near = 0.14
@@ -83,11 +97,17 @@ func _ready() -> void:
 	camera.current = true
 	add_child(camera)
 
-	avatar = StudentAvatar.new()
-	avatar.visible = false
-	add_child(avatar)
+	player_hero = CharacterVisual.new()
+	player_hero.setup_hero(0, false)
+	add_child(player_hero)
+
+	companion_hero = CharacterVisual.new()
+	companion_hero.setup_hero(1, true)
+	add_child(companion_hero)
 
 	rig = CameraRig.new()
+	if is_mobile:
+		rig.perspective = "3p"
 	add_child(rig)
 
 	audio = AudioManager.new()
@@ -99,6 +119,49 @@ func _ready() -> void:
 	add_child(interactions)
 	interactions.setup(campus_root, SPAWNS, origin_px, m_per_px, uniform_scale, audio)
 
+	vehicles = VehicleSystem.new()
+	add_child(vehicles)
+	vehicles.setup_vehicles(Callable(self, "_px_to_world"), Callable(self, "_analytic_ground"))
+	vehicles.horn_honked.connect(func(_pos: Vector3) -> void:
+		audio.play_sfx("bell", -1.0, 1.38)
+		if rpg: rpg.add_heat(28.0, "广场鸣笛扰民")
+	)
+	vehicles.nitro_started.connect(func() -> void: audio.play_sfx("nitro_whoosh", -2.0, 1.0))
+	vehicles.drift_points_earned.connect(func(pts: int, combo: int) -> void:
+		missions.add_drift_score(pts)
+		if rpg:
+			rpg.driving_skill = minf(100.0, rpg.driving_skill + 0.15)
+			if combo >= 3: rpg.add_cash(10, false)
+	)
+	vehicles.speeding_alert.connect(func(kmh: int) -> void:
+		if rpg: rpg.add_heat(55.0, "校内飙车 %d KM/H" % kmh)
+	)
+
+	rpg = GtaRpgSystem.new()
+	add_child(rpg)
+	rpg.setup_rpg(Callable(self, "_px_to_world"), Callable(self, "_analytic_ground"), audio)
+	rpg.status_toast.connect(func(txt: String) -> void: hud.show_toast(txt))
+
+	radio = GtaRadio.new()
+	add_child(radio)
+	radio.station_changed.connect(func(st_name: String) -> void: hud.show_toast("车载广播: " + st_name))
+
+	npcs = CampusNPCs.new()
+	add_child(npcs)
+	npcs.spawn_npcs(Callable(self, "_px_to_world"), Callable(self, "_analytic_ground"), is_mobile)
+
+	missions = GtaMissions.new()
+	add_child(missions)
+	missions.setup_missions(Callable(self, "_px_to_world"), Callable(self, "_analytic_ground"))
+	missions.mission_event.connect(func(txt: String, win: bool, rew: int) -> void:
+		hud.show_toast(txt)
+		if win:
+			audio.play_sfx("discover_chime", -2.0, 1.0)
+		if rew > 0 and rpg:
+			rpg.add_cash(rew, true)
+			rpg.respect += 15
+	)
+
 	aerial = AerialSync.new()
 	add_child(aerial)
 	aerial.setup(_load_aerial_shots(), uniform_scale)
@@ -107,15 +170,58 @@ func _ready() -> void:
 	add_child(hud)
 	hud.setup(SPAWNS, layout_data.get("blocks", {}), origin_px, m_per_px)
 	hud.spawn_selected.connect(func(idx: int): _teleport_to(idx))
-	interactions.discovery_updated.connect(func(_c: int, _t: int, msg: String): hud.show_toast(msg))
+	interactions.discovery_updated.connect(func(_c: int, _t: int, msg: String) -> void:
+		hud.show_toast(msg)
+		if rpg: rpg.add_cash(50, true)
+	)
+
+	gta_menu = GtaMenuOverlay.new()
+	add_child(gta_menu)
+	gta_menu.setup_menu(layout_data.get("blocks", {}), origin_px, m_per_px)
+	gta_menu.close_requested.connect(func() -> void: _set_mouse_capture(not is_mobile and not touch_hud.active_enabled))
+	gta_menu.gps_waypoint_set.connect(func(wp: Vector3) -> void:
+		wp.y = _analytic_ground(wp.x, wp.z)
+		missions.set_custom_gps(wp)
+	)
+	gta_menu.spawn_vehicle_requested.connect(func(idx: int) -> void:
+		var vn: String = vehicles.spawn_vehicle_near(idx, rig.player_pos, rig.char_yaw, Callable(self, "_analytic_ground"))
+		hud.show_toast("已为您召唤载具: " + vn)
+	)
+	gta_menu.select_hero_requested.connect(func(hidx: int) -> void:
+		player_hero.set_variant(hidx)
+		if rig.perspective == "1p" and not vehicles.is_driving():
+			rig.perspective = "3p"
+		rpg.clear_wanted()
+		hud.show_toast("角色切换为: " + player_hero.get_variant_name())
+	)
+	gta_menu.toggle_companion_requested.connect(Callable(self, "_toggle_companion"))
+	gta_menu.toggle_quality_requested.connect(func(qi: int) -> void:
+		_apply_quality(qi)
+		hud.show_toast("性能画质档案已切换至档位 " + str(qi))
+	)
+	gta_menu.toggle_lighting_requested.connect(func(_li: int) -> void: _apply_lighting(lighting_idx + 1))
+	gta_menu.cheat_action_requested.connect(Callable(self, "_handle_cheat"))
+
+	touch_hud = MobileTouchHud.new()
+	add_child(touch_hud)
+	touch_hud.interact_pressed.connect(Callable(self, "_handle_interact"))
+	touch_hud.horn_pressed.connect(func() -> void: vehicles.trigger_horn())
+	touch_hud.outfit_pressed.connect(Callable(self, "_cycle_outfit"))
+	touch_hud.companion_pressed.connect(Callable(self, "_toggle_companion"))
+	touch_hud.perspective_pressed.connect(Callable(self, "_toggle_perspective"))
+	touch_hud.mission_pressed.connect(Callable(self, "_cycle_mission"))
+	touch_hud.lighting_pressed.connect(func() -> void: _apply_lighting(lighting_idx + 1))
+	touch_hud.aerial_pressed.connect(Callable(self, "_toggle_aerial"))
+	touch_hud.menu_pressed.connect(Callable(self, "_toggle_gta_menu"))
+	touch_hud.radio_pressed.connect(func() -> void: radio.cycle_station())
 
 	perf = PerfMonitor.new()
 	add_child(perf)
 
 	_apply_lighting(0)
-	_apply_quality(0)
+	_apply_quality(2 if is_mobile else 0)
 	_teleport_to(0)
-	_set_mouse_capture(true)
+	_set_mouse_capture(not is_mobile)
 
 
 func _load_json_data() -> void:
@@ -366,7 +472,7 @@ func _load_campus_and_trees() -> void:
 				if sm_chk != null:
 					is_leaf = bool(sm_chk.get_shader_parameter("is_foliage"))
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if is_leaf else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mmi.visibility_range_end = 275.0
+			mmi.visibility_range_end = 180.0 if (OS.has_feature("android") or OS.get_name() == "Android") else 275.0
 			add_child(mmi)
 
 		var white_mm := MultiMesh.new()
@@ -430,7 +536,7 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 				mesh.surface_set_material(s, fm)
 				continue
 
-			if nm.contains("Sign_") or nm.contains("Banner_") or nm.contains("Board_") or nm.contains("Mural_") or nm.contains("Classroom_") or nm.contains("Lobby_Ethos") or nm.contains("Door_"):
+			if nm.contains("Sign_") or nm.contains("Banner_") or nm.contains("Board_") or nm.contains("Mural_") or nm.contains("Classroom_") or nm.contains("Lobby_Ethos") or nm.contains("Door_") or nm.contains("Vending_Front_") or nm.contains("Bulletin_Face_"):
 				bm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 				bm.cull_mode = BaseMaterial3D.CULL_DISABLED
 				mat_cache[cache_key] = bm
@@ -672,7 +778,112 @@ func _teleport_to(idx: int) -> void:
 		rig.app_mode = "walk"
 		aerial.set_wipe_visible(false)
 		hud.aerial_label.visible = false
-		avatar.visible = (rig.perspective == "3p")
+	companion_pos = rig.player_pos + Vector3(1.8, 0.0, 1.4)
+
+
+func _handle_interact() -> void:
+	if rig.app_mode != "walk" and rig.app_mode != "fly":
+		return
+	if vehicles.is_driving():
+		var res := vehicles.enter_or_exit(rig.player_pos)
+		if str(res.get("action", "")) == "exit":
+			var ex: Vector3 = res["pos"]
+			ex.y = _analytic_ground(ex.x, ex.z)
+			rig.player_pos = ex
+			hud.show_toast("已离开载具: " + str(res.get("name", "")))
+		return
+	if vehicles.find_nearest_vehicle(rig.player_pos, 3.8) >= 0:
+		var res := vehicles.enter_or_exit(rig.player_pos)
+		if str(res.get("action", "")) == "enter":
+			rig.app_mode = "walk"
+			radio.auto_tune_on_enter_vehicle()
+			hud.show_toast("已驾乘: %s [WASD驾驶 | Shift氮气 | Space漂移 | Q鸣笛 | E下车]" % str(res.get("name", "")))
+			return
+	if rpg and rpg.is_near_tuck_shop(rig.player_pos):
+		rpg.buy_tuck_snack()
+		return
+	interactions.trigger_interact(rig.player_pos, camera)
+
+
+func _toggle_gta_menu() -> void:
+	var op: bool = gta_menu.toggle_open()
+	if op:
+		_set_mouse_capture(false)
+		gta_menu.update_stats_text(rpg, rig.player_pos, vehicles.get_radar_points())
+	else:
+		_set_mouse_capture(not is_mobile and not touch_hud.active_enabled)
+
+
+func _handle_cheat(cid: String) -> void:
+	if not rpg:
+		return
+	match cid:
+		"hesoyam":
+			rpg.health = 100.0
+			rpg.stamina = 100.0
+			rpg.add_cash(1000, true)
+			hud.show_toast("作弊码生效 HESOYAM: 生命体能全满 + ¥1000!")
+		"clear_wanted":
+			rpg.clear_wanted()
+		"inf_nitro":
+			rpg.inf_nitro_cheat = not rpg.inf_nitro_cheat
+			hud.show_toast("无限氮气耐力: " + ("开启" if rpg.inf_nitro_cheat else "关闭"))
+		"super_jump":
+			rpg.super_jump_cheat = not rpg.super_jump_cheat
+			rig.jump_power = 11.4 if rpg.super_jump_cheat else 5.4
+			hud.show_toast("超级跳跃模式: " + ("开启" if rpg.super_jump_cheat else "关闭"))
+		"clock_flow":
+			rpg.clock_flowing = not rpg.clock_flowing
+			hud.show_toast("24小时昼夜流动: " + ("开启" if rpg.clock_flowing else "暂停"))
+
+
+func _cycle_outfit() -> void:
+	var idx := player_hero.cycle_variant()
+	if rig.perspective == "1p" and not vehicles.is_driving():
+		rig.perspective = "3p"
+		if rig.target_pitch > -0.05:
+			rig.target_pitch = -0.18
+	if rpg:
+		rpg.clear_wanted()
+	hud.show_toast("角色换装 (%d/%d): %s" % [idx + 1, CharacterVisual.HERO_NAMES.size(), player_hero.get_variant_name()])
+
+
+func _toggle_companion() -> void:
+	companion_enabled = not companion_enabled
+	companion_hero.visible = companion_enabled
+	if companion_enabled:
+		companion_pos = rig.player_pos + Vector3(1.8, 0.0, 1.4)
+		companion_hero.cycle_variant()
+	var msg: String = ("已召唤 (%s)" % companion_hero.get_variant_name()) if companion_enabled else "已解散"
+	hud.show_toast("校园同伴: " + msg)
+
+
+func _cycle_mission() -> void:
+	missions.cycle_mission(interactions.baskets_scored, interactions.landmarks, rpg)
+
+
+func _toggle_perspective() -> void:
+	if rig.app_mode == "aerial" or rig.app_mode == "photo":
+		rig.exit_photo_mode(camera, world_env)
+		rig.app_mode = "walk"
+	rig.perspective = "3p" if rig.perspective == "1p" else "1p"
+	if rig.perspective == "3p" and rig.target_pitch > -0.05:
+		rig.target_pitch = -0.18
+
+
+func _toggle_aerial() -> void:
+	if rig.app_mode == "aerial":
+		rig.app_mode = "walk"
+		camera.fov = 62.0
+		aerial.playing = false
+		aerial.set_wipe_visible(false)
+		hud.aerial_label.visible = false
+	elif not aerial.aerial_shots.is_empty():
+		rig.app_mode = "aerial"
+		aerial.playing = true
+		aerial.frame_idx = 0
+		hud.aerial_label.visible = true
+		hud.aerial_label.text = aerial.apply_frame(camera)
 
 
 func _input(event: InputEvent) -> void:
@@ -691,15 +902,34 @@ func _input(event: InputEvent) -> void:
 			elif rig.perspective == "3p":
 				rig.tp_distance = clampf(rig.tp_distance + 0.45, 2.2, 9.0)
 		elif event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-			if not mouse_captured and event.position.y > 64:
+			if not touch_hud.active_enabled and not mouse_captured and event.position.y > 64:
 				_set_mouse_capture(true)
-			elif mouse_captured and rig.app_mode == "walk":
+			elif mouse_captured and rig.app_mode == "walk" and not vehicles.is_driving():
 				interactions.try_shoot_held_ball(camera)
 
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_ESCAPE:
-				_set_mouse_capture(not mouse_captured)
+				if gta_menu and gta_menu.menu_open:
+					gta_menu.set_open(false)
+				else:
+					_set_mouse_capture(not mouse_captured)
+			KEY_F1, KEY_I:
+				_toggle_gta_menu()
+			KEY_F5:
+				radio.cycle_station()
+			KEY_U:
+				_cycle_outfit()
+			KEY_N:
+				_toggle_companion()
+			KEY_J:
+				_cycle_mission()
+			KEY_Q:
+				vehicles.trigger_horn()
+			KEY_F4:
+				var th := touch_hud.toggle_enabled()
+				_set_mouse_capture(not th)
+				hud.show_toast("虚拟触控手柄HUD: " + ("开启" if th else "关闭"))
 			KEY_B:
 				rig.cycle_feel()
 				hud.show_toast("视角手感已切至: " + rig.get_feel_label())
@@ -712,12 +942,10 @@ func _input(event: InputEvent) -> void:
 			KEY_P:
 				if rig.app_mode == "photo":
 					rig.exit_photo_mode(camera, world_env)
-					avatar.visible = (rig.perspective == "3p")
 					hud.show_toast("已退出专业拍照模式")
 				else:
 					aerial.set_wipe_visible(false)
 					hud.aerial_label.visible = false
-					avatar.visible = false
 					rig.enter_photo_mode(camera, world_env)
 					hud.show_toast("拍照模式 [滚轮调焦距 | [/]景深 | Z/X倾角 | F12无UI截图]")
 			KEY_R:
@@ -731,19 +959,12 @@ func _input(event: InputEvent) -> void:
 				autumn_season = not autumn_season
 				hud.show_toast("校园季节: " + ("金秋银杏黄叶" if autumn_season else "盛夏苍翠绿冠"))
 			KEY_E:
-				if rig.app_mode == "walk" or rig.app_mode == "fly":
-					interactions.trigger_interact(rig.player_pos, camera)
+				_handle_interact()
 			KEY_M:
 				var m := audio.toggle_mute()
 				hud.show_toast("校园声景: " + ("已静音" if m else "已开启"))
 			KEY_C:
-				if rig.app_mode == "aerial" or rig.app_mode == "photo":
-					rig.exit_photo_mode(camera, world_env)
-					rig.app_mode = "walk"
-				rig.perspective = "3p" if rig.perspective == "1p" else "1p"
-				avatar.visible = (rig.perspective == "3p")
-				if rig.perspective == "3p" and rig.target_pitch > -0.05:
-					rig.target_pitch = -0.18
+				_toggle_perspective()
 			KEY_V:
 				if rig.app_mode == "photo":
 					rig.exit_photo_mode(camera, world_env)
@@ -759,24 +980,10 @@ func _input(event: InputEvent) -> void:
 				aerial.set_wipe_visible(false)
 				hud.aerial_label.visible = false
 			KEY_F:
-				if rig.app_mode == "aerial":
-					rig.app_mode = "walk"
-					camera.fov = 62.0
-					aerial.playing = false
-					aerial.set_wipe_visible(false)
-					hud.aerial_label.visible = false
-					avatar.visible = (rig.perspective == "3p")
-				elif not aerial.aerial_shots.is_empty():
-					rig.app_mode = "aerial"
-					aerial.playing = true
-					aerial.frame_idx = 0
-					avatar.visible = false
-					hud.aerial_label.visible = true
-					hud.aerial_label.text = aerial.apply_frame(camera)
+				_toggle_aerial()
 			KEY_O:
 				if rig.app_mode != "aerial" and not aerial.aerial_shots.is_empty():
 					rig.app_mode = "aerial"
-					avatar.visible = false
 					hud.aerial_label.visible = true
 					aerial.set_wipe_visible(true)
 					hud.aerial_label.text = aerial.snap_to_wipe_keyframe(camera)
@@ -863,29 +1070,105 @@ func _process(delta: float) -> void:
 	if rain_particles:
 		rain_particles.global_position = Vector3(camera.global_position.x, camera.global_position.y + 11.0, camera.global_position.z)
 
+	# Forward mobile touch drag look & joystick vector cleanly
+	var touch_look := touch_hud.consume_look_delta()
+	if touch_look.length_squared() > 0.0 and rig.app_mode != "aerial":
+		rig.apply_mouse_delta(touch_look)
+	rig.virtual_move = Vector2(touch_hud.joy_vec.x, -touch_hud.joy_vec.y)
+	rig.virtual_sprint = touch_hud.joy_vec.length() > 0.85
+	rig.virtual_jump = touch_hud.jump_held
+	vehicles.virtual_steer = touch_hud.joy_vec.x
+	vehicles.virtual_throttle = -touch_hud.joy_vec.y
+	vehicles.virtual_drift = touch_hud.jump_held
+	vehicles.virtual_nitro = touch_hud.nitro_held
+
 	var actual_speed := 0.0
 	if rig.app_mode == "aerial":
 		hud.aerial_label.text = aerial.step_playback(dt, camera)
+		player_hero.visible = false
+	elif vehicles.is_driving():
+		var vpos := vehicles.step_driving(dt, camera, Callable(self, "_analytic_ground"), Callable(self, "_is_blocked"), Callable(self, "_is_inside_campus"), rpg.stamina > 1.0 or rpg.inf_nitro_cheat)
+		rig.player_pos = vpos
+		actual_speed = float(vehicles.get_speed_kmh()) / 3.6
+		player_hero.visible = false
 	else:
 		actual_speed = rig.step(dt, camera, Callable(self, "_analytic_ground"), Callable(self, "_resolve_horizontal"), Callable(self, "_camera_clearance"))
-		if rig.app_mode != "photo":
-			avatar.update_pose(dt, rig.player_pos, rig.char_yaw, actual_speed, Input.is_key_pressed(KEY_SHIFT), rig.on_ground, rig.app_mode == "fly")
+		player_hero.position = rig.player_pos
+		var hide_self := (rig.app_mode == "photo") or (rig.perspective == "1p" and rig.app_mode == "walk")
+		player_hero.update_pose(dt, actual_speed, rig.on_ground, rig.char_yaw, hide_self)
+
+	vehicles.update_night_lights(night_val)
+	_step_companion(dt)
+	npcs.step_npcs(dt, Callable(self, "_analytic_ground"), Callable(self, "_is_blocked"))
+	missions.step_missions(dt, rig.player_pos, interactions.baskets_scored, interactions.landmarks, rpg)
+	if rpg:
+		var is_spr: bool = (not vehicles.is_driving()) and actual_speed > 5.0
+		rpg.step_rpg(dt, rig.player_pos, is_spr, vehicles.is_nitro_active, Callable(self, "_analytic_ground"), Callable(self, "_is_blocked"), Callable(self, "_is_inside_campus"))
+		if rpg.clock_flowing:
+			var want_l: int = 3 if (rpg.clock_hours >= 19.5 or rpg.clock_hours < 5.5) else (2 if rpg.clock_hours >= 17.2 else 1)
+			if want_l != lighting_idx:
+				_apply_lighting(want_l)
+		if gta_menu and gta_menu.menu_open:
+			gta_menu.update_stats_text(rpg, rig.player_pos, vehicles.get_radar_points())
+		hud.update_gta_status(rpg, radio.get_station_name())
 
 	interactions.step(dt, rig.player_pos, camera, Callable(self, "_analytic_ground"))
-	audio.update_ambience(dt, actual_speed)
+	audio.update_ambience(dt, 0.0 if vehicles.is_driving() else actual_speed)
 
+	var near_v: int = -1 if vehicles.is_driving() else vehicles.find_nearest_vehicle(rig.player_pos, 3.8)
 	var prompt := ""
 	if rig.app_mode == "photo":
 		prompt = "拍照模式 · %.0fmm · 景深:%s · [滚轮调焦 | [/]景深 | F12无UI出图 | P退出]" % [
 			rig.photo_focal_mm, "开" if rig.photo_dof_enabled else "关"
 		]
+	elif vehicles.is_driving():
+		prompt = "驾驶中: %s · %d KM/H · [WASD控制 | Shift氮气 | Space漂移 | F5电台 | E下车]" % [vehicles.get_active_vehicle_name(), vehicles.get_speed_kmh()]
+	elif near_v >= 0:
+		prompt = "[E] 驾驶 %s | [U] 换装 (%s)" % [str(vehicles.VEHICLE_SPECS[near_v]["name"]), player_hero.get_variant_name()]
+	elif rpg and rpg.is_near_tuck_shop(rig.player_pos):
+		prompt = "[E] 蓝光小卖部补充体力与生命 (-¥15)"
 	elif rig.app_mode == "walk":
 		prompt = interactions.get_prompt(rig.player_pos)
+	if prompt.is_empty() and missions.mission_id > 0:
+		prompt = missions.get_hud_summary(interactions.baskets_scored, interactions.get_discovered_count(), interactions.landmarks.size(), rpg)
+
+	touch_hud.update_state(vehicles.is_driving(), vehicles.get_active_vehicle_name(), vehicles.get_speed_kmh(), near_v >= 0 or (rpg != null and rpg.is_near_tuck_shop(rig.player_pos)), interactions.holding_ball)
 
 	var perf_dict: Dictionary = perf.update(dt) if perf else {}
 	hud.update_hud(dt, _format_telemetry(), prompt, rig.player_pos, rig.yaw,
 		interactions.landmarks, interactions.get_discovered_count(),
-		rig.perspective == "1p" and rig.app_mode == "walk", perf_dict)
+		rig.perspective == "1p" and rig.app_mode == "walk" and not vehicles.is_driving(), perf_dict,
+		vehicles.get_radar_points(), missions.has_active_target, missions.active_target)
+
+
+func _step_companion(dt: float) -> void:
+	if not companion_enabled or rig.app_mode == "aerial":
+		companion_hero.visible = false
+		return
+	companion_hero.visible = true
+	var desired_off := Vector3(cos(rig.char_yaw) * 1.4, 0.0, -sin(rig.char_yaw) * 1.4) + Vector3(sin(rig.char_yaw) * 1.3, 0.0, cos(rig.char_yaw) * 1.3)
+	var goal := rig.player_pos + desired_off
+	var diff := Vector2(goal.x - companion_pos.x, goal.z - companion_pos.z)
+	var dist := diff.length()
+	var spd: float = 0.0
+	if dist > 28.0:
+		companion_pos = goal
+		companion_pos.y = _analytic_ground(companion_pos.x, companion_pos.z)
+	elif dist > 1.35:
+		spd = clampf((dist - 1.0) * 3.4, 2.2, 8.8)
+		var dir := diff / dist
+		var nx := companion_pos.x + dir.x * spd * dt
+		var nz := companion_pos.z + dir.y * spd * dt
+		var gy := _analytic_ground(nx, nz)
+		if not _is_blocked(nx, nz, gy + 0.5) and _is_inside_campus(nx, nz):
+			companion_pos.x = nx
+			companion_pos.z = nz
+			companion_pos.y = lerpf(companion_pos.y, gy, minf(1.0, dt * 12.0))
+		companion_yaw = lerp_angle(companion_yaw, atan2(-dir.x, -dir.y), minf(1.0, dt * 8.0))
+	else:
+		companion_yaw = lerp_angle(companion_yaw, rig.char_yaw, minf(1.0, dt * 4.0))
+	companion_hero.position = companion_pos
+	companion_hero.update_pose(dt, spd, true, companion_yaw, false)
 
 
 func _analytic_ground(wx: float, wz: float) -> float:

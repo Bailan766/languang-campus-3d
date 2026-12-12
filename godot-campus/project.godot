@@ -5,9 +5,9 @@ config_version=5
 
 [application]
 
-config/name="蓝光中学 · CS2级实景校园旗舰版 v4.1"
+config/name="蓝光中学 · GTA开放世界旗舰版 v5.0"
 run/main_scene="res://scenes/main.tscn"
-config/features=PackedStringArray("4.3", "Forward Plus")
+config/features=PackedStringArray("4.3", "Forward Plus", "Mobile")
 
 [display]
 
@@ -15,10 +15,14 @@ window/size/viewport_width=1920
 window/size/viewport_height=1080
 window/size/mode=2
 window/vsync/vsync_mode=0
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=0
 
 [rendering]
 
 renderer/rendering_method="forward_plus"
+renderer/rendering_method.mobile="mobile"
 scaling_3d/mode=1
 scaling_3d/scale=0.86
 scaling_3d/fsr_sharpness=0.25

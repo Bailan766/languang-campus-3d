@@ -27,7 +27,7 @@ func setup(p_origin: Vector2, p_m_per_px: float) -> void:
 		add_child(p)
 		step_players[k] = p
 
-	for k in ["school_bell", "door_open", "ball_bounce", "ball_swish", "discover_chime"]:
+	for k in ["school_bell", "door_open", "ball_bounce", "ball_swish", "discover_chime", "siren_patrol", "nitro_whoosh", "cash_pickup"]:
 		var p := AudioStreamPlayer.new()
 		p.stream = _load_wav("res://audio/%s.wav" % k)
 		p.volume_db = -6.0

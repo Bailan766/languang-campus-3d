@@ -212,22 +212,84 @@ def save_interior_atlas_png(path):
     im.save(path)
 
 
+def save_tuckshop_sign_png(path):
+    w, h = 1024, 220
+    im = Image.new('RGBA', (w, h), (22, 108, 174, 255))
+    draw = ImageDraw.Draw(im)
+    draw.rectangle([8, 8, w - 9, h - 9], outline=(246, 204, 84, 255), width=6)
+    draw.rectangle([18, 18, w - 19, 86], fill=(246, 204, 84, 255))
+    draw.text((w / 2, 52), '蓝光校园小卖部 · 能量补给站', font=load_font(42), fill=(18, 52, 92, 255), anchor='mm')
+    draw.text((w / 2, 150), '冰镇饮料 · 零食面包 · 热食便当  [按E补满体力]', font=load_font(32), fill=(250, 252, 255, 255), anchor='mm')
+    im.save(path)
+
+
+def save_bulletin_png(path):
+    w, h = 768, 420
+    im = Image.new('RGBA', (w, h), (242, 240, 234, 255))
+    draw = ImageDraw.Draw(im)
+    draw.rectangle([0, 0, w, 74], fill=(176, 30, 34, 255))
+    draw.rectangle([10, 10, w - 11, h - 11], outline=(196, 152, 62, 255), width=5)
+    draw.text((w / 2, 37), '富平蓝光中学 · 光荣榜与校园公告栏', font=load_font(32), fill=(252, 232, 168, 255), anchor='mm')
+    cards = [
+        (36, 98, 252, 390, (226, 238, 250, 255), '学风标兵榜', ['高三(1)班 全员达标', '抓实日清 精讲多练', '清华北大冲刺组']),
+        (276, 98, 492, 390, (252, 240, 222, 255), '校园运动会', ['百米竞速赛开启', '三分球挑战火热中', '全校12地标巡礼']),
+        (516, 98, 732, 390, (228, 244, 232, 255), '作息与安全', ['早读 07:10-07:50', '晚自习 19:00-21:50', '校内限速 40km/h']),
+    ]
+    f_h = load_font(22)
+    f_b = load_font(16)
+    for x0, y0, x1, y1, bg, title, lns in cards:
+        draw.rectangle([x0, y0, x1, y1], fill=bg, outline=(168, 174, 184, 255), width=2)
+        draw.text(((x0 + x1) / 2, y0 + 28), title, font=f_h, fill=(28, 48, 86, 255), anchor='mm')
+        for idx, ln in enumerate(lns):
+            draw.text(((x0 + x1) / 2, y0 + 82 + idx * 54), ln, font=f_b, fill=(44, 52, 64, 255), anchor='mm')
+    im.save(path)
+
+
+def save_vending_png(path):
+    w, h = 256, 512
+    im = Image.new('RGBA', (w, h), (22, 32, 48, 255))
+    draw = ImageDraw.Draw(im)
+    # Lit glass drink showcase upper half
+    draw.rectangle([18, 22, w - 19, 310], fill=(214, 238, 252, 255), outline=(64, 148, 212, 255), width=4)
+    can_cols = [(224, 42, 46), (34, 138, 218), (44, 182, 92), (242, 168, 28), (156, 78, 198)]
+    for row in range(4):
+        sy = 46 + row * 64
+        draw.rectangle([22, sy + 44, w - 23, sy + 50], fill=(92, 108, 124, 255))
+        for col in range(5):
+            sx = 30 + col * 40
+            c = can_cols[(row + col) % len(can_cols)]
+            draw.rectangle([sx, sy + 6, sx + 26, sy + 42], fill=(*c, 255), outline=(255, 255, 255, 210), width=1)
+    # Illuminated touchpad & pickup flap
+    draw.rectangle([18, 330, 150, 366], fill=(42, 172, 224, 255))
+    draw.text((84, 348), '冷热饮 ¥3-5', font=load_font(18), fill=(255, 255, 255, 255), anchor='mm')
+    draw.rectangle([168, 330, 232, 374], fill=(40, 48, 60, 255), outline=(120, 180, 220, 255), width=2)
+    draw.rectangle([28, 404, w - 29, 476], fill=(14, 18, 24, 255), outline=(88, 96, 112, 255), width=3)
+    im.save(path)
+
+
 def main():
     walk_zip = PAYLOAD / 'walk-assets-v2.1.0.zip'
     raw = {}
+    tex_dir = TEX_WORK / 'tex'
+    tex_dir.mkdir(parents=True, exist_ok=True)
+    for png in tex_dir.glob('*.png'):
+        raw[png.stem] = png
     with zipfile.ZipFile(walk_zip) as z:
         for info in z.infolist():
             dst = TEX_WORK / info.filename
             dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(z.read(info.filename))
             if info.filename.startswith('tex/') and info.filename.endswith('.webp'):
                 png_path = dst.with_suffix('.png')
-                Image.open(dst).save(png_path)
-                raw[dst.stem] = png_path
-            elif info.filename == 'sky.hdr.gz':
-                (TEX_WORK / 'sky.hdr').write_bytes(gzip.decompress(dst.read_bytes()))
-            elif info.filename == 'tree-lod.json.gz':
-                (TEX_WORK / 'tree_lod.json').write_bytes(gzip.decompress(dst.read_bytes()))
+                if not png_path.is_file():
+                    dst.write_bytes(z.read(info.filename))
+                    Image.open(dst).save(png_path)
+                    raw[dst.stem] = png_path
+            else:
+                dst.write_bytes(z.read(info.filename))
+                if info.filename == 'sky.hdr.gz':
+                    (TEX_WORK / 'sky.hdr').write_bytes(gzip.decompress(dst.read_bytes()))
+                elif info.filename == 'tree-lod.json.gz':
+                    (TEX_WORK / 'tree_lod.json').write_bytes(gzip.decompress(dst.read_bytes()))
 
     tinted = TEX_WORK / 'tinted'
     tinted.mkdir(exist_ok=True)
@@ -283,8 +345,11 @@ def main():
     save_banner_png(signs / 'classroom_slogan.png', '“懂、会做”    追求    “学精、用活、善成”',
                     bg=(184, 28, 26, 255), fg=(248, 224, 128, 255), border=(238, 198, 92, 255), w=1200, h=128, font_size=50)
     save_interior_atlas_png(signs / 'interior_room_atlas.png')
+    save_tuckshop_sign_png(signs / 'sign_tuckshop.png')
+    save_bulletin_png(signs / 'sign_bulletin.png')
+    save_vending_png(signs / 'sign_vending.png')
 
-    print('Prepared all v4.0 documentary PBR textures and signage PNGs in:', TEX_WORK)
+    print('Prepared all v5.0 CC0 documentary PBR textures and signage PNGs in:', TEX_WORK)
 
 
 if __name__ == '__main__':

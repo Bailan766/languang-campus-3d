@@ -848,18 +848,194 @@ def add_real_campus_details(detail_col):
     ac_obj.data.materials.append(ac_mat)
     detail_col.objects.link(ac_obj)
 
-    # New v4.0/v4.1 architectural details
+    # New v4.0/v4.1 + v5.0 San Andreas +5x architectural precision details
     add_facade_frames_and_balustrades(detail_col)
     add_v41_architectural_polish(detail_col)
+    add_v5_san_andreas_precision(detail_col)
     add_southeast_gate_and_lights(detail_col)
     add_walkable_rooms(detail_col)
+
+
+def add_v5_san_andreas_precision(detail_col):
+    """5x Campus Architectural & GTA San Andreas Open-World Props batched into 4 clean meshes:
+      1. Campus_RoadMarkings    (crosswalk zebra stripes, yellow dashed avenue centerline, parking bays, speed bumps)
+      2. Campus_SportsPrecision (soccer goals, 8 running track lanes, 5-tier bleachers, 4 court backboards, ping-pong tables)
+      3. Campus_StreetFurniture (recycling bins, bike sheds, gazebos, dorm rooftop solar water heaters, drains)
+      4. Campus_TuckShop        (walkable Dining Hall tuck-shop pavilion, vending machines, illuminated bulletin boards)
+    """
+    signs = TEX_WORK / 'signs'
+    mat_white_paint = make_simple_mat('Mat_RoadWhite', (0.90, 0.90, 0.88), roughness=0.78)
+    mat_yellow_paint = make_simple_mat('Mat_RoadYellow', (0.92, 0.72, 0.14), roughness=0.72)
+    mat_dark_rubber = make_simple_mat('Mat_BumpDark', (0.14, 0.15, 0.17), roughness=0.84)
+    mat_steel = make_simple_mat('Mat_GoalSteel', (0.86, 0.88, 0.90), roughness=0.35, metallic=0.65)
+    mat_bleach_blue = make_simple_mat('Mat_BleacherBlue', (0.14, 0.40, 0.74), roughness=0.58)
+    mat_concrete = make_simple_mat('Mat_ConcreteV5', (0.76, 0.77, 0.76), roughness=0.76)
+    mat_gazebo_roof = make_simple_mat('Mat_GazeboRoof', (0.64, 0.20, 0.18), roughness=0.68)
+    mat_bin_blue = make_simple_mat('Mat_BinBlue', (0.16, 0.48, 0.80), roughness=0.45)
+    mat_bin_green = make_simple_mat('Mat_BinGreen', (0.18, 0.56, 0.34), roughness=0.45)
+    mat_solar_tank = make_simple_mat('Mat_SolarTank', (0.84, 0.86, 0.88), roughness=0.22, metallic=0.82)
+    mat_solar_tube = make_simple_mat('Mat_SolarTube', (0.08, 0.12, 0.24), roughness=0.14, metallic=0.55)
+    mat_tuck_awning = make_simple_mat('Mat_TuckAwning', (0.14, 0.46, 0.78), roughness=0.68)
+    mat_red_frame = make_simple_mat('Mat_BulletinRed', (0.70, 0.14, 0.14), roughness=0.48, metallic=0.22)
+    mat_vend_body = make_simple_mat('Mat_VendingBody', (0.16, 0.22, 0.32), roughness=0.35, metallic=0.45)
+
+    def box(bm, px_c, h_m, pz_c, sx, sy, sz, mat_idx=0, rot_z=0.0):
+        pos = px_to_blender_m(px_c, h_m, pz_c)
+        mat_xform = Matrix.Translation(pos) @ Matrix.Rotation(math.radians(rot_z), 4, 'Z') @ Matrix.Diagonal((sx, sy, sz, 1.0))
+        res = bmesh.ops.create_cube(bm, size=1.0, matrix=mat_xform)
+        for v in res['verts']:
+            for f in v.link_faces:
+                f.material_index = mat_idx
+
+    # 1. Campus_RoadMarkings
+    bm_rm = bmesh.new()
+    # Crosswalks (zebra stripes)
+    for cx_z in (752.0, 811.0, 1466.0):
+        for zi in range(-5, 6):
+            box(bm_rm, cx_z, 0.145, 1106.0 + zi * 4.2, 2.8, 0.65, 0.025, 0)
+    # Centerline dashed yellow markings along avenue
+    for xpx in range(840, 1455, 22):
+        box(bm_rm, float(xpx), 0.145, 1106.0, 3.6, 0.22, 0.025, 1)
+    # 14 Parking bays south plaza west & east edges
+    for bay_x in range(845, 920, 12):
+        box(bm_rm, float(bay_x), 0.13, 1054.0, 0.14, 4.8, 0.025, 0)
+    for bay_x in range(655, 725, 12):
+        box(bm_rm, float(bay_x), 0.13, 1054.0, 0.14, 4.8, 0.025, 0)
+    # Alternating yellow/black speed bumps across Avenue East & Plaza junction
+    for sb_x in (960.0, 1385.0):
+        for si in range(-7, 8):
+            box(bm_rm, sb_x, 0.16, 1106.0 + si * 2.2, 0.45, 0.68, 0.08, 1 if si % 2 == 0 else 2)
+
+    m_rm = bpy.data.meshes.new('Campus_RoadMarkings')
+    bm_rm.to_mesh(m_rm)
+    bm_rm.free()
+    o_rm = bpy.data.objects.new('Campus_RoadMarkings', m_rm)
+    for m in (mat_white_paint, mat_yellow_paint, mat_dark_rubber):
+        o_rm.data.materials.append(m)
+    detail_col.objects.link(o_rm)
+
+    # 2. Campus_SportsPrecision
+    bm_sp = bmesh.new()
+    # North & South Football Pitch Steel Goals (center px 1353, pz 225 & pz 655)
+    for gz, g_dir in ((226.0, 1.0), (654.0, -1.0)):
+        box(bm_sp, 1341.0, 1.25, gz, 0.14, 0.14, 2.5, 0)
+        box(bm_sp, 1365.0, 1.25, gz, 0.14, 0.14, 2.5, 0)
+        box(bm_sp, 1353.0, 2.48, gz, 7.6, 0.14, 0.14, 0)
+        box(bm_sp, 1341.0, 1.25, gz - g_dir * 4.0, 0.10, 0.10, 2.5, 0)
+        box(bm_sp, 1365.0, 1.25, gz - g_dir * 4.0, 0.10, 0.10, 2.5, 0)
+        box(bm_sp, 1353.0, 2.48, gz - g_dir * 4.0, 7.6, 0.10, 0.10, 0)
+    # 6 Running track straight lane stripes + finish line
+    for lane_i in range(7):
+        lx = 1205.0 + lane_i * 4.0
+        box(bm_sp, lx, 0.115, 440.0, 0.09, 105.0, 0.02, 3)
+        box(bm_sp, 1502.0 - lane_i * 4.0, 0.115, 440.0, 0.09, 105.0, 0.02, 3)
+    box(bm_sp, 1217.0, 0.12, 440.0, 8.2, 0.45, 0.022, 3)
+    # 5-tier Track West Stadium Bleachers (px 1175..1190, pz 340..540)
+    for tier in range(5):
+        tx = 1188.0 - tier * 3.2
+        tz_y = 0.45 + tier * 0.65
+        box(bm_sp, tx, tz_y, 440.0, 0.95, 58.0, 0.55, 2)
+        box(bm_sp, tx, tz_y + 0.32, 440.0, 0.68, 56.5, 0.12, 1)
+    # Extra South Basketball Courts hoop stanchions & glass rims across remaining courts
+    for cx_b in (1285.0, 1445.0):
+        box(bm_sp, cx_b, 1.65, 764.2, 0.22, 0.22, 3.3, 0)
+        box(bm_sp, cx_b, 3.35, 766.0, 0.18, 1.30, 0.18, 0)
+        box(bm_sp, cx_b, 3.45, 766.9, 1.80, 0.08, 1.06, 1)
+    # 6 Outdoor Courtyard Ping-Pong Tables (West & East wings)
+    for tx_p in (592.0, 608.0, 962.0, 978.0):
+        for tz_p in (696.0, 718.0):
+            if tx_p in (608.0, 962.0) and tz_p > 710.0:
+                continue
+            box(bm_sp, tx_p, 0.76, tz_p, 1.52, 2.74, 0.08, 1)
+            box(bm_sp, tx_p, 0.38, tz_p, 0.26, 1.65, 0.72, 2)
+            box(bm_sp, tx_p, 0.87, tz_p, 1.60, 0.04, 0.15, 3)
+
+    m_sp = bpy.data.meshes.new('Campus_SportsPrecision')
+    bm_sp.to_mesh(m_sp)
+    bm_sp.free()
+    o_sp = bpy.data.objects.new('Campus_SportsPrecision', m_sp)
+    for m in (mat_steel, mat_bleach_blue, mat_concrete, mat_white_paint):
+        o_sp.data.materials.append(m)
+    detail_col.objects.link(o_sp)
+
+    # 3. Campus_StreetFurniture
+    bm_sf = bmesh.new()
+    # 24 paired blue/green recycling bins along Avenue & Plaza
+    for bx_p in range(860, 1440, 75):
+        box(bm_sf, float(bx_p), 0.48, 1077.5, 0.44, 0.44, 0.92, 2)
+        box(bm_sf, float(bx_p + 2.2), 0.48, 1077.5, 0.44, 0.44, 0.92, 3)
+    for bz_p in range(740, 1020, 70):
+        box(bm_sf, 668.0, 0.48, float(bz_p), 0.44, 0.44, 0.92, 2)
+        box(bm_sf, 895.0, 0.48, float(bz_p), 0.44, 0.44, 0.92, 3)
+    # 2 Rear Garden Hexagonal Campus Gazebos (px 690, 200 & px 888, 200)
+    for gx_p in (690.0, 888.0):
+        box(bm_sf, gx_p, 0.16, 200.0, 5.2, 5.2, 0.32, 0)
+        for sx_o, sz_o in ((-6.5, -6.5), (6.5, -6.5), (-6.5, 6.5), (6.5, 6.5)):
+            box(bm_sf, gx_p + sx_o, 1.55, 200.0 + sz_o, 0.24, 0.24, 2.75, 4)
+        box(bm_sf, gx_p, 3.10, 200.0, 5.8, 5.8, 0.45, 1)
+        box(bm_sf, gx_p, 3.65, 200.0, 3.6, 3.6, 0.65, 1)
+        box(bm_sf, gx_p, 0.62, 200.0, 2.4, 2.4, 0.45, 0)
+    # 4 Campus Bike Sheds (steel frames + dark canopy roofs)
+    for sh_x, sh_z, sw, sd in ((395.0, 845.0, 10.5, 3.8), (1165.0, 845.0, 10.5, 3.8), (620.0, 960.0, 4.2, 10.0), (945.0, 960.0, 4.2, 10.0)):
+        box(bm_sf, sh_x, 2.25, sh_z, sw, sd, 0.12, 5)
+        box(bm_sf, sh_x - sw * 0.42 / M_PER_PX, 1.12, sh_z, 0.14, 0.14, 2.25, 0)
+        box(bm_sf, sh_x + sw * 0.42 / M_PER_PX, 1.12, sh_z, 0.14, 0.14, 2.25, 0)
+    # Rooftop Solar Water Heater Tanks on Dorms B3-B8
+    for rz_d in (290.0, 405.0, 515.0, 625.0, 735.0, 845.0):
+        for rx_o in (-26.0, 0.0, 26.0):
+            box(bm_sf, 232.0 + rx_o, 22.8, rz_d, 2.2, 0.55, 0.55, 5)
+            box(bm_sf, 232.0 + rx_o, 22.2, rz_d + 2.5, 2.1, 1.4, 0.12, 6, rot_z=0.0)
+
+    m_sf = bpy.data.meshes.new('Campus_StreetFurniture')
+    bm_sf.to_mesh(m_sf)
+    bm_sf.free()
+    o_sf = bpy.data.objects.new('Campus_StreetFurniture', m_sf)
+    for m in (mat_concrete, mat_gazebo_roof, mat_bin_blue, mat_bin_green, mat_red_frame, mat_solar_tank, mat_solar_tube):
+        o_sf.data.materials.append(m)
+    detail_col.objects.link(o_sf)
+
+    # 4. Campus_TuckShop & Illuminated Vending / Bulletin Props
+    bm_tk = bmesh.new()
+    # Dining Hall Tuck Shop Pavilion (px 506, pz 356)
+    box(bm_tk, 506.0, 0.18, 356.0, 7.6, 5.0, 0.34, 0)     # Deck
+    box(bm_tk, 506.0, 1.55, 351.0, 7.2, 1.2, 2.6, 2)      # Back counter booth
+    box(bm_tk, 506.0, 0.85, 354.5, 7.0, 0.75, 1.05, 1)    # Service counter
+    box(bm_tk, 506.0, 3.05, 355.5, 7.8, 5.4, 0.18, 1)     # Blue/White roof canopy
+    # 6 Vending Machine housings across campus
+    vend_spots = [
+        (522.0, 790.0, 0.0), (1046.0, 801.0, 0.0), (500.0, 356.0, 90.0),
+        (736.0, 668.0, 0.0), (827.0, 668.0, 0.0), (1325.0, 838.0, 90.0),
+    ]
+    for vx, vz, vyaw in vend_spots:
+        box(bm_tk, vx, 1.05, vz, 1.15, 0.85, 2.05, 3, rot_z=vyaw)
+        make_textured_plane(f'Vending_Front_{int(vx)}_{int(vz)}', signs / 'sign_vending.png',
+                            vx + (0.45 if vyaw != 0 else 0.0), 1.05, vz + (0.0 if vyaw != 0 else 0.46),
+                            1.04, 1.88, vyaw, detail_col, emissive=0.55, height_is_meters=True)
+    # 4 Campus Bulletin Boards
+    for bidx, (bx_b, bz_b, byaw) in enumerate([(702.0, 840.0, 90.0), (861.0, 840.0, -90.0), (528.0, 796.0, 0.0), (1040.0, 808.0, 0.0)]):
+        box(bm_tk, bx_b, 1.35, bz_b, 3.6, 0.24, 2.0, 4, rot_z=byaw)
+        make_textured_plane(f'Bulletin_Face_{bidx}', signs / 'sign_bulletin.png',
+                            bx_b + (0.14 if byaw == 90.0 else (-0.14 if byaw == -90.0 else 0.0)),
+                            1.42, bz_b + (0.15 if byaw == 0.0 else 0.0),
+                            3.35, 1.75, byaw, detail_col, emissive=0.18, height_is_meters=True)
+
+    m_tk = bpy.data.meshes.new('Campus_TuckShop')
+    bm_tk.to_mesh(m_tk)
+    bm_tk.free()
+    o_tk = bpy.data.objects.new('Campus_TuckShop', m_tk)
+    for m in (mat_concrete, mat_tuck_awning, mat_steel, mat_vend_body, mat_red_frame):
+        o_tk.data.materials.append(m)
+    detail_col.objects.link(o_tk)
+
+    make_textured_plane('Sign_TuckShop', signs / 'sign_tuckshop.png', 506.0, 2.85, 358.2, 6.8, 1.35, 0.0, detail_col, emissive=0.45, height_is_meters=True)
+    print('Added v5.0 San Andreas +5x precision props, tuck shop, vending, bleachers, goals & markings.')
 
 
 def bake_architectural_ao(scene):
     """Ray-cast hemisphere AO onto vertex color attribute 'Col' across campus architecture (zero runtime overhead in Godot!)."""
     static_objs = []
     bm_world = bmesh.new()
-    skip_prefixes = ('Sign_', 'Banner_', 'Board_', 'Mural_', 'Lantern_', 'Campus_Bunting', 'Door_')
+    skip_prefixes = ('Sign_', 'Banner_', 'Board_', 'Mural_', 'Lantern_', 'Campus_Bunting', 'Door_', 'Vending_Front_', 'Bulletin_Face_')
     for ob in list(scene.objects):
         if ob.type != 'MESH' or not ob.data.polygons:
             continue
@@ -1126,13 +1302,14 @@ def setup_overcast_cycles_world(scene):
     bg = nt.nodes.new('ShaderNodeBackground')
     bg.inputs['Strength'].default_value = 0.85
 
-    hdr_path = TEX_WORK / 'sky.hdr'
+    hdr_2k = TEX_WORK / 'sky_hdri_2k.hdr'
+    hdr_path = hdr_2k if hdr_2k.is_file() else (TEX_WORK / 'sky.hdr')
     if hdr_path.is_file():
         env = nt.nodes.new('ShaderNodeTexEnvironment')
         env.image = bpy.data.images.load(str(hdr_path), check_existing=True)
         hsv = nt.nodes.new('ShaderNodeHueSaturation')
-        hsv.inputs['Saturation'].default_value = 0.38
-        hsv.inputs['Value'].default_value = 0.90
+        hsv.inputs['Saturation'].default_value = 0.62 if hdr_2k.is_file() else 0.38
+        hsv.inputs['Value'].default_value = 0.94 if hdr_2k.is_file() else 0.90
         nt.links.new(env.outputs['Color'], hsv.inputs['Color'])
         nt.links.new(hsv.outputs['Color'], bg.inputs['Color'])
     else:
@@ -1189,6 +1366,15 @@ def render_verification_stills_and_mp4(scene, sun, world_bg):
     cam_obj.rotation_euler = (target - eye).to_track_quat('-Z', 'Y').to_euler()
     cam_data.lens = 28.0
     scene.render.filepath = str(OUT / 'cycles_ground_plaza.jpg')
+    bpy.ops.render.render(write_still=True)
+
+    # 4b: San Andreas Avenue + Crosswalk + Bulletin + Campus Furniture wide still
+    eye_sa = px_to_blender_m(868.0, 2.2, 1085.0)
+    tgt_sa = px_to_blender_m(765.0, 7.5, 675.0)
+    cam_obj.location = eye_sa
+    cam_obj.rotation_euler = (tgt_sa - eye_sa).to_track_quat('-Z', 'Y').to_euler()
+    cam_data.lens = 24.0
+    scene.render.filepath = str(OUT / 'cycles_campus_sa_plaza.jpg')
     bpy.ops.render.render(write_still=True)
 
     # 5: Inside walkable Languang Classroom shot (chalkboard + slogan banner + desks)

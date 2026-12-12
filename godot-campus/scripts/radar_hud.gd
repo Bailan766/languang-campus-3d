@@ -28,6 +28,12 @@ var perf_cpu_bar: ProgressBar
 var perf_mem_lbl: Label
 var perf_visible: bool = true
 var radar_accum: float = 0.0
+var gta_panel: PanelContainer
+var gta_cash_lbl: Label
+var gta_stars_lbl: Label
+var gta_hp_bar: ProgressBar
+var gta_st_bar: ProgressBar
+var gta_radio_lbl: Label
 
 
 func setup(spawns: Array, blocks: Dictionary, origin_px: Vector2, m_per_px: float) -> void:
@@ -94,7 +100,7 @@ func setup(spawns: Array, blocks: Dictionary, origin_px: Vector2, m_per_px: floa
 	var bv := HBoxContainer.new()
 	bot_bar.add_child(bv)
 	sub_label = Label.new()
-	sub_label.text = "WASD走 · B手感 · T四时段 · R雨天 · K秋叶 · E开门/投篮 · P拍照 · F航拍 · O卷帘 · F3监控 · Backspace球复位"
+	sub_label.text = "WASD走/驾 · Shift加速/氮气 · Space跳/漂移 · F1/I控制中心 · F5电台 · U换装 · J任务 · E上车/买补给 · T时段 · F4触控"
 	sub_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bv.add_child(sub_label)
 
@@ -170,6 +176,8 @@ func setup(spawns: Array, blocks: Dictionary, origin_px: Vector2, m_per_px: floa
 	perf_panel.offset_left = -196
 	perf_panel.offset_top = 202
 	perf_panel.offset_bottom = 338
+	perf_visible = not (OS.has_feature("android") or OS.get_name() == "Android")
+	perf_panel.visible = perf_visible
 	add_child(perf_panel)
 
 	var pv := VBoxContainer.new()
@@ -196,6 +204,56 @@ func setup(spawns: Array, blocks: Dictionary, origin_px: Vector2, m_per_px: floa
 	perf_mem_lbl.add_theme_font_size_override("font_size", 11)
 	perf_mem_lbl.add_theme_color_override("font_color", Color(0.76, 0.86, 0.94))
 	pv.add_child(perf_mem_lbl)
+
+	# GTA San Andreas Status Block (Top-Left below top_bar: Cash, Clock, Wanted Stars, Health & Stamina/Nitro)
+	gta_panel = PanelContainer.new()
+	gta_panel.theme = ui_theme
+	var gsb := sb.duplicate()
+	gsb.bg_color = Color(0.03, 0.06, 0.10, 0.78)
+	gsb.border_color = Color(0.95, 0.76, 0.22, 0.55)
+	gsb.set_border_width_all(1)
+	gta_panel.add_theme_stylebox_override("panel", gsb)
+	gta_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	gta_panel.offset_left = 14
+	gta_panel.offset_right = 272
+	gta_panel.offset_top = 56
+	gta_panel.offset_bottom = 152
+	add_child(gta_panel)
+
+	var gv := VBoxContainer.new()
+	gv.add_theme_constant_override("separation", 3)
+	gta_panel.add_child(gv)
+
+	var r1 := HBoxContainer.new()
+	gv.add_child(r1)
+	gta_cash_lbl = Label.new()
+	gta_cash_lbl.text = "¥000500  10:30"
+	gta_cash_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gta_cash_lbl.add_theme_font_size_override("font_size", 16)
+	gta_cash_lbl.add_theme_color_override("font_color", Color(0.24, 0.92, 0.42))
+	r1.add_child(gta_cash_lbl)
+
+	gta_stars_lbl = Label.new()
+	gta_stars_lbl.text = "☆☆☆☆☆"
+	gta_stars_lbl.add_theme_font_size_override("font_size", 14)
+	gta_stars_lbl.add_theme_color_override("font_color", Color(1.0, 0.82, 0.20))
+	r1.add_child(gta_stars_lbl)
+
+	gta_hp_bar = _make_load_bar()
+	var hpf := gta_hp_bar.get_theme_stylebox("fill") as StyleBoxFlat
+	if hpf: hpf.bg_color = Color(0.88, 0.18, 0.20)
+	gv.add_child(gta_hp_bar)
+
+	gta_st_bar = _make_load_bar()
+	var stf := gta_st_bar.get_theme_stylebox("fill") as StyleBoxFlat
+	if stf: stf.bg_color = Color(0.22, 0.80, 0.96)
+	gv.add_child(gta_st_bar)
+
+	gta_radio_lbl = Label.new()
+	gta_radio_lbl.text = "F5 电台: 关 · 校徽 0/20"
+	gta_radio_lbl.add_theme_font_size_override("font_size", 11)
+	gta_radio_lbl.add_theme_color_override("font_color", Color(0.95, 0.86, 0.56))
+	gv.add_child(gta_radio_lbl)
 
 
 func _make_load_bar() -> ProgressBar:
@@ -237,7 +295,8 @@ func show_toast(msg: String) -> void:
 
 
 func update_hud(dt: float, telemetry: String, prompt_text: String, player_pos: Vector3, yaw: float,
-		landmarks: Array, discovered_cnt: int, show_crosshair: bool, perf: Dictionary = {}) -> void:
+		landmarks: Array, discovered_cnt: int, show_crosshair: bool, perf: Dictionary = {},
+		veh_pts: Array = [], has_m_target: bool = false, m_target: Vector3 = Vector3.ZERO) -> void:
 	top_label.text = telemetry
 	crosshair.visible = show_crosshair
 
@@ -256,7 +315,7 @@ func update_hud(dt: float, telemetry: String, prompt_text: String, player_pos: V
 	radar_accum += dt
 	if radar_accum >= 0.066:
 		radar_accum = 0.0
-		radar.update_state(player_pos, yaw, landmarks, discovered_cnt)
+		radar.update_state(player_pos, yaw, landmarks, discovered_cnt, veh_pts, has_m_target, m_target)
 
 	if perf_visible and not perf.is_empty():
 		var f_val := int(perf.get("fps", 60))
@@ -276,10 +335,25 @@ func update_hud(dt: float, telemetry: String, prompt_text: String, player_pos: V
 		perf_cpu_lbl.text = "CPU %d%% · %.1fms" % [c_pct, c_ms]
 		_update_bar(perf_cpu_bar, c_pct)
 
-		perf_mem_lbl.text = "显存 %d/%dMB · DC %d · FSR %d%%" % [
+		perf_mem_lbl.text = "显存 %d/%dMB · DC %d · 缩%d%%" % [
 			int(perf.get("vram_used", 0)), int(perf.get("vram_total", 4096)),
 			int(perf.get("dc", 0)), int(perf.get("fsr_pct", 100))
 		]
+
+
+func update_gta_status(rpg: GtaRpgSystem, radio_name: String) -> void:
+	if not gta_panel or rpg == null:
+		return
+	gta_cash_lbl.text = "¥%06d  %s" % [rpg.cash, rpg.get_clock_str()]
+	var stars_s: String = ""
+	for i in range(5):
+		stars_s += "★" if i < rpg.wanted_stars else "☆"
+	gta_stars_lbl.text = stars_s
+	var blink_on: bool = fmod(Time.get_ticks_msec() * 0.005, 1.0) > 0.4
+	gta_stars_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.22) if (rpg.wanted_stars == 0 or blink_on) else Color(0.24, 0.58, 1.0))
+	gta_hp_bar.value = rpg.health
+	gta_st_bar.value = rpg.stamina
+	gta_radio_lbl.text = "%s · 校徽 %d/20" % [radio_name, rpg.collected_crests.size()]
 
 
 func _update_bar(pb: ProgressBar, pct: int) -> void:
@@ -295,6 +369,9 @@ class RadarMapControl extends Control:
 	var player_yaw: float = 0.0
 	var lm_list: Array = []
 	var disc_cnt: int = 0
+	var veh_list: Array = []
+	var has_m: bool = false
+	var m_pos := Vector3.ZERO
 
 	func setup(blocks: Dictionary, origin_px: Vector2, m_per_px: float) -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -309,11 +386,14 @@ class RadarMapControl extends Control:
 			var z1 := (float(rc[3]) - origin_px.y) * m_per_px
 			rects.append(Rect2(minf(x0, x1), minf(z0, z1), absf(x1 - x0), absf(z1 - z0)))
 
-	func update_state(pos: Vector3, yaw: float, lms: Array, d_cnt: int) -> void:
+	func update_state(pos: Vector3, yaw: float, lms: Array, d_cnt: int, v_pts: Array = [], hm: bool = false, mp: Vector3 = Vector3.ZERO) -> void:
 		player_p = pos
 		player_yaw = yaw
 		lm_list = lms
 		disc_cnt = d_cnt
+		veh_list = v_pts
+		has_m = hm
+		m_pos = mp
 		queue_redraw()
 
 	func _draw() -> void:
@@ -341,6 +421,21 @@ class RadarMapControl extends Control:
 				d = d.normalized() * (rad - 7.0)
 			var col := Color(1.0, 0.84, 0.28, 0.95) if lm["found"] else Color(0.75, 0.82, 0.88, 0.55)
 			draw_circle(ctr + d, 3.2, col)
+
+		# Parked / active GTA vehicles (cyan-mint squares)
+		for vp in veh_list:
+			var vpos: Vector3 = vp["pos"]
+			var vd := Vector2(vpos.x - player_p.x, vpos.z - player_p.z) * map_scale
+			if vd.length() <= rad - 6.0:
+				draw_rect(Rect2(ctr + vd - Vector2(3.5, 3.5), Vector2(7.0, 7.0)), Color(0.24, 0.92, 0.98, 0.95), true)
+
+		# Active GTA Mission checkpoint marker (pulsing orange-cyan beacon clamped to radar edge)
+		if has_m:
+			var md := Vector2(m_pos.x - player_p.x, m_pos.z - player_p.z) * map_scale
+			if md.length() > rad - 6.0:
+				md = md.normalized() * (rad - 6.0)
+			draw_circle(ctr + md, 5.2, Color(1.0, 0.55, 0.14, 0.95))
+			draw_arc(ctr + md, 7.5, 0.0, TAU, 16, Color(0.20, 0.95, 1.0, 0.95), 1.8)
 
 		# Player FOV cone & direction arrow
 		var fwd := Vector2(-sin(player_yaw), -cos(player_yaw))

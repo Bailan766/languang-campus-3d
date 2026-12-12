@@ -36,19 +36,20 @@ func _ready() -> void:
 	vp_rid = get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(vp_rid, true)
 
-	for cand in [
-		"C:/Windows/System32/nvidia-smi.exe",
-		"C:/Program Files/NVIDIA Corporation/NVSMI/nvidia-smi.exe",
-		"nvidia-smi"
-	]:
-		if cand == "nvidia-smi" or FileAccess.file_exists(cand):
-			smi_path = cand
-			break
+	if OS.get_name() == "Windows":
+		for cand in [
+			"C:/Windows/System32/nvidia-smi.exe",
+			"C:/Program Files/NVIDIA Corporation/NVSMI/nvidia-smi.exe",
+			"nvidia-smi"
+		]:
+			if cand == "nvidia-smi" or FileAccess.file_exists(cand):
+				smi_path = cand
+				break
 
-	mutex = Mutex.new()
-	if not smi_path.is_empty():
-		worker = Thread.new()
-		worker.start(_poll_nvidia_loop)
+		mutex = Mutex.new()
+		if not smi_path.is_empty():
+			worker = Thread.new()
+			worker.start(_poll_nvidia_loop)
 
 
 func _exit_tree() -> void:
@@ -98,24 +99,23 @@ func _poll_nvidia_loop() -> void:
 
 func set_quality_mode(qual_idx: int) -> void:
 	var vp := get_viewport()
+	var is_mob: bool = OS.has_feature("android") or OS.get_name() == "Android"
 	if qual_idx == 0:
-		# GTX 980M Steady 60+ FPS CS2 Mode: dynamic FSR 1.0 (0.72..1.00)
 		auto_fsr_enabled = true
-		res_scale = 0.86
-		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+		res_scale = 0.85 if is_mob else 0.88
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR if is_mob else Viewport.SCALING_3D_MODE_FSR
 		vp.scaling_3d_scale = res_scale
 		vp.fsr_sharpness = 0.25
 	elif qual_idx == 1:
-		# Ultra Photo Mode: 100% native resolution
 		auto_fsr_enabled = false
 		res_scale = 1.00
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		vp.scaling_3d_scale = 1.00
 	else:
-		# Esports 120+ FPS Mode
-		auto_fsr_enabled = false
-		res_scale = 0.78
-		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+		# Snapdragon / Esports 60-120FPS Adaptive Mode
+		auto_fsr_enabled = is_mob
+		res_scale = 0.82 if is_mob else 0.78
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR if is_mob else Viewport.SCALING_3D_MODE_FSR
 		vp.scaling_3d_scale = res_scale
 		vp.fsr_sharpness = 0.20
 
@@ -167,10 +167,11 @@ func update(dt: float) -> Dictionary:
 			avg_dt += ft
 		var avg_fps := float(frame_times.size()) / maxf(0.01, avg_dt)
 		var new_scale := res_scale
+		var ceiling: float = 0.94 if (OS.has_feature("android") or OS.get_name() == "Android") else 1.00
 		if avg_fps < 56.0:
-			new_scale = maxf(0.72, res_scale - 0.04)
-		elif avg_fps > 74.0 and gpu_util_pct < 82:
-			new_scale = minf(1.00, res_scale + 0.03)
+			new_scale = maxf(0.70, res_scale - 0.04)
+		elif avg_fps > 72.0 and gpu_util_pct < 82:
+			new_scale = minf(ceiling, res_scale + 0.03)
 		if absf(new_scale - res_scale) > 0.005:
 			res_scale = new_scale
 			get_viewport().scaling_3d_scale = res_scale

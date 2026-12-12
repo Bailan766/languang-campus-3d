@@ -164,6 +164,94 @@ def gen_sfx(out_dir: Path, rng: np.random.Generator) -> None:
     chime[m2] += np.sin(2 * np.pi * 783.99 * dt2) * np.exp(-dt2 * 5.2) * 0.48
     write_wav(out_dir / 'discover_chime.wav', chime)
 
+    # Patrol security EV short two-tone chirp siren
+    t = np.linspace(0, 0.90, int(SR * 0.90), endpoint=False)
+    f_sir = 780.0 + 260.0 * np.sin(2 * np.pi * 2.22 * t)
+    siren = np.sin(2 * np.pi * np.cumsum(f_sir) / SR) * np.sin(np.pi * t / 0.90) ** 0.35 * 0.42
+    write_wav(out_dir / 'siren_patrol.wav', siren)
+
+    # Nitro boost ignition whoosh
+    t = np.linspace(0, 0.75, int(SR * 0.75), endpoint=False)
+    jet = moving_avg(pink_noise(rng, len(t)), 3) * (1.0 - np.exp(-t * 28.0)) * np.exp(-t * 2.8)
+    sub = np.sin(2 * np.pi * (85.0 + 180.0 * t) * t) * np.exp(-t * 3.4) * 0.48
+    write_wav(out_dir / 'nitro_whoosh.wav', (jet * 0.65 + sub) * 0.85)
+
+    # GTA Crest / Cash pickup metallic coin triple-chime
+    t = np.linspace(0, 0.55, int(SR * 0.55), endpoint=False)
+    coin = np.zeros_like(t)
+    for ts, fq in ((0.0, 987.77), (0.09, 1318.51), (0.18, 1567.98)):
+        mk = t >= ts
+        dt_c = t[mk] - ts
+        coin[mk] += (np.sin(2 * np.pi * fq * dt_c) + 0.35 * np.sin(2 * np.pi * fq * 2.0 * dt_c)) * np.exp(-dt_c * 9.5) * 0.36
+    write_wav(out_dir / 'cash_pickup.wav', coin)
+
+
+def _synth_chord_loop(bpm: float, bars: int, chords: list, rng: np.random.Generator, mode: str) -> np.ndarray:
+    beat_sec = 60.0 / bpm
+    bar_sec = beat_sec * 4.0
+    dur = bar_sec * bars
+    n = int(SR * dur)
+    t = np.linspace(0, dur, n, endpoint=False)
+    out = np.zeros(n, dtype=np.float64)
+
+    for b_idx, notes in enumerate(chords):
+        i0 = int(b_idx * bar_sec * SR)
+        i1 = int((b_idx + 1) * bar_sec * SR)
+        tb = np.linspace(0, bar_sec, max(1, i1 - i0), endpoint=False)
+        env = np.exp(-tb * (0.45 if mode != 'synthwave' else 0.9)) * (1.0 - np.exp(-tb * 45.0))
+        seg = np.zeros_like(tb)
+        for fq in notes:
+            seg += np.sin(2 * np.pi * fq * tb) * 0.16 + np.sin(2 * np.pi * fq * 2.0 * tb) * 0.05
+        out[i0:i0 + len(tb)] += seg * env
+
+        # Rhythmic groove / bassline
+        root_f = notes[0] * 0.5
+        steps = 8 if mode in ('gfunk', 'synthwave') else 4
+        step_sec = bar_sec / steps
+        for st in range(steps):
+            si0 = i0 + int(st * step_sec * SR)
+            slen = min(n - si0, int(step_sec * 0.85 * SR))
+            if slen <= 16:
+                continue
+            ts = np.linspace(0, slen / SR, slen, endpoint=False)
+            if mode == 'gfunk':
+                # Classic West-Coast sub-bass + high whistle lead
+                out[si0:si0 + slen] += np.sin(2 * np.pi * root_f * ts) * np.exp(-ts * 4.5) * 0.34
+                if st in (0, 2, 3, 5, 6):
+                    whistle_f = notes[-1] * (4.0 if st % 2 == 0 else 3.0)
+                    out[si0:si0 + slen] += np.sin(2 * np.pi * whistle_f * ts + 1.5 * np.sin(2 * np.pi * 6.0 * ts)) * np.sin(np.pi * ts / (slen / SR)) * 0.12
+            elif mode == 'synthwave':
+                mult = 2.0 if st % 2 == 1 else 1.0
+                out[si0:si0 + slen] += np.tanh(2.2 * np.sin(2 * np.pi * root_f * mult * ts)) * np.exp(-ts * 7.5) * 0.28
+            else:
+                out[si0:si0 + slen] += np.sin(2 * np.pi * root_f * ts) * np.exp(-ts * 3.5) * 0.22
+
+    # Crisp kick & snare drum pulse
+    total_beats = bars * 4
+    for bt in range(total_beats):
+        bi0 = int(bt * beat_sec * SR)
+        if bt % 2 == 0:
+            klen = min(n - bi0, int(0.14 * SR))
+            tk = np.linspace(0, klen / SR, klen, endpoint=False)
+            out[bi0:bi0 + klen] += np.sin(2 * np.pi * (120.0 * np.exp(-tk * 24.0) + 46.0) * tk) * np.exp(-tk * 18.0) * 0.42
+        else:
+            slen = min(n - bi0, int(0.11 * SR))
+            ts = np.linspace(0, slen / SR, slen, endpoint=False)
+            out[bi0:bi0 + slen] += moving_avg(rng.standard_normal(slen), 3) * np.exp(-ts * 26.0) * (0.18 if mode == 'night' else 0.32)
+
+    return make_loop(out * 0.80, 0.18)
+
+
+def gen_radio_stations(out_dir: Path, rng: np.random.Generator) -> None:
+    write_wav(out_dir / 'radio_campus_lofi.wav', _synth_chord_loop(
+        82.0, 4, [[261.63, 329.63, 392.00, 493.88], [220.00, 261.63, 329.63, 392.00], [174.61, 220.00, 261.63, 329.63], [196.00, 246.94, 293.66, 392.00]], rng, 'lofi'))
+    write_wav(out_dir / 'radio_sa_gfunk.wav', _synth_chord_loop(
+        92.0, 4, [[146.83, 220.00, 261.63, 329.63], [146.83, 220.00, 261.63, 349.23], [130.81, 196.00, 233.08, 293.66], [146.83, 220.00, 261.63, 329.63]], rng, 'gfunk'))
+    write_wav(out_dir / 'radio_night_study.wav', _synth_chord_loop(
+        76.0, 4, [[246.94, 293.66, 369.99, 440.00], [220.00, 261.63, 329.63, 440.00], [196.00, 246.94, 293.66, 369.99], [164.81, 246.94, 293.66, 392.00]], rng, 'night'))
+    write_wav(out_dir / 'radio_synthwave.wav', _synth_chord_loop(
+        118.0, 4, [[164.81, 246.94, 329.63, 392.00], [130.81, 196.00, 261.63, 329.63], [146.83, 220.00, 293.66, 349.23], [123.47, 196.00, 246.94, 369.99]], rng, 'synthwave'))
+
 
 def main() -> None:
     if len(sys.argv) < 2:
@@ -174,6 +262,7 @@ def main() -> None:
     gen_footsteps(out_dir, rng)
     gen_ambience(out_dir, rng)
     gen_sfx(out_dir, rng)
+    gen_radio_stations(out_dir, rng)
     total_kb = sum(f.stat().st_size for f in out_dir.glob('*.wav')) / 1024.0
     print(f'Generated {len(list(out_dir.glob("*.wav")))} campus WAV files in {out_dir} ({total_kb:.1f} KB total)')
 
