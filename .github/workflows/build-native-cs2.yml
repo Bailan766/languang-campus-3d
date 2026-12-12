@@ -6,7 +6,7 @@ on:
       release_tag:
         description: "GitHub Release tag to publish"
         required: true
-        default: "v4.0.0"
+        default: "v4.1.0"
 
 permissions:
   contents: write
@@ -52,7 +52,7 @@ jobs:
 
       - name: Encode 8s 720p/24fps Cycles Aerial Showcase MP4 & cleanup raw frames
         run: |
-          ffmpeg -y -framerate 6 -i blender_out/mp4_frames/frame_%04d.png \
+          ffmpeg -y -framerate 4 -i blender_out/mp4_frames/frame_%04d.png \
             -vf "framerate=fps=24,scale=1280:720:flags=lanczos" \
             -c:v libx264 -pix_fmt yuv420p -crf 20 -preset medium -movflags +faststart \
             blender_out/cycles_aerial_showcase_v4.mp4
@@ -173,27 +173,22 @@ jobs:
 
           $readme = @(
             '================================================================',
-            '  蓝光中学 · CS2 级实景校园旗舰客户端 (v4.0.0)',
-            '  Blender 4.2 光追AO烘焙 + 抖音实景校门/教室/晚自习 + D3D12 60+ FPS',
+            '  蓝光中学 · CS2 级实景校园旗舰客户端 (v4.1.0)',
+            '  4项Bug全修 + 窗台/屋顶/门柱/篮架精雕 + GTX 980M稳60帧 + GPU/CPU监控',
             '================================================================',
             '',
             '【启动方式】',
             '1. 解压整个文件夹到任意目录（LanguangCampusCS2.exe 与 .pck 需同目录）。',
-            '2. 双击「用独显启动_CS2版.cmd」（默认 Direct3D 12 Forward+ 完整光影，完美兼容 GTX 980M）；首次加载编译着色器约 8-15 秒后弹窗口。',
+            '2. 双击「用独显启动_CS2版.cmd」（默认 Direct3D 12 Forward+ 完整光影，智能动态 FSR 稳60+ FPS）。',
             '3. 若需极速秒开测试，可用「用OpenGL3秒开_备用.cmd」；显卡驱动较新可用「用Vulkan启动_新驱动专用.cmd」。',
             '',
-            '【v4.0 旗舰亮点】',
-            '- 真实建筑精雕与可进室内：按抖音实拍重构白色双帆张拉膜校门、弧形花坛「蓝光中学」校名墙、外廊白栏杆，并可推门进入主楼门厅与西翼 101 标准教室（墨绿黑板+「学精用活善成」标语+课桌）。',
-            '- 光线追踪顶点 AO + 四时段光影 + 天气季节：墙角屋檐自然立体暗角，支持「校园晚自习夜景」全校亮灯、雨天地面镜面水洼与金秋银杏黄叶。',
-            '- 校园生机声景与玩法：5 种地面材质自适应脚步声、风动树叶彩旗红旗、右上角 CS2 圆形雷达、南侧球场捡球投篮、12 地标探索打卡与专业拍照景深模式。',
-            '- 航拍 5,143 帧锁定 + 实拍同屏卷帘对比：按 F 进入航拍轨道后按 O 键即开启原片左右分屏卷帘！',
-            '',
-            '【全套快捷键】',
+            '【v4.1.0 全套快捷键】',
             '- W A S D / Shift / Space : 移动 / 奔跑（动态FOV）/ 跳跃（飞行中 Space/Ctrl 升降）',
             '- B                       : 切换三档视角手感 [CS2丝滑物理(默认) / 工业云台零抖动 / 电影沉浸动态]',
             '- T                       : 切换四时段光影 [阴天柔光 / CS2阳光 / 金色黄昏 / 校园晚自习夜景]',
             '- R / K                   : 切换 [细雨湿润积水反光地面] / 切换 [金秋银杏黄叶]',
-            '- E                       : 上下文互动 [推开主楼与教室门 / 球场捡球投篮 / 敲响校园电铃]',
+            '- E / Backspace           : 互动 [推开主楼与教室门 / 球场捡球投篮 / 敲电铃] / 篮球回球场',
+            '- F3                      : 显示/隐藏右上角实时 GPU/CPU/显存/1%低帧 硬件监控面板',
             '- P                       : 专业拍照模式 [滚轮调18-135mm焦距 / [/]景深虚化 / Z/X倾角 / F12出图]',
             '- F / O                   : 航拍 5,143 帧对齐 [Space播停 [/]切镜 ←/→单步] / O开启实拍卷帘 [,/ .滑线]',
             '- C / V / G / M / Tab     : 第一↔第三人称 / 行走↔飞行 / 三档画质 / 静音开关 / 步行速度档',

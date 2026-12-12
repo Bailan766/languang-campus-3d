@@ -19,6 +19,15 @@ var toast_label: Label
 var toast_timer: float = 0.0
 var spawn_opt: OptionButton
 var radar: RadarMapControl
+var perf_panel: PanelContainer
+var perf_fps_lbl: Label
+var perf_gpu_lbl: Label
+var perf_gpu_bar: ProgressBar
+var perf_cpu_lbl: Label
+var perf_cpu_bar: ProgressBar
+var perf_mem_lbl: Label
+var perf_visible: bool = true
+var radar_accum: float = 0.0
 
 
 func setup(spawns: Array, blocks: Dictionary, origin_px: Vector2, m_per_px: float) -> void:
@@ -85,7 +94,7 @@ func setup(spawns: Array, blocks: Dictionary, origin_px: Vector2, m_per_px: floa
 	var bv := HBoxContainer.new()
 	bot_bar.add_child(bv)
 	sub_label = Label.new()
-	sub_label.text = "WASD走 · B手感 · T四时段含夜景 · R雨天 · K秋叶 · E开门/投篮 · P拍照 · F航拍校验 · O卷帘 · C人称 · V飞行"
+	sub_label.text = "WASD走 · B手感 · T四时段 · R雨天 · K秋叶 · E开门/投篮 · P拍照 · F航拍 · O卷帘 · F3监控 · Backspace球复位"
 	sub_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bv.add_child(sub_label)
 
@@ -146,6 +155,78 @@ func setup(spawns: Array, blocks: Dictionary, origin_px: Vector2, m_per_px: floa
 	radar.offset_bottom = 194
 	add_child(radar)
 
+	# Hardware GPU/CPU Telemetry Panel directly below radar (F3 toggle)
+	perf_panel = PanelContainer.new()
+	perf_panel.theme = ui_theme
+	var psb_hw := sb.duplicate()
+	psb_hw.bg_color = Color(0.04, 0.09, 0.14, 0.82)
+	psb_hw.content_margin_left = 10
+	psb_hw.content_margin_right = 10
+	psb_hw.content_margin_top = 7
+	psb_hw.content_margin_bottom = 7
+	perf_panel.add_theme_stylebox_override("panel", psb_hw)
+	perf_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	perf_panel.offset_right = -14
+	perf_panel.offset_left = -196
+	perf_panel.offset_top = 202
+	perf_panel.offset_bottom = 338
+	add_child(perf_panel)
+
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 3)
+	perf_panel.add_child(pv)
+
+	perf_fps_lbl = Label.new()
+	perf_fps_lbl.add_theme_font_size_override("font_size", 13)
+	pv.add_child(perf_fps_lbl)
+
+	perf_gpu_lbl = Label.new()
+	perf_gpu_lbl.add_theme_font_size_override("font_size", 12)
+	pv.add_child(perf_gpu_lbl)
+	perf_gpu_bar = _make_load_bar()
+	pv.add_child(perf_gpu_bar)
+
+	perf_cpu_lbl = Label.new()
+	perf_cpu_lbl.add_theme_font_size_override("font_size", 12)
+	pv.add_child(perf_cpu_lbl)
+	perf_cpu_bar = _make_load_bar()
+	pv.add_child(perf_cpu_bar)
+
+	perf_mem_lbl = Label.new()
+	perf_mem_lbl.add_theme_font_size_override("font_size", 11)
+	perf_mem_lbl.add_theme_color_override("font_color", Color(0.76, 0.86, 0.94))
+	pv.add_child(perf_mem_lbl)
+
+
+func _make_load_bar() -> ProgressBar:
+	var pb := ProgressBar.new()
+	pb.min_value = 0.0
+	pb.max_value = 100.0
+	pb.show_percentage = false
+	pb.custom_minimum_size = Vector2(0, 6)
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0.14, 0.20, 0.26, 0.85)
+	bg.corner_radius_top_left = 3
+	bg.corner_radius_top_right = 3
+	bg.corner_radius_bottom_left = 3
+	bg.corner_radius_bottom_right = 3
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color(0.24, 0.85, 0.56)
+	fill.corner_radius_top_left = 3
+	fill.corner_radius_top_right = 3
+	fill.corner_radius_bottom_left = 3
+	fill.corner_radius_bottom_right = 3
+	pb.add_theme_stylebox_override("background", bg)
+	pb.add_theme_stylebox_override("fill", fill)
+	return pb
+
+
+func toggle_perf_panel() -> bool:
+	perf_visible = not perf_visible
+	if perf_panel:
+		perf_panel.visible = perf_visible
+	return perf_visible
+
 
 func show_toast(msg: String) -> void:
 	if msg.is_empty():
@@ -156,7 +237,7 @@ func show_toast(msg: String) -> void:
 
 
 func update_hud(dt: float, telemetry: String, prompt_text: String, player_pos: Vector3, yaw: float,
-		landmarks: Array, discovered_cnt: int, show_crosshair: bool) -> void:
+		landmarks: Array, discovered_cnt: int, show_crosshair: bool, perf: Dictionary = {}) -> void:
 	top_label.text = telemetry
 	crosshair.visible = show_crosshair
 
@@ -171,7 +252,41 @@ func update_hud(dt: float, telemetry: String, prompt_text: String, player_pos: V
 		if toast_timer <= 0.0:
 			toast_panel.visible = false
 
-	radar.update_state(player_pos, yaw, landmarks, discovered_cnt)
+	# Throttle radar redraw to 15 Hz (zero unnecessary 2D draw churn at 60-120 FPS)
+	radar_accum += dt
+	if radar_accum >= 0.066:
+		radar_accum = 0.0
+		radar.update_state(player_pos, yaw, landmarks, discovered_cnt)
+
+	if perf_visible and not perf.is_empty():
+		var f_val := int(perf.get("fps", 60))
+		var f1_val := int(perf.get("fps_1pct", 60))
+		perf_fps_lbl.text = "FPS %d  (1%%低 %d)" % [f_val, f1_val]
+		var fps_col := Color(0.32, 0.95, 0.58) if f_val >= 58 else (Color(1.0, 0.80, 0.30) if f_val >= 40 else Color(1.0, 0.42, 0.42))
+		perf_fps_lbl.add_theme_color_override("font_color", fps_col)
+
+		var g_pct := int(perf.get("gpu_pct", 0))
+		var g_ms := float(perf.get("gpu_ms", 0.0))
+		var g_temp := int(perf.get("gpu_temp", 0))
+		perf_gpu_lbl.text = "GPU %d%% · %.1fms · %d°C" % [g_pct, g_ms, g_temp]
+		_update_bar(perf_gpu_bar, g_pct)
+
+		var c_pct := int(perf.get("cpu_pct", 0))
+		var c_ms := float(perf.get("cpu_ms", 0.0))
+		perf_cpu_lbl.text = "CPU %d%% · %.1fms" % [c_pct, c_ms]
+		_update_bar(perf_cpu_bar, c_pct)
+
+		perf_mem_lbl.text = "显存 %d/%dMB · DC %d · FSR %d%%" % [
+			int(perf.get("vram_used", 0)), int(perf.get("vram_total", 4096)),
+			int(perf.get("dc", 0)), int(perf.get("fsr_pct", 100))
+		]
+
+
+func _update_bar(pb: ProgressBar, pct: int) -> void:
+	pb.value = clampf(float(pct), 0.0, 100.0)
+	var fill := pb.get_theme_stylebox("fill") as StyleBoxFlat
+	if fill:
+		fill.bg_color = Color(0.24, 0.88, 0.54) if pct < 68 else (Color(0.98, 0.74, 0.24) if pct < 90 else Color(0.96, 0.34, 0.34))
 
 
 class RadarMapControl extends Control:

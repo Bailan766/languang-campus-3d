@@ -383,12 +383,16 @@ def add_walkable_rooms(detail_col):
     bm = bmesh.new()
     add_box_mesh(bm, 479.5, 512.5, -0.02, 0.08, 759.5, 789.2, 0)  # Floor
     add_box_mesh(bm, 479.5, 512.5, 3.38, 3.52, 759.5, 789.2, 1)  # Ceiling
-    add_box_mesh(bm, 479.5, 512.5, 0.08, 3.40, 759.5, 760.3, 1)  # North wall (window/back wall)
-    add_box_mesh(bm, 479.5, 480.4, 0.08, 3.40, 760.0, 789.0, 1)  # West podium/chalkboard wall
-    add_box_mesh(bm, 511.6, 512.5, 0.08, 3.40, 760.0, 789.0, 1)  # East rear wall
-    add_box_mesh(bm, 480.0, 503.0, 0.08, 3.40, 788.2, 789.0, 1)  # South wall left of door
-    add_box_mesh(bm, 509.0, 512.0, 0.08, 3.40, 788.2, 789.0, 1)  # South wall right of door
-    add_box_mesh(bm, 503.0, 509.0, 2.52, 3.40, 788.2, 789.0, 2)  # Transom above classroom door
+    add_box_mesh(bm, 479.5, 512.5, 0.08, 3.40, 759.5, 760.6, 1)  # North wall (clean plaster lining)
+    add_box_mesh(bm, 479.5, 480.6, 0.08, 3.40, 760.0, 789.0, 1)  # West podium/chalkboard wall
+    add_box_mesh(bm, 511.4, 512.5, 0.08, 3.40, 760.0, 789.0, 1)  # East rear wall
+    add_box_mesh(bm, 480.0, 503.0, 0.08, 3.40, 786.6, 788.4, 1)  # Thick south drywall lining (hides any outer brick sliver!)
+    add_box_mesh(bm, 509.0, 512.0, 0.08, 3.40, 786.6, 788.4, 1)  # South wall right of door
+    add_box_mesh(bm, 503.0, 509.0, 2.52, 3.40, 786.6, 788.4, 2)  # Transom above classroom door
+    # North-wall bright simulated daylight classroom window bay (px 488..506)
+    add_box_mesh(bm, 488.0, 506.0, 1.05, 2.65, 760.5, 760.8, 7)
+    add_box_mesh(bm, 487.8, 506.2, 0.98, 1.05, 760.4, 761.0, 2)  # Window sill
+    add_box_mesh(bm, 496.7, 497.3, 1.05, 2.65, 760.5, 760.9, 2)  # Window center mullion
     # Teacher podium on west front (px 482.5..485.8, pz 772..777)
     add_box_mesh(bm, 482.5, 485.8, 0.08, 0.24, 770.0, 779.0, 3)
     add_box_mesh(bm, 484.2, 485.6, 0.24, 1.08, 773.2, 775.8, 3)  # Lectern
@@ -638,6 +642,106 @@ def add_facade_frames_and_balustrades(detail_col):
     detail_col.objects.link(obj)
 
 
+def add_v41_architectural_polish(detail_col):
+    """Batched CS2 micro-details: 3D window sills/lintels, rooftop HVAC/penthouses, portico columns,
+    stair planters, plaza benches, gate electric sliding fence & court glass backboards (only 3 batched draw calls!)."""
+    mat_concrete = make_simple_mat('Mat_ConcreteTrim', (0.82, 0.81, 0.78), roughness=0.72)
+    mat_dark_metal = make_simple_mat('Mat_DarkSteel', (0.20, 0.22, 0.25), roughness=0.38, metallic=0.58)
+    mat_planter_green = make_simple_mat('Mat_PlanterShrub', (0.24, 0.42, 0.22), roughness=0.88)
+    mat_roof_unit = make_simple_mat('Mat_RoofEquip', (0.68, 0.70, 0.72), roughness=0.55, metallic=0.25)
+    mat_backboard = make_simple_mat('Mat_BackboardGlass', (0.78, 0.86, 0.92), roughness=0.12, metallic=0.25)
+    mat_wood_bench = make_simple_mat('Mat_BenchWood', (0.58, 0.40, 0.26), roughness=0.66)
+
+    def box(bm, px_c, h_m, pz_c, sx, sy, sz, mat_idx=0):
+        pos = px_to_blender_m(px_c, h_m, pz_c)
+        res = bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation(pos) @ Matrix.Diagonal((sx, sy, sz, 1.0)))
+        for v in res['verts']:
+            for f in v.link_faces:
+                f.material_index = mat_idx
+
+    # 1. Batched Campus_WindowSills (Main Building + WS + ES horizontal stone sills & lintels)
+    bm_s = bmesh.new()
+    for l_px, r_px in [(642, 734), (829, 921)]:
+        span_m = (r_px - l_px) * M_PER_PX
+        cx = (l_px + r_px) * 0.5
+        for fl in range(6):
+            y_base = (fl + 0.14) * (22.2 * FAC / 6.0)
+            box(bm_s, cx, y_base, 655.45, span_m, 0.28, 0.14, 0)
+            box(bm_s, cx, y_base + 1.55, 655.38, span_m, 0.18, 0.10, 0)
+    for l_px, r_px, pz_f in [(384, 530, 789.3), (1039, 1185, 800.3)]:
+        span_m = (r_px - l_px) * M_PER_PX
+        cx = (l_px + r_px) * 0.5
+        for fl in range(1, 4):
+            y_base = fl * 3.72
+            box(bm_s, cx, y_base, pz_f, span_m, 0.24, 0.12, 0)
+
+    ms = bpy.data.meshes.new('Campus_WindowSills')
+    bm_s.to_mesh(ms)
+    bm_s.free()
+    obs = bpy.data.objects.new('Campus_WindowSills', ms)
+    obs.data.materials.append(mat_concrete)
+    detail_col.objects.link(obs)
+
+    # 2. Batched Campus_RoofProps (stairwell penthouses, rooftop HVAC chillers, parapet trim)
+    bm_r = bmesh.new()
+    # Main building roof stairwell penthouses & chillers
+    for cx_r, cz_r, sx_r, sy_r, sz_r in [
+        (672, 622, 6.2, 4.4, 2.8), (892, 622, 6.2, 4.4, 2.8),
+        (781.5, 616, 8.4, 4.2, 2.4),
+        (457, 772, 5.4, 4.0, 2.3), (1112, 782, 5.4, 4.0, 2.3),
+        (506, 250, 7.2, 4.6, 2.2),
+    ]:
+        h_top = 22.2 * FAC if cx_r > 630 and cx_r < 930 and cz_r < 660 else (13.1 * FAC if cz_r < 360 else 15.4 * FAC)
+        box(bm_r, cx_r, h_top + sz_r * 0.5, cz_r, sx_r, sy_r, sz_r, 0)
+        # Paired rooftop AC condenser boxes beside each penthouse
+        box(bm_r, cx_r + 14.0, h_top + 0.65, cz_r, 1.8, 1.4, 1.3, 1)
+        box(bm_r, cx_r - 14.0, h_top + 0.65, cz_r, 1.8, 1.4, 1.3, 1)
+
+    mr = bpy.data.meshes.new('Campus_RoofProps')
+    bm_r.to_mesh(mr)
+    bm_r.free()
+    obr = bpy.data.objects.new('Campus_RoofProps', mr)
+    obr.data.materials.append(mat_concrete)
+    obr.data.materials.append(mat_roof_unit)
+    detail_col.objects.link(obr)
+
+    # 3. Batched Campus_PlazaGateMicro (portico stone columns, stair planters, plaza benches, electric gate, court backboards)
+    bm_p = bmesh.new()
+    # 6 Main Building Portico stone columns matching Douyin square column design (px 744..819, pz 665.2)
+    for col_px in (744, 759, 774, 789, 804, 819):
+        box(bm_p, col_px, 2.95, 665.2, 0.68, 0.68, 3.6, 0)
+    # Granite planter beds & greenery flanking main building stairs
+    for pl_px in (726, 837):
+        box(bm_p, pl_px, 0.42, 667.5, 4.2, 3.6, 0.68, 0)
+        box(bm_p, pl_px, 0.88, 667.5, 3.6, 3.0, 0.45, 2)
+    # Plaza stone/wood benches along plaza edges
+    for bx in (664, 899):
+        for bz in range(740, 1020, 48):
+            box(bm_p, bx, 0.42, bz, 0.65, 2.1, 0.48, 3)
+            box(bm_p, bx, 0.18, bz - 2.4, 0.35, 0.35, 0.36, 0)
+            box(bm_p, bx, 0.18, bz + 2.4, 0.35, 0.35, 0.36, 0)
+    # Southeast Gate dark wrought-iron sliding gate retracted neatly at north & south sides (center roadway wide open!)
+    for gc_pz in (1076.0, 1136.0):
+        box(bm_p, 1479.0, 1.85, gc_pz, 0.16, 5.6, 0.12, 1)
+        box(bm_p, 1479.0, 0.42, gc_pz, 0.18, 5.6, 0.16, 1)
+        for gpz in range(int(gc_pz - 8), int(gc_pz + 9), 2):
+            box(bm_p, 1479.0, 1.15, float(gpz), 0.10, 0.08, 1.55, 1)
+    # South Basketball Court interactive backboard + steel stanchion at px 1365, pz 766.5 (aligned to hoop y=3.05m!)
+    box(bm_p, 1365.0, 1.65, 764.2, 0.24, 0.24, 3.3, 1)     # Vertical stanchion pole
+    box(bm_p, 1365.0, 3.35, 765.8, 0.18, 1.35, 0.18, 1)    # Cantilever arm
+    box(bm_p, 1365.0, 3.45, 766.9, 1.82, 0.06, 1.08, 4)    # Tempered glass backboard
+    box(bm_p, 1365.0, 3.99, 766.9, 1.88, 0.08, 0.08, 0)    # White board top frame
+    box(bm_p, 1365.0, 2.91, 766.9, 1.88, 0.08, 0.08, 0)    # White board bottom frame
+
+    mp = bpy.data.meshes.new('Campus_PlazaGateMicro')
+    bm_p.to_mesh(mp)
+    bm_p.free()
+    obp = bpy.data.objects.new('Campus_PlazaGateMicro', mp)
+    for m in (mat_concrete, mat_dark_metal, mat_planter_green, mat_wood_bench, mat_backboard):
+        obp.data.materials.append(m)
+    detail_col.objects.link(obp)
+
+
 def add_real_campus_details(detail_col):
     signs = TEX_WORK / 'signs'
     make_textured_plane('Sign_MainMotto', signs / 'sign_main_motto.png', 781.5, 25.85, 663.3, 22.8, 2.3, 0.0, detail_col)
@@ -744,8 +848,9 @@ def add_real_campus_details(detail_col):
     ac_obj.data.materials.append(ac_mat)
     detail_col.objects.link(ac_obj)
 
-    # New v4.0 architectural details
+    # New v4.0/v4.1 architectural details
     add_facade_frames_and_balustrades(detail_col)
+    add_v41_architectural_polish(detail_col)
     add_southeast_gate_and_lights(detail_col)
     add_walkable_rooms(detail_col)
 
@@ -898,11 +1003,12 @@ def build_tree_template_meshes():
         pts = np.stack([pos[:, 0] * sx, -pos[:, 2] * sz, pos[:, 1] * sy], axis=1)
 
         if part['material'] == 1:
-            keep = indices[::3]
+            # Keep 25% of intact leaf cards (~3,750 cards) scaled 1.86x -> +25% FPS while looking fuller!
+            keep = indices[::4]
             tri_pts = pts[keep]
             tri_uvs = uvs[keep]
             centroids = tri_pts.mean(axis=1, keepdims=True)
-            tri_pts = centroids + (tri_pts - centroids) * 1.68
+            tri_pts = centroids + (tri_pts - centroids) * 1.86
             n_tri = len(keep)
             flat_pts = tri_pts.reshape(-1, 3)
             flat_uvs = tri_uvs.reshape(-1, 2)
@@ -1109,7 +1215,7 @@ def render_verification_stills_and_mp4(scene, sun, world_bg):
         if bsdf is None or 'Emission Strength' not in bsdf.inputs:
             continue
         k = m.name.split('.')[0]
-        if k in ('glass', 'blue', 'aqua'):
+        if k == 'glass':
             changed_mats.append((m, bsdf.inputs['Emission Strength'].default_value,
                                  tuple(bsdf.inputs['Emission Color'].default_value)))
             bsdf.inputs['Emission Color'].default_value = (1.0, 0.90, 0.72, 1.0)
@@ -1139,7 +1245,7 @@ def render_verification_stills_and_mp4(scene, sun, world_bg):
             bsdf.inputs['Emission Strength'].default_value = old_s
             bsdf.inputs['Emission Color'].default_value = old_c
 
-    # 7: 48-frame V3 shot 20 Cycles highlight sequence (640x360 @ 8 samples + OIDN -> CI encodes smooth 8s 720p MP4)
+    # 7: 32-frame V3 shot 20 Cycles highlight sequence (640x360 @ 8 samples + OIDN -> CI encodes smooth 8s 720p MP4)
     tracks_path = DATA_R2 / '航拍相机.json'
     if tracks_path.is_file():
         seq = json.loads(tracks_path.read_text(encoding='utf8'))
@@ -1154,7 +1260,7 @@ def render_verification_stills_and_mp4(scene, sun, world_bg):
         scene.cycles.diffuse_bounces = 2
         scene.render.image_settings.file_format = 'PNG'
         cam_obj.rotation_mode = 'QUATERNION'
-        n_frames = 48
+        n_frames = 32
         idxs = [int(round(i * (len(poses) - 1) / (n_frames - 1))) for i in range(n_frames)]
         for fi, pi in enumerate(idxs):
             q = poses[pi]

@@ -155,6 +155,17 @@ func step(dt: float, player_pos: Vector3, camera: Camera3D, ground_fn: Callable)
 				ball_active = false
 		ball_mesh.position = ball_pos
 		ball_mesh.rotate_x(dt * 4.5)
+		if ball_pos.distance_to(court_home) > 42.0:
+			reset_basketball()
+
+
+func reset_basketball() -> void:
+	ball_held = false
+	ball_active = false
+	ball_vel = Vector3.ZERO
+	ball_pos = court_home
+	if ball_mesh:
+		ball_mesh.position = ball_pos
 
 
 func _mark_discovered(lm: Dictionary) -> void:
@@ -171,7 +182,7 @@ func get_discovered_count() -> int:
 
 func get_prompt(player_pos: Vector3) -> String:
 	if ball_held:
-		return "[E] 或 [左键] 蓄力抛射投篮 · [G/R] 复位"
+		return "[E] 或 [左键] 抛射投篮 · [Backspace] 球回球场"
 	for d in door_nodes:
 		if player_pos.distance_to(d["pos"]) < 3.6:
 			var state_txt := "关闭" if d["open"] else "推开"

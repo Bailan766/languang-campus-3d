@@ -45,10 +45,12 @@ var audio: AudioManager
 var interactions: CampusInteractions
 var aerial: AerialSync
 var hud: RadarHud
+var perf: PerfMonitor
 
 var pbr_shader: Shader
 var foliage_shader: Shader
 var interior_tex: Texture2D
+var mat_cache: Dictionary = {}
 
 # Lighting & Weather state
 var lighting_idx: int = 0      # 0=Overcast Documentary, 1=CS2 Sun, 2=Golden Dusk, 3=Evening Self-Study Night
@@ -106,6 +108,9 @@ func _ready() -> void:
 	hud.setup(SPAWNS, layout_data.get("blocks", {}), origin_px, m_per_px)
 	hud.spawn_selected.connect(func(idx: int): _teleport_to(idx))
 	interactions.discovery_updated.connect(func(_c: int, _t: int, msg: String): hud.show_toast(msg))
+
+	perf = PerfMonitor.new()
+	add_child(perf)
 
 	_apply_lighting(0)
 	_apply_quality(0)
@@ -264,7 +269,7 @@ func _load_campus_and_trees() -> void:
 	var flag_mi := MeshInstance3D.new()
 	flag_mi.mesh = flag_mesh
 	var wp := _px_to_world(782.0, 769.0)
-	flag_mi.position = Vector3(wp.x + 1.85, 13.8, wp.z)
+	flag_mi.position = Vector3(wp.x + 1.85, 13.85, wp.z + 0.08)
 	flag_mi.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 	if foliage_shader:
 		var fm := ShaderMaterial.new()
@@ -355,7 +360,9 @@ func _load_campus_and_trees() -> void:
 				mm.set_instance_color(j, palette[idx % palette.size()])
 			var mmi := MultiMeshInstance3D.new()
 			mmi.multimesh = mm
-			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			var is_leaf := part_mesh.resource_name.contains("Lush") or (part_mesh.get_surface_count() > 0 and part_mesh.surface_get_material(0) is ShaderMaterial and (part_mesh.surface_get_material(0) as ShaderMaterial).get_shader_parameter("is_foliage"))
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if is_leaf else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mmi.visibility_range_end = 275.0
 			add_child(mmi)
 
 		var white_mm := MultiMesh.new()
@@ -373,8 +380,12 @@ func _load_campus_and_trees() -> void:
 			red_mm.set_instance_transform(j, Transform3D(Basis.from_scale(Vector3(sc, 1.0, sc)), Vector3(float(td[0]), 1.18, float(td[1]))))
 		var w_mmi := MultiMeshInstance3D.new()
 		w_mmi.multimesh = white_mm
+		w_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		w_mmi.visibility_range_end = 190.0
 		var r_mmi := MultiMeshInstance3D.new()
 		r_mmi.multimesh = red_mm
+		r_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		r_mmi.visibility_range_end = 190.0
 		add_child(w_mmi)
 		add_child(r_mmi)
 
@@ -388,6 +399,10 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 				continue
 			var bm := mat as BaseMaterial3D
 			var nm := node.name + "|" + bm.resource_name
+			var cache_key := str(bm.get_instance_id()) + ("_T" if is_tree else "_B")
+			if mat_cache.has(cache_key):
+				mesh.surface_set_material(s, mat_cache[cache_key])
+				continue
 
 			if is_tree and foliage_shader:
 				var fm := ShaderMaterial.new()
@@ -397,6 +412,7 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 				if bm.albedo_texture: fm.set_shader_parameter("albedo_tex", bm.albedo_texture)
 				fm.set_shader_parameter("albedo_tint", bm.albedo_color)
 				fm.set_shader_parameter("sway_amp", 0.08 if nm.contains("Leaves") else 0.03)
+				mat_cache[cache_key] = fm
 				mesh.surface_set_material(s, fm)
 				continue
 
@@ -406,12 +422,14 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 				fm.set_shader_parameter("is_foliage", false)
 				fm.set_shader_parameter("is_bunting", true)
 				fm.set_shader_parameter("albedo_tint", bm.albedo_color)
+				mat_cache[cache_key] = fm
 				mesh.surface_set_material(s, fm)
 				continue
 
 			if nm.contains("Sign_") or nm.contains("Banner_") or nm.contains("Board_") or nm.contains("Mural_") or nm.contains("Classroom_") or nm.contains("Lobby_Ethos") or nm.contains("Door_"):
 				bm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 				bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+				mat_cache[cache_key] = bm
 				continue
 
 			if pbr_shader:
@@ -431,12 +449,14 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 				if bm.emission_enabled:
 					sm.set_shader_parameter("base_emission", bm.emission_energy_multiplier)
 					sm.set_shader_parameter("emission_color", Vector3(bm.emission.r, bm.emission.g, bm.emission.b))
-				var is_glass_mat := nm.contains("glass") or nm.contains("blue") or nm.contains("aqua")
+				# Strict match: ONLY 'glass' (fixes Bug #3 where painted blue pillars & aqua sports roof glowed at night!)
+				var is_glass_mat := nm.to_lower().contains("glass")
 				sm.set_shader_parameter("is_glass", is_glass_mat)
 				sm.set_shader_parameter("is_lamp_bulb", nm.contains("LampBulb") or nm.contains("InteriorLight"))
 				if is_glass_mat and interior_tex:
 					sm.set_shader_parameter("has_interior", true)
 					sm.set_shader_parameter("interior_tex", interior_tex)
+				mat_cache[cache_key] = sm
 				mesh.surface_set_material(s, sm)
 	for child in node.get_children():
 		_upgrade_materials(child, is_tree)
@@ -582,30 +602,46 @@ func _apply_lighting(idx: int) -> void:
 
 func _apply_quality(idx: int) -> void:
 	quality_idx = idx % 3
+	var vp := get_viewport()
 	if quality_idx == 0:
-		# dGPU 60+ FPS CS2 Default (GTX 980M sweet spot: half-res SSAO + baked AO + 220m CSM + SSR when wet!)
+		# GTX 980M Steady 60+ FPS CS2 Default: half-res SSAO + baked Ray-AO + 2-split 2048 CSM + dynamic FSR 1.0
+		vp.msaa_3d = Viewport.MSAA_DISABLED
+		vp.use_taa = true
+		RenderingServer.directional_shadow_atlas_set_size(2048, true)
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun.directional_shadow_max_distance = 165.0
 		env_res.ssao_enabled = true
 		env_res.ssil_enabled = false
 		env_res.ssr_enabled = wet_rain
 		env_res.volumetric_fog_enabled = false
 		sun.shadow_enabled = true
-		sun.directional_shadow_max_distance = 220.0
 	elif quality_idx == 1:
-		# Ultra Photo / Cinematic (full SSIL + SSR + Volumetric Fog)
+		# Ultra Photo / Cinematic (100% Native + 2x MSAA + 4096 4-split + SSIL + SSR + VolFog)
+		vp.msaa_3d = Viewport.MSAA_2X
+		vp.use_taa = true
+		RenderingServer.directional_shadow_atlas_set_size(4096, true)
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		sun.directional_shadow_max_distance = 300.0
 		env_res.ssao_enabled = true
 		env_res.ssil_enabled = true
 		env_res.ssr_enabled = true
 		env_res.volumetric_fog_enabled = true
 		sun.shadow_enabled = true
-		sun.directional_shadow_max_distance = 340.0
 	else:
 		# Esports 120+ FPS
+		vp.msaa_3d = Viewport.MSAA_DISABLED
+		vp.use_taa = false
+		RenderingServer.directional_shadow_atlas_set_size(1024, true)
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun.directional_shadow_max_distance = 100.0
 		env_res.ssao_enabled = false
 		env_res.ssil_enabled = false
 		env_res.ssr_enabled = false
 		env_res.volumetric_fog_enabled = false
 		sun.shadow_enabled = true
-		sun.directional_shadow_max_distance = 110.0
+
+	if perf:
+		perf.set_quality_mode(quality_idx)
 
 
 func _set_mouse_capture(captured: bool) -> void:
@@ -661,8 +697,14 @@ func _input(event: InputEvent) -> void:
 			KEY_ESCAPE:
 				_set_mouse_capture(not mouse_captured)
 			KEY_B:
-				var fm := rig.cycle_feel()
+				rig.cycle_feel()
 				hud.show_toast("视角手感已切至: " + rig.get_feel_label())
+			KEY_F3:
+				var pvis := hud.toggle_perf_panel()
+				hud.show_toast("GPU/CPU 实时负载面板: " + ("显示" if pvis else "隐藏"))
+			KEY_BACKSPACE:
+				interactions.reset_basketball()
+				hud.show_toast("篮球已复位至南侧球场")
 			KEY_P:
 				if rig.app_mode == "photo":
 					rig.exit_photo_mode(camera, world_env)
@@ -836,20 +878,21 @@ func _process(delta: float) -> void:
 	elif rig.app_mode == "walk":
 		prompt = interactions.get_prompt(rig.player_pos)
 
+	var perf_dict: Dictionary = perf.update(dt) if perf else {}
 	hud.update_hud(dt, _format_telemetry(), prompt, rig.player_pos, rig.yaw,
 		interactions.landmarks, interactions.get_discovered_count(),
-		rig.perspective == "1p" and rig.app_mode == "walk")
+		rig.perspective == "1p" and rig.app_mode == "walk", perf_dict)
 
 
 func _analytic_ground(wx: float, wz: float) -> float:
 	var p := _world_to_px(wx, wz)
 	var px := p.x
 	var pz := p.y
-	# Walkable Lobby floor height = 1.16m (already in meters!)
-	if px >= 763.5 and px <= 799.5 and pz >= 637.5 and pz <= 656.5:
+	# Walkable Lobby floor height & full portico doorway threshold (fixes Bug #1 1m step drop at pz 656.5..661!)
+	if px >= 763.5 and px <= 799.5 and pz >= 637.5 and pz <= 661.5:
 		return 1.16
-	# Walkable Classroom 101 floor height = 0.08m
-	if px >= 479.5 and px <= 512.5 and pz >= 759.5 and pz <= 789.2:
+	# Walkable Classroom 101 floor height = 0.085m
+	if px >= 479.5 and px <= 512.5 and pz >= 759.5 and pz <= 790.0:
 		return 0.085
 
 	var h := 0.02
@@ -859,9 +902,9 @@ func _analytic_ground(wx: float, wz: float) -> float:
 		h = maxf(h, 0.155)
 	if px >= 654 and px <= 915 and pz >= 659 and pz <= 1053:
 		h = maxf(h, 0.10)
-	if px >= 736 and px <= 827 and pz >= 660 and pz <= 685:
+	if px >= 736 and px <= 827 and pz >= 655.0 and pz <= 685:
 		for j in range(6):
-			if px >= 743 - j and px <= 820 + j and pz >= 661 and pz <= 676 + (5 - j) * 1.5:
+			if px >= 743 - j and px <= 820 + j and pz >= 655.0 and pz <= 676 + (5 - j) * 1.5:
 				h = maxf(h, 0.18 * float(j + 1))
 	if px >= 445 and px <= 566 and pz >= 318 and pz <= 342:
 		for j in range(5):
@@ -952,7 +995,7 @@ func _format_telemetry() -> String:
 		)
 	)
 	var light_names := ["阴天柔光", "CS2阳光", "金色黄昏", "晚自习夜景"]
-	var qual_names := ["独显高帧", "极致观景", "极速竞技"]
+	var qual_names := ["稳60帧CS2", "极致100%", "竞技极速"]
 	var gpu := RenderingServer.get_video_adapter_name()
 	if gpu.length() > 22:
 		gpu = gpu.substr(0, 22)

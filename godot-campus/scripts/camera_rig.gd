@@ -155,8 +155,8 @@ func step(dt: float, camera: Camera3D, ground_fn: Callable, resolve_fn: Callable
 
 	var move_x := (1.0 if Input.is_key_pressed(KEY_D) else 0.0) - (1.0 if Input.is_key_pressed(KEY_A) else 0.0)
 	var move_z := (1.0 if Input.is_key_pressed(KEY_W) else 0.0) - (1.0 if Input.is_key_pressed(KEY_S) else 0.0)
-	var key_turn := (1.0 if Input.is_key_pressed(KEY_Q) or Input.is_key_pressed(KEY_LEFT) else 0.0) \
-		- (1.0 if Input.is_key_pressed(KEY_E) or Input.is_key_pressed(KEY_RIGHT) else 0.0)
+	var key_turn := (1.0 if Input.is_key_pressed(KEY_LEFT) else 0.0) \
+		- (1.0 if Input.is_key_pressed(KEY_RIGHT) else 0.0)
 	if absf(key_turn) > 0.01:
 		target_yaw += key_turn * 1.65 * dt
 		yaw = target_yaw
