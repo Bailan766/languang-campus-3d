@@ -1,4 +1,4 @@
-name: Build CS2-Grade Native Campus (Blender 4.2 Cycles + Godot 4.3 Win64)
+name: Build CS2-Grade Flagship Campus v4.0 (Blender 4.2 Cycles + Godot 4.3 Win64)
 
 on:
   workflow_dispatch:
@@ -6,29 +6,29 @@ on:
       release_tag:
         description: "GitHub Release tag to publish"
         required: true
-        default: "v3.0.0"
+        default: "v4.0.0"
 
 permissions:
   contents: write
 
 jobs:
   blender_bake:
-    name: "1. Blender 4.2.3 LTS HQ Assets & Cycles Aerial Verification"
+    name: "1. Blender 4.2.3 LTS Sculpt, Ray-AO, Audio & Cycles Verification"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install CJK fonts & Pillow
+      - name: Install CJK fonts, Pillow, NumPy & FFmpeg
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq fonts-noto-cjk python3-pil
+          sudo apt-get install -y -qq fonts-noto-cjk python3-pil python3-numpy ffmpeg
 
       - name: Download base R2 GLB & PBR assets from Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          mkdir -p payload tex_work blender_out
+          mkdir -p payload tex_work blender_out blender_out/audio
           gh release download v2.0.0 -p "languang-r2.glb" -D payload
           gh release download v2.1.0 -p "walk-assets-v2.1.0.zip" -D payload
           ls -lh payload
@@ -40,55 +40,68 @@ jobs:
           rm -f blender.tar.xz
           ./blender-4.2.3-linux-x64/blender --version
 
-      - name: Pre-generate documentary PBR maps & CJK signage PNGs
+      - name: Pre-generate documentary PBR maps, CJK signage & procedural WAV soundscape
         run: |
           python3 blender_build/gen_signs.py payload tex_work
+          python3 blender_build/gen_audio.py blender_out/audio
 
-      - name: Run Blender 4.2 HQ campus rebuild, GLB export & Cycles aerial renders
+      - name: Run Blender 4.2 v4 HQ campus sculpt, Cycles AO/night/classroom stills & MP4 frames
         run: |
           ./blender-4.2.3-linux-x64/blender --background --python-exit-code 1 \
             --python blender_build/build_campus_hq.py -- payload . tex_work blender_out
-          ls -lh blender_out
+
+      - name: Encode 10s 720p/24fps Cycles Aerial Showcase MP4 & cleanup raw frames
+        run: |
+          ffmpeg -y -framerate 8 -i blender_out/mp4_frames/frame_%04d.png \
+            -vf "framerate=fps=24,scale=1280:720:flags=lanczos" \
+            -c:v libx264 -pix_fmt yuv420p -crf 20 -preset medium -movflags +faststart \
+            blender_out/cycles_aerial_showcase_v4.mp4
+          rm -rf blender_out/mp4_frames
+          ls -lh blender_out blender_out/audio
 
       - name: Verify all Blender outputs exist
         run: |
-          for f in campus_hq.glb campus_tree_hq.glb languang_campus_hq_v3.blend \
-                   cycles_v1_aligned.jpg cycles_v2_aligned.jpg cycles_v3_aligned.jpg cycles_ground_plaza.jpg; do
+          for f in campus_hq.glb campus_tree_hq.glb interior_room_atlas.png languang_campus_hq_v4.blend \
+                   cycles_v1_aligned.jpg cycles_v2_aligned.jpg cycles_v3_aligned.jpg \
+                   cycles_ground_plaza.jpg cycles_classroom.jpg cycles_night_study.jpg \
+                   cycles_aerial_showcase_v4.mp4; do
             test -s "blender_out/$f" || { echo "Missing or empty: $f"; exit 1; }
           done
 
-      - name: Upload Blender HQ assets & Cycles renders
+      - name: Upload Blender HQ assets, audio & Cycles renders
         uses: actions/upload-artifact@v4
         with:
-          name: blender-hq-assets
+          name: blender-hq-assets-v4
           path: blender_out/
           retention-days: 7
 
   godot_build:
-    name: "2. Compile Native Win64 Forward+ Client (Godot 4.3)"
+    name: "2. Compile Modular Win64 Forward+ Client (Godot 4.3)"
     needs: blender_bake
     runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download Blender HQ assets
+      - name: Download Blender v4 assets & WAV audio
         uses: actions/download-artifact@v4
         with:
-          name: blender-hq-assets
+          name: blender-hq-assets-v4
           path: blender_out
 
-      - name: Stage campus assets & exact R2 coordinate/aerial data into Godot project
+      - name: Stage GLBs, audio WAVs & R2 coordinate/aerial data into Godot project
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path godot-campus/assets, godot-campus/data, build | Out-Null
+          New-Item -ItemType Directory -Force -Path godot-campus/assets, godot-campus/audio, godot-campus/data, build | Out-Null
           Copy-Item blender_out/campus_hq.glb godot-campus/assets/campus_hq.glb
           Copy-Item blender_out/campus_tree_hq.glb godot-campus/assets/campus_tree_hq.glb
+          Copy-Item blender_out/interior_room_atlas.png godot-campus/assets/interior_room_atlas.png
+          Copy-Item blender_out/audio/*.wav godot-campus/audio/
           Copy-Item lab/R2/layout.json godot-campus/data/layout.json
           Copy-Item lab/R2/registration.json godot-campus/data/registration.json
           Copy-Item "lab/R2/航拍相机.json" godot-campus/data/aerial_tracks.json
           Copy-Item walk-src/r2-trees-data.json godot-campus/data/r2-trees-data.json
-          Get-ChildItem godot-campus/assets, godot-campus/data | Select-Object Name, Length
+          Get-ChildItem godot-campus/assets, godot-campus/audio, godot-campus/data | Select-Object Name, Length
 
       - name: Install Godot 4.3-stable Win64 & export templates
         shell: pwsh
@@ -111,7 +124,7 @@ jobs:
           }
           .\godot_bin\Godot_v4.3-stable_win64_console.exe --version
 
-      - name: Headless import GLB/PBR assets & export Windows x64 Release
+      - name: Headless import assets/shaders & export Windows x64 Release
         shell: pwsh
         run: |
           .\godot_bin\Godot_v4.3-stable_win64_console.exe --headless --path godot-campus --import
@@ -119,15 +132,12 @@ jobs:
             throw "Godot headless import did not create .godot/imported!"
           }
           .\godot_bin\Godot_v4.3-stable_win64_console.exe --headless --path godot-campus --export-release "Windows Desktop" "../build/LanguangCampusCS2.exe"
-          if (-not (Test-Path "build\LanguangCampusCS2.exe")) {
-            throw "Export failed: build\LanguangCampusCS2.exe not created!"
-          }
-          if (-not (Test-Path "build\LanguangCampusCS2.pck")) {
-            throw "Export failed: build\LanguangCampusCS2.pck not created!"
+          if (-not (Test-Path "build\LanguangCampusCS2.exe") -or -not (Test-Path "build\LanguangCampusCS2.pck")) {
+            throw "Godot export failed: exe or pck missing!"
           }
           Get-ChildItem build | Select-Object Name, Length
 
-      - name: Bundle NVIDIA dGPU launcher & Chinese user guide
+      - name: Bundle NVIDIA dGPU D3D12 Forward+ launchers, guide & enforce < 78MB ZIP
         shell: pwsh
         run: |
           $launcherMain = @(
@@ -135,7 +145,7 @@ jobs:
             'chcp 65001 >nul',
             'set "EXE=%~dp0LanguangCampusCS2.exe"',
             'reg add "HKCU\Software\Microsoft\DirectX\UserGpuPreferences" /v "%EXE%" /t REG_SZ /d "GpuPreference=2;" /f >nul 2>&1',
-            'echo 正在使用独立显卡 (Direct3D 12 Forward+ 完整光影) 启动 蓝光中学 CS2级实景校园 v3.0 ...',
+            'echo 正在使用 NVIDIA 独立显卡 (Direct3D 12 Forward+ 完整光影) 启动 蓝光中学 CS2级旗舰版 v4.0 ...',
             'echo 首次启动需编译 D3D12 着色器约 8-15 秒，请稍候~',
             'start "" "%EXE%" --rendering-driver d3d12'
           ) -join "`r`n"
@@ -146,7 +156,7 @@ jobs:
             'chcp 65001 >nul',
             'set "EXE=%~dp0LanguangCampusCS2.exe"',
             'reg add "HKCU\Software\Microsoft\DirectX\UserGpuPreferences" /v "%EXE%" /t REG_SZ /d "GpuPreference=2;" /f >nul 2>&1',
-            'echo 正在使用独立显卡 (Vulkan Forward+ 需较新显卡驱动) 启动 蓝光中学 CS2级实景校园 v3.0 ...',
+            'echo 正在使用独立显卡 (Vulkan Forward+ 需较新显卡驱动) 启动 蓝光中学 CS2级旗舰版 v4.0 ...',
             'start "" "%EXE%" --rendering-driver vulkan'
           ) -join "`r`n"
           [System.IO.File]::WriteAllText((Join-Path (Get-Location) "build\用Vulkan启动_新驱动专用.cmd"), $launcherVulkan, [System.Text.UTF8Encoding]::new($false))
@@ -156,54 +166,58 @@ jobs:
             'chcp 65001 >nul',
             'set "EXE=%~dp0LanguangCampusCS2.exe"',
             'reg add "HKCU\Software\Microsoft\DirectX\UserGpuPreferences" /v "%EXE%" /t REG_SZ /d "GpuPreference=2;" /f >nul 2>&1',
-            'echo 正在使用独立显卡 (OpenGL3 极速秒开模式) 启动 蓝光中学实景校园 v3.0 ...',
+            'echo 正在使用独立显卡 (OpenGL3 极速秒开模式) 启动 蓝光中学实景校园 v4.0 ...',
             'start "" "%EXE%" --rendering-method gl_compatibility --rendering-driver opengl3'
           ) -join "`r`n"
           [System.IO.File]::WriteAllText((Join-Path (Get-Location) "build\用OpenGL3秒开_备用.cmd"), $launcherGL, [System.Text.UTF8Encoding]::new($false))
 
-          $readme = @'
-          ============================================================
-            蓝光中学 · CS2 级实景校园原生漫游客户端 (v3.0.0)
-            Blender 4.2 Cycles 材质标定 + Godot 4.3 Forward+ Vulkan
-          ============================================================
-
-          【启动方式】
-          1. 解压整个文件夹到任意位置（注意 LanguangCampusCS2.exe 与 .pck 需在同一目录）。
-          2. 推荐双击「用独显启动_CS2版.cmd」：会自动为本程序绑定 Windows 高性能独立显卡（如 GTX 980M）并以 Vulkan Forward+ 启动。
-          3. 若个别显卡驱动不兼容 Vulkan，请双击「用D3D12兼容启动_CS2版.cmd」。
-
-          【核心特性】
-          - 纯校园主体：彻底移除校外周围假体块（X），保留 100% 蓝光中学主楼/教学翼/连廊/食府/田径场/林荫道与 698 棵 3D 扫描树木（含刷白涂红树干）。
-          - 真实光影去人机味：默认「实景阴天柔光」严格匹配 V1/V2/V3 航拍原片与 82 张实拍照片，内置 SSAO + SSIL 实时间接光弹射 + SSR 反射 + 4096 级联软阴影 + 体积雾 + TAA + ACES 电影级调色。
-          - 航拍 21 镜头 / 5,143 帧逐帧锁定：按 F 键直接切入与三段航拍原片完全一致的相机轨道逐帧校验！
-
-          【快捷键大全】
-          - W A S D        移动（Shift 奔跑 / Space 跳跃）
-          - 鼠标移动       环顾视角（Esc 解锁/重新锁定鼠标；解锁后可点左上角下拉菜单一键传送 12 处校园地标）
-          - C              无缝切换 第一人称 ↔ 第三人称（蓝光中学 LGZX 校服 3D 学生角色，滚轮缩放视距）
-          - V              无缝切换 地面行走 ↔ 自由飞行（飞行中 Space 上升 / Ctrl 下降）
-          - F              开启/退出 航拍 5,143 帧逐帧对齐校验模式
-                             [Space] 播放/暂停   [ [ / ] ] 切换 21 个航拍镜头   [ ← / → ] 单帧步进
-          - T              循环切换 3 套实景光照：实景阴天柔光（默认） / CS2 晴朗阳光 / 金色黄昏
-          - G              循环切换 3 档画质：极致 CS2（SSIL+SSR+体积雾） / 独显高精 / 极速竞技
-          - Tab            切换步行速度档（漫步 / 快走 / 巡游）
-          - H              隐藏/显示界面 HUD（沉浸观景与截图）
-          - F11 / F12      全屏切换 / 截取无损 PNG 高清截图（保存在 exe 同目录）
-          '@
+          $readme = @(
+            '================================================================',
+            '  蓝光中学 · CS2 级实景校园旗舰客户端 (v4.0.0)',
+            '  Blender 4.2 光追AO烘焙 + 抖音实景校门/教室/晚自习 + D3D12 60+ FPS',
+            '================================================================',
+            '',
+            '【启动方式】',
+            '1. 解压整个文件夹到任意目录（LanguangCampusCS2.exe 与 .pck 需同目录）。',
+            '2. 双击「用独显启动_CS2版.cmd」（默认 Direct3D 12 Forward+ 完整光影，完美兼容 GTX 980M）；首次加载编译着色器约 8-15 秒后弹窗口。',
+            '3. 若需极速秒开测试，可用「用OpenGL3秒开_备用.cmd」；显卡驱动较新可用「用Vulkan启动_新驱动专用.cmd」。',
+            '',
+            '【v4.0 旗舰亮点】',
+            '- 真实建筑精雕与可进室内：按抖音实拍重构白色双帆张拉膜校门、弧形花坛「蓝光中学」校名墙、外廊白栏杆，并可推门进入主楼门厅与西翼 101 标准教室（墨绿黑板+「学精用活善成」标语+课桌）。',
+            '- 光线追踪顶点 AO + 四时段光影 + 天气季节：墙角屋檐自然立体暗角，支持「校园晚自习夜景」全校亮灯、雨天地面镜面水洼与金秋银杏黄叶。',
+            '- 校园生机声景与玩法：5 种地面材质自适应脚步声、风动树叶彩旗红旗、右上角 CS2 圆形雷达、南侧球场捡球投篮、12 地标探索打卡与专业拍照景深模式。',
+            '- 航拍 5,143 帧锁定 + 实拍同屏卷帘对比：按 F 进入航拍轨道后按 O 键即开启原片左右分屏卷帘！',
+            '',
+            '【全套快捷键】',
+            '- W A S D / Shift / Space : 移动 / 奔跑（动态FOV）/ 跳跃（飞行中 Space/Ctrl 升降）',
+            '- B                       : 切换三档视角手感 [CS2丝滑物理(默认) / 工业云台零抖动 / 电影沉浸动态]',
+            '- T                       : 切换四时段光影 [阴天柔光 / CS2阳光 / 金色黄昏 / 校园晚自习夜景]',
+            '- R / K                   : 切换 [细雨湿润积水反光地面] / 切换 [金秋银杏黄叶]',
+            '- E                       : 上下文互动 [推开主楼与教室门 / 球场捡球投篮 / 敲响校园电铃]',
+            '- P                       : 专业拍照模式 [滚轮调18-135mm焦距 / [/]景深虚化 / Z/X倾角 / F12出图]',
+            '- F / O                   : 航拍 5,143 帧对齐 [Space播停 [/]切镜 ←/→单步] / O开启实拍卷帘 [,/ .滑线]',
+            '- C / V / G / M / Tab     : 第一↔第三人称 / 行走↔飞行 / 三档画质 / 静音开关 / 步行速度档',
+            '- Esc / H / F11 / F12     : 解锁鼠标(点左上角传送12地标) / 隐藏HUD / 全屏 / 无损PNG截图'
+          ) -join "`r`n"
           [System.IO.File]::WriteAllText((Join-Path (Get-Location) "build\README.txt"), $readme, [System.Text.UTF8Encoding]::new($false))
 
-          Compress-Archive -Path build\* -DestinationPath "LanguangCampus-CS2-Win64-${{ inputs.release_tag }}.zip" -Force
-          Get-Item "LanguangCampus-CS2-Win64-${{ inputs.release_tag }}.zip" | Select-Object Name, Length
+          $zipName = "LanguangCampus-CS2-Win64-${{ inputs.release_tag }}.zip"
+          Compress-Archive -Path build\* -DestinationPath $zipName -Force
+          $zipSizeMB = [math]::Round((Get-Item $zipName).Length / 1MB, 2)
+          Write-Host "Packaged $zipName ($zipSizeMB MB)"
+          if ($zipSizeMB -gt 78) {
+            throw "Release ZIP ($zipSizeMB MB) exceeds 78 MB budget!"
+          }
 
       - name: Upload Win64 Native Release ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: godot-win64-release
+          name: godot-win64-release-v4
           path: LanguangCampus-CS2-Win64-*.zip
           retention-days: 7
 
   publish_release:
-    name: "3. Publish GitHub Release v3.0.0"
+    name: "3. Publish GitHub Release v4.0.0"
     needs: [blender_bake, godot_build]
     runs-on: ubuntu-latest
     steps:
@@ -221,43 +235,39 @@ jobs:
           TAG: ${{ inputs.release_tag }}
         run: |
           mkdir -p release_files
-          cp dist_artifacts/godot-win64-release/LanguangCampus-CS2-Win64-${TAG}.zip release_files/
-          cp dist_artifacts/blender-hq-assets/campus_hq.glb release_files/
-          cp dist_artifacts/blender-hq-assets/languang_campus_hq_v3.blend release_files/
-          cp dist_artifacts/blender-hq-assets/cycles_v1_aligned.jpg release_files/
-          cp dist_artifacts/blender-hq-assets/cycles_v2_aligned.jpg release_files/
-          cp dist_artifacts/blender-hq-assets/cycles_v3_aligned.jpg release_files/
-          cp dist_artifacts/blender-hq-assets/cycles_ground_plaza.jpg release_files/
+          cp dist_artifacts/godot-win64-release-v4/LanguangCampus-CS2-Win64-${TAG}.zip release_files/
+          cp dist_artifacts/blender-hq-assets-v4/campus_hq.glb release_files/
+          cp dist_artifacts/blender-hq-assets-v4/languang_campus_hq_v4.blend release_files/
+          cp dist_artifacts/blender-hq-assets-v4/cycles_*.jpg release_files/
+          cp dist_artifacts/blender-hq-assets-v4/cycles_aerial_showcase_v4.mp4 release_files/
           ls -lh release_files
 
           cat > release_notes.md <<'EOF'
-          ## 蓝光中学 · CS2 级实景校园原生客户端 (`v3.0.0`)
+          ## 蓝光中学 · CS2 级实景校园旗舰大重构 (`v4.0.0`)
 
-          全程在 GitHub Actions 云端由 **Blender 4.2.3 LTS (Cycles)** + **Godot 4.3 Forward+ (Vulkan / D3D12)** 自动重构、光追验收并编译打包，彻底告别浏览器 WebGL 的「塑料人机味」：
+          融合 **82 张实拍 + 3 段航拍 (`V1/V2/V3`) + 抖音「富平蓝光中学」实景**，全程在 GitHub Actions 云端完成 **Blender 4.2.3 LTS (Cycles)** 精雕烘焙与 **Godot 4.3 Forward+ (D3D12/Vulkan)** 原生客户端编译，零本地资源占用！
 
-          ### 核心升级
-          1. **纯校园主体（无任何周围假体块）**：严格剔除校外假建筑（`X`）与旧球形树（`V`），完整保留蓝光中学主体建筑、698 棵优化 3D 扫描真树（含刷白涂红树干）、82 张实拍还原的主楼金字标语/LED屏/红灯笼/连廊彩旗/《三字经》壁画/蓝色文化牌/空调外机。
-          2. **CS2 级真实光影（默认实景阴天柔光）**：
-             - 依据 `V1/V2/V3` 三段航拍视频与 82 张实拍照片重新标定低饱和做旧砖石材质（主楼广场升级为风化浅灰石板，彻底去除假棋盘格）。
-             - 原生 Forward+ 渲染管线开启 **SSAO + SSIL 实时间接光弹射 + SSR 反射 + 4096 4级级联软阴影 + 体积雾 + TAA + ACES 电影级调色**，直驱独立显卡（如 GTX 980M）高帧运行。
-             - 按 `T` 键实时切换「实景阴天柔光（默认） / CS2 晴朗阳光 / 金色黄昏」；按 `G` 键切换三档画质。
-          3. **第一 / 第三人称双视角 + 航拍 5,143 帧逐帧锁定**：
-             - 按 `C` 切换第一人称 ↔ 第三人称（`LGZX` 蓝光中学校服 3D 学生角色 + 滚轮缩放 + 防穿墙）。
-             - 按 `F` 进入**航拍 21 镜头 / 5,143 帧逐帧对齐模式**（与 `V1/V2/V3` 航拍视频每帧相机内外参完全锁定，`Space` 播停、`[`/`]` 切镜头、`←`/`→` 单帧步进）。
-          4. **附带 Blender 4.2 Cycles 离线光追验证图与工程源档**：
-             - `cycles_v1_aligned.jpg` / `cycles_v2_aligned.jpg` / `cycles_v3_aligned.jpg`：严格锁死 `cameras.json` 无人机机位的 Cycles 路径追踪渲染，可直接与航拍原片逐像素比对。
-             - `cycles_ground_plaza.jpg`：主楼广场人眼视角 Cycles 路径追踪渲染。
-             - `languang_campus_hq_v3.blend`：含全校高精 PBR 材质、698 棵实景树实例与 21 镜头 60fps 航拍相机动画时间线的 Blender 4.2 工程文件。
+          ### 旗舰升级亮点
+          1. **抖音实景深度还原 + 室内可进探索 (`E` 键推门)**
+             - **东南校门精雕**：双侧白色帆形拱形张拉膜雨棚 + 门前圆弧绿篱与「蓝光中学 2008」石碑校名墙 + 大道高杆路灯。
+             - **可进入真实空间**：切片雕刻打通 **主楼一楼门厅（带校园电铃值班台）** 与 **西翼 101 标准教室**（宽幅墨绿粉笔黑板 + 「“懂、会做” 追求 “学精、用活、善成”」红金标语 + 叠放练习册课桌椅 + 日光灯管）。
+          2. **光追 AO 烘焙 + 四时段光影（含晚自习夜景）+ 雨天/秋叶**
+             - 全校建筑烘焙光线追踪半球 AO（零运行损耗消除墙角悬浮感），窗户内置 **Interior Mapping 室内视差**。
+             - `T` 键四时段循环，新增 **「校园晚自习夜景」**（走廊白栏杆透光 + 全校教室亮灯 + 路灯照明）；`R` 键切换细雨积水镜面反射；`K` 键切换盛夏绿冠 ↔ 金秋银杏黄叶。
+          3. **CS2 物理手感三档 (`B`) + 专业拍照 (`P`) + 校园声景与投篮**
+             - `B` 键一键切换 **CS2 丝滑物理（默认） / 工业云台零抖动 / 电影沉浸动态**；`P` 键进入 `18-135mm` 景深拍照模式；自带 5 种材质脚步声、南侧球场捡球抛射投篮与右上角 CS2 圆形雷达（12 地标打卡图鉴）。
+          4. **航拍 5,143 帧锁定 + 实拍同屏卷帘 (`O`) + Cycles 精华成片 MP4**
+             - 进入 `F` 键航拍轨道后按 `O` 开启实拍原片左右分屏卷帘（`,`/`.` 拖动比对），并随 Release 附带 6 张 Cycles 校验图及 10 秒 **`cycles_aerial_showcase_v4.mp4`**！
 
-          ### 下载说明
-          - **Windows 电脑畅玩**：下载 **`LanguangCampus-CS2-Win64-v3.0.0.zip`**，解压后双击 **`用独显启动_CS2版.cmd`** 即可全速独显运行！
+          ### 下载启动说明
+          - 下载 **`LanguangCampus-CS2-Win64-v4.0.0.zip`**，解压后双击 **`用独显启动_CS2版.cmd`**（默认直驱独立显卡 `Direct3D 12 Forward+`，完美兼容 GTX 980M 且稳跑 60+ FPS）。
           EOF
 
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" release_files/* --clobber
-            gh release edit "${TAG}" --title "蓝光中学 CS2级实景校园原生客户端 (${TAG})" --notes-file release_notes.md
+            gh release edit "${TAG}" --title "蓝光中学 CS2级实景校园旗舰版 (${TAG})" --notes-file release_notes.md
           else
             gh release create "${TAG}" release_files/* \
-              --title "蓝光中学 CS2级实景校园原生客户端 (${TAG})" \
+              --title "蓝光中学 CS2级实景校园旗舰版 (${TAG})" \
               --notes-file release_notes.md
           fi

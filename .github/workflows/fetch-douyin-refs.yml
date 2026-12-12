@@ -1,0 +1,71 @@
+name: Cloud Douyin Reference Frame Fetcher (Zero Local Disk)
+
+on:
+  workflow_dispatch:
+    inputs:
+      video_urls:
+        description: "Space-separated Douyin share URLs or aweme IDs to inspect"
+        required: true
+      fps:
+        description: "Frames per second to extract as lightweight WebP"
+        required: false
+        default: "0.5"
+
+jobs:
+  fetch_refs:
+    name: "Run Evil0ctal/Douyin_TikTok_Download_API in Cloud & Extract WebP Frames"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install FFmpeg & tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg curl jq python3
+
+      - name: Start Douyin_TikTok_Download_API ephemerally via Docker
+        run: |
+          docker run -d --name dtk-api -p 8000:80 \
+            evil0ctal/douyin_tiktok_download_api:latest || \
+          (git clone --depth 1 https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git /tmp/dtk && \
+           cd /tmp/dtk && docker compose up -d || true)
+          sleep 12
+          curl -fsS http://127.0.0.1:8000/docs >/dev/null && echo "DTK API Ready!" || echo "DTK container booting..."
+
+      - name: Fetch watermark-free videos & extract WebP contact sheets
+        run: |
+          mkdir -p out_refs
+          python3 - <<'PY'
+          import os, subprocess, urllib.parse, urllib.request, json, pathlib
+          urls = os.environ.get('INPUT_URLS', '').split()
+          fps = os.environ.get('INPUT_FPS', '0.5')
+          out_dir = pathlib.Path('out_refs')
+          for idx, u in enumerate(urls):
+              try:
+                  api = f"http://127.0.0.1:8000/api/hybrid/video_data?url={urllib.parse.quote(u)}&minimal=true"
+                  with urllib.request.urlopen(api, timeout=30) as r:
+                      data = json.loads(r.read().decode())
+                  vurl = data.get('data', {}).get('video_data', {}).get('nwm_video_url_HQ') or \
+                         data.get('data', {}).get('video_data', {}).get('nwm_video_url')
+                  if not vurl:
+                      print(f"No video URL found for {u}")
+                      continue
+                  mp4 = out_dir / f"v_{idx}.mp4"
+                  urllib.request.urlretrieve(vurl, mp4)
+                  subprocess.run([
+                      'ffmpeg', '-y', '-i', str(mp4), '-vf', f'fps={fps},scale=640:-1',
+                      '-q:v', '68', str(out_dir / f'ref_{idx}_%03d.webp')
+                  ], check=True)
+                  mp4.unlink(missing_ok=True)
+              except Exception as ex:
+                  print(f"Skipped {u}: {ex}")
+          PY
+        env:
+          INPUT_URLS: ${{ inputs.video_urls }}
+          INPUT_FPS: ${{ inputs.fps }}
+
+      - name: Upload lightweight WebP reference frames
+        uses: actions/upload-artifact@v4
+        with:
+          name: douyin-reference-frames
+          path: out_refs/*.webp
+          if-no-files-found: warn
+          retention-days: 7

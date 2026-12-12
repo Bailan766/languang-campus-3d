@@ -1,11 +1,11 @@
 ; Engine configuration file.
-; Godot 4.3 Forward+ CS2-Style Native Campus Roaming
+; Godot 4.3 Forward+ CS2-Style Native Campus Roaming v4.0.0
 
 config_version=5
 
 [application]
 
-config/name="蓝光中学 · CS2级实景校园漫游 v3.0"
+config/name="蓝光中学 · CS2级实景校园旗舰版 v4.0"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.3", "Forward Plus")
 
@@ -22,8 +22,28 @@ renderer/rendering_method="forward_plus"
 anti_aliasing/quality/msaa_3d=1
 anti_aliasing/quality/use_taa=true
 lights_and_shadows/directional_shadow/size=4096
-lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
-environment/ssao/quality=2
-environment/ssil/quality=2
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2
+environment/ssao/quality=1
+environment/ssao/half_size=true
+environment/ssil/quality=1
 environment/glow/upscale_mode=1
 textures/default_filters/anisotropic_filtering_level=4
+
+[shader_globals]
+
+campus_wetness={
+"type": "float",
+"value": 0.0
+}
+campus_night_glow={
+"type": "float",
+"value": 0.0
+}
+campus_autumn={
+"type": "float",
+"value": 0.0
+}
+campus_wind={
+"type": "float",
+"value": 1.0
+}

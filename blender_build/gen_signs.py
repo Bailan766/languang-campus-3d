@@ -1,9 +1,15 @@
 """Pre-generate documentary-calibrated PBR texture variants & crisp CJK campus signage PNGs.
 Runs in standard Python 3 (with Pillow) before Blender 4.2 LTS headless build so every Blender
 Principled BSDF material uses direct glTF-2.0-compliant Image Texture links!
+
+v4.0.0 Additions (matched to Douyin 富平蓝光中学 real-world footage):
+  - gate_monument.png: curved dark-slate '蓝光中学 (2008)' gold monument lettering
+  - portico_ethos.png: Main portico dark entablature '严谨 · 求实 · 勤奋 · 创新'
+  - classroom_chalkboard.png: dark-green chalkboard with chalk math/physics notes
+  - classroom_slogan.png: red banner '“懂、会做” 追求 “学精、用活、善成”'
+  - interior_room_atlas.png: 2x2 lit interior classroom atlas for night self-study glow & parallax
 """
 import gzip
-import json
 import sys
 import zipfile
 from pathlib import Path
@@ -132,6 +138,80 @@ def save_blue_board_png(path, title, lines, w=512, h=240):
     im.save(path)
 
 
+def save_gate_monument_png(path):
+    w, h = 1280, 280
+    im = Image.new('RGBA', (w, h), (36, 42, 52, 255))
+    draw = ImageDraw.Draw(im)
+    draw.rectangle([0, 0, w - 1, h - 1], outline=(74, 82, 92, 255), width=8)
+    draw.rectangle([16, 16, w - 17, h - 17], outline=(182, 150, 82, 255), width=2)
+    f_main = load_font(128)
+    chars = ['蓝', '光', '中', '学']
+    for i, ch in enumerate(chars):
+        cx = 230 + i * 240
+        draw.text((cx, h // 2 - 8), ch, font=f_main, fill=(224, 186, 98, 255), anchor='mm',
+                  stroke_width=4, stroke_fill=(96, 68, 22, 255))
+    draw.text((w - 135, h - 42), '富平 · 2008', font=load_font(26), fill=(208, 174, 96, 255), anchor='mm')
+    im.save(path)
+
+
+def save_chalkboard_png(path):
+    w, h = 1024, 384
+    im = Image.new('RGBA', (w, h), (168, 172, 176, 255))
+    draw = ImageDraw.Draw(im)
+    draw.rectangle([16, 16, w - 17, h - 17], fill=(28, 64, 48, 255), outline=(120, 124, 128, 255), width=4)
+    draw.line([(w // 2, 22), (w // 2, h - 22)], fill=(54, 92, 74, 255), width=3)
+    draw.line([(20, h - 26), (w - 20, h - 26)], fill=(198, 200, 196, 255), width=6)
+
+    f_hd = load_font(30)
+    f_tx = load_font(22)
+    draw.text((w * 0.25, 60), '高三（1）班 · 解析几何复习', font=f_hd, fill=(238, 242, 232, 240), anchor='mm')
+    notes_l = [
+        '1. 椭圆方程: x²/a² + y²/b² = 1  (a > b > 0)',
+        '2. 离心率 e = c/a,  c² = a² - b²',
+        '3. 焦点弦长 |AB| = 2ab² / (a² - c²cos²θ)',
+        '4. 今日目标: 抓实日清 · 精讲多练 · 规范作答',
+    ]
+    for i, ln in enumerate(notes_l):
+        draw.text((54, 125 + i * 52), ln, font=f_tx, fill=(224, 230, 220, 230), anchor='lm')
+
+    draw.text((w * 0.75, 60), '晚自习安排 & 值日表', font=f_hd, fill=(244, 218, 148, 240), anchor='mm')
+    notes_r = [
+        '• 19:00 - 20:30  专题限时训练',
+        '• 20:40 - 21:50  错题整理与互助答疑',
+        '• 距离高考还有百日 · 全力以赴！',
+    ]
+    for i, ln in enumerate(notes_r):
+        draw.text((w * 0.54, 132 + i * 56), ln, font=f_tx, fill=(230, 235, 226, 230), anchor='lm')
+    # Chalk parabola sketch
+    pts = [(int(w * 0.62 + i * 4), int(330 - 0.018 * ((i - 30) ** 2))) for i in range(61)]
+    draw.line(pts, fill=(178, 226, 240, 220), width=3)
+    im.save(path)
+
+
+def save_interior_atlas_png(path):
+    """2x2 interior classroom texture atlas (fluorescent ceiling + desks + wall/board) for window parallax."""
+    s = 512
+    im = Image.new('RGB', (s, s), (222, 220, 212))
+    draw = ImageDraw.Draw(im)
+    for gy in range(2):
+        for gx in range(2):
+            x0, y0 = gx * 256, gy * 256
+            # Warm/cool lit classroom back wall & chalkboard silhouette
+            wall_col = (232, 228, 214) if (gx + gy) % 2 == 0 else (218, 226, 234)
+            draw.rectangle([x0, y0, x0 + 255, y0 + 255], fill=wall_col)
+            # Ceiling fluorescent tubes
+            draw.rectangle([x0 + 26, y0 + 18, x0 + 114, y0 + 30], fill=(255, 254, 248))
+            draw.rectangle([x0 + 142, y0 + 18, x0 + 230, y0 + 30], fill=(255, 254, 248))
+            # Chalkboard & red slogan strip
+            draw.rectangle([x0 + 48, y0 + 74, x0 + 208, y0 + 90], fill=(176, 36, 34))
+            draw.rectangle([x0 + 42, y0 + 96, x0 + 214, y0 + 158], fill=(32, 68, 52))
+            # Desks silhouette + dark floor
+            draw.rectangle([x0, y0 + 188, x0 + 255, y0 + 255], fill=(116, 120, 126))
+            for dx in (32, 92, 152, 200):
+                draw.rectangle([x0 + dx, y0 + 174, x0 + dx + 38, y0 + 204], fill=(164, 156, 142))
+    im.save(path)
+
+
 def main():
     walk_zip = PAYLOAD / 'walk-assets-v2.1.0.zip'
     raw = {}
@@ -149,7 +229,6 @@ def main():
             elif info.filename == 'tree-lod.json.gz':
                 (TEX_WORK / 'tree_lod.json').write_bytes(gzip.decompress(dst.read_bytes()))
 
-    # Pre-tint documentary-realistic PBR albedo PNGs (matching V1/V2/V3 & 82 real photos, zero plastic saturation!)
     tinted = TEX_WORK / 'tinted'
     tinted.mkdir(exist_ok=True)
     tint_specs = [
@@ -160,7 +239,6 @@ def main():
         ('wine',    'brick_color',   (0.76, 0.44, 0.42), 0.80, 1.05),
         ('pink',    'brick_color',   (0.94, 0.68, 0.70), 0.68, 1.15),
         ('rose',    'brick_color',   (0.84, 0.56, 0.60), 0.68, 1.12),
-        # Weathered gray granite plaza (replaces artificial chessboard!)
         ('terrace', 'paving_color',  (0.94, 0.94, 0.92), 0.35, 1.18),
         ('pave',    'paving_color',  (0.86, 0.86, 0.85), 0.35, 1.12),
         ('roof',    'paving_color',  (0.74, 0.74, 0.72), 0.30, 1.04),
@@ -176,11 +254,9 @@ def main():
     for name, src_key, rgb, sat, br in tint_specs:
         tint_image(raw[src_key], tinted / f'{name}.png', rgb, sat, br)
 
-    # Enhance botanical foliage leaf texture slightly for lush natural campus canopy
     if 'tree_leaves' in raw:
         tint_image(raw['tree_leaves'], raw['tree_leaves'], (0.86, 1.04, 0.78), sat=1.12, bright=1.08)
 
-    # Generate all real-photo signage PNGs
     signs = TEX_WORK / 'signs'
     signs.mkdir(exist_ok=True)
     save_text_png(signs / 'sign_main_motto.png', '为学生终身发展和幸福人生奠基', 1400, 150, font_size=84)
@@ -199,7 +275,16 @@ def main():
     save_blue_board_png(signs / 'board_3.png', '争做“四有”好老师', ['有理想信念 · 有道德情操 · 有扎实学识', '为学生终身发展奠基'])
     save_banner_png(signs / 'banner_avenue.png', '树文明新风   育时代新人   建文明校园')
 
-    print('Prepared all documentary PBR textures and signage PNGs in:', TEX_WORK)
+    # v4.0.0 Douyin real-world visual additions
+    save_gate_monument_png(signs / 'gate_monument.png')
+    save_banner_png(signs / 'portico_ethos.png', '严谨   ·   求实   ·   勤奋   ·   创新',
+                    bg=(28, 30, 36, 255), fg=(232, 192, 102, 255), border=(162, 130, 68, 255), w=1200, h=140, font_size=54)
+    save_chalkboard_png(signs / 'classroom_chalkboard.png')
+    save_banner_png(signs / 'classroom_slogan.png', '“懂、会做”    追求    “学精、用活、善成”',
+                    bg=(184, 28, 26, 255), fg=(248, 224, 128, 255), border=(238, 198, 92, 255), w=1200, h=128, font_size=50)
+    save_interior_atlas_png(signs / 'interior_room_atlas.png')
+
+    print('Prepared all v4.0 documentary PBR textures and signage PNGs in:', TEX_WORK)
 
 
 if __name__ == '__main__':
