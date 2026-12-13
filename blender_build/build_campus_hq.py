@@ -171,7 +171,7 @@ def build_realistic_material(mat):
         return tile_m
 
     if name in ('glass', 'blue', 'aqua'):
-        col_map = {'glass': (0.10, 0.17, 0.24, 1.0), 'blue': (0.12, 0.22, 0.34, 1.0), 'aqua': (0.20, 0.38, 0.48, 1.0)}
+        col_map = {'glass': (0.14, 0.20, 0.38, 1.0), 'blue': (0.14, 0.28, 0.52, 1.0), 'aqua': (0.18, 0.52, 0.62, 1.0)}
         bsdf.inputs['Base Color'].default_value = col_map[name]
         bsdf.inputs['Roughness'].default_value = 0.06
         bsdf.inputs['Metallic'].default_value = 0.52
@@ -457,9 +457,9 @@ def add_southeast_gate_and_lights(detail_col):
     mat_canopy = make_simple_mat('Mat_WhiteTensileCanopy', (0.93, 0.94, 0.95), roughness=0.52, double_sided=True)
     mat_truss = make_simple_mat('Mat_GateSteelTruss', (0.86, 0.87, 0.89), roughness=0.36, metallic=0.65)
     mat_slate = make_simple_mat('Mat_MonumentSlate', (0.16, 0.19, 0.23), roughness=0.68)
-    mat_hedge = make_simple_mat('Mat_HedgeGreen', (0.20, 0.36, 0.21), roughness=0.88)
+    mat_hedge = make_simple_mat('Mat_HedgeGreen', (0.08, 0.42, 0.18), roughness=0.88)
     mat_pole = make_simple_mat('Mat_LamppostDark', (0.15, 0.17, 0.20), roughness=0.42, metallic=0.60)
-    mat_bulb = make_simple_mat('Mat_LampBulb', (0.98, 0.93, 0.78), roughness=0.20, emissive=(1.0, 0.86, 0.56), em_str=1.6)
+    mat_bulb = make_simple_mat('Mat_LampBulb', (1.0, 0.84, 0.55), roughness=0.20, emissive=(1.0, 0.72, 0.38), em_str=2.2)
 
     # 1. Twin White Arch/Sail Tensile Membrane Roof Canopies flanking gate road (px 1468..1498, pz 1068..1144)
     bm_c = bmesh.new()
@@ -648,7 +648,7 @@ def add_v41_architectural_polish(detail_col):
     stair planters, plaza benches, gate electric sliding fence & court glass backboards (only 3 batched draw calls!)."""
     mat_concrete = make_simple_mat('Mat_ConcreteTrim', (0.82, 0.81, 0.78), roughness=0.72)
     mat_dark_metal = make_simple_mat('Mat_DarkSteel', (0.20, 0.22, 0.25), roughness=0.38, metallic=0.58)
-    mat_planter_green = make_simple_mat('Mat_PlanterShrub', (0.24, 0.42, 0.22), roughness=0.88)
+    mat_planter_green = make_simple_mat('Mat_PlanterShrub', (0.10, 0.48, 0.20), roughness=0.88)
     mat_roof_unit = make_simple_mat('Mat_RoofEquip', (0.68, 0.70, 0.72), roughness=0.55, metallic=0.25)
     mat_backboard = make_simple_mat('Mat_BackboardGlass', (0.78, 0.86, 0.92), roughness=0.12, metallic=0.25)
     mat_wood_bench = make_simple_mat('Mat_BenchWood', (0.58, 0.40, 0.26), roughness=0.66)
@@ -874,7 +874,7 @@ def add_v502_facade_details(detail_col):
     """v5.0.2 batched facade infill: dark glass window bands + frames behind open corridor
     bays (was see-through hollow), AC units on teaching wings, entrance steps/canopies,
     extra roof equipment. Merged into one mesh for mobile draw-call budget."""
-    mat_glass = make_simple_mat('Mat_WindowGlass502', (0.10, 0.17, 0.24), roughness=0.08, metallic=0.45, double_sided=True)
+    mat_glass = make_simple_mat('Mat_WindowGlass502', (0.14, 0.20, 0.38), roughness=0.08, metallic=0.45, double_sided=True)
     mat_frame = make_simple_mat('Mat_Frame502', (0.88, 0.89, 0.90), roughness=0.45, metallic=0.30)
     mat_ac = make_simple_mat('Mat_AC502', (0.84, 0.85, 0.84), roughness=0.58)
     mat_conc = make_simple_mat('Mat_Step502', (0.78, 0.77, 0.74), roughness=0.8)

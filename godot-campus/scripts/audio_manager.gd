@@ -17,12 +17,16 @@ var night_target: float = 0.0
 
 
 func setup(p_origin: Vector2, p_m_per_px: float) -> void:
+	# v5.0.3: all AudioManager players (footsteps, SFX, ambience) route to the
+	# "SFX" bus so the settings SFX slider controls them; master stacks on top.
+	GameSettings.ensure_buses()
 	origin_px = p_origin
 	m_per_px = p_m_per_px
 
 	for k in ["granite", "track", "grass", "asphalt", "indoor"]:
 		var p := AudioStreamPlayer.new()
 		p.stream = _load_wav("res://audio/step_%s.wav" % k)
+		p.bus = GameSettings.SFX_BUS
 		p.volume_db = -9.0
 		add_child(p)
 		step_players[k] = p
@@ -30,6 +34,7 @@ func setup(p_origin: Vector2, p_m_per_px: float) -> void:
 	for k in ["school_bell", "door_open", "ball_bounce", "ball_swish", "discover_chime", "siren_patrol", "nitro_whoosh", "cash_pickup"]:
 		var p := AudioStreamPlayer.new()
 		p.stream = _load_wav("res://audio/%s.wav" % k)
+		p.bus = GameSettings.SFX_BUS
 		p.volume_db = -6.0
 		add_child(p)
 		sfx_players[k] = p
@@ -47,6 +52,7 @@ func _make_loop_player(path: String, vol_db: float) -> AudioStreamPlayer:
 		st.loop_begin = 0
 		st.loop_end = int(st.get_length() * float(st.mix_rate))
 	p.stream = st
+	p.bus = GameSettings.SFX_BUS
 	p.volume_db = vol_db
 	add_child(p)
 	if st != null:

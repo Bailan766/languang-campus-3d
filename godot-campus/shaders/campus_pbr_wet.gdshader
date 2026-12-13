@@ -3,6 +3,7 @@ render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_burley, specula
 
 global uniform float campus_wetness;
 global uniform float campus_night_glow;
+global uniform float campus_dusk;
 
 uniform bool has_albedo = false;
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic;
@@ -63,6 +64,13 @@ void fragment() {
 
 	float ao = mix(1.0, clamp(COLOR.r, 0.42, 1.0), ao_strength);
 	vec3 col = base.rgb * ao;
+	// v5.0.3 low-poly grade: flatten texture noise into posterized colour
+	// blocks and push saturation (strongest at dusk, mild by day).
+	float dusk = clamp(campus_dusk, 0.0, 1.0);
+	float lum0 = dot(col, vec3(0.299, 0.587, 0.114));
+	col = clamp(mix(vec3(lum0), col, 1.0 + 0.38 * dusk + 0.12), 0.0, 1.2);
+	vec3 poster = floor(col * 7.0 + 0.5) / 7.0;
+	col = mix(col, poster, 0.45 + 0.30 * dusk);
 	float met = metallic_val;
 
 	if (has_normal) {
@@ -88,6 +96,17 @@ void fragment() {
 		}
 	}
 
+	// v5.0.3: damp ground mirrors the pink-violet sky (fake reflection
+	// gradient + puddle sparkle, cheap enough for mobile).
+	if (dusk > 0.01 && !is_glass && !is_lamp_bulb) {
+		float up_face2 = smoothstep(0.45, 0.92, world_norm.y);
+		float sheen_n = value_noise(world_pos.xz * 0.10) * 0.6 + value_noise(world_pos.xz * 0.33) * 0.4;
+		float sheen = up_face2 * smoothstep(0.38, 0.78, sheen_n) * dusk;
+		vec3 sky_mirror = mix(vec3(0.55, 0.30, 0.52), vec3(0.98, 0.50, 0.55), sheen_n);
+		col = mix(col, sky_mirror * (0.55 + 0.45 * lum0), sheen * 0.42);
+		rough = mix(rough, 0.16, sheen * 0.75);
+	}
+
 	// Glass Interior Mapping depth + Evening Self-Study Night Glow (#校园晚自习)
 	vec3 em = emission_color * base_emission;
 	float night = clamp(campus_night_glow, 0.0, 1.0);
@@ -105,7 +124,7 @@ void fragment() {
 		em += room_sample * (0.04 + night * 1.35 * lit_var);
 		rough = mix(0.06, 0.03, wet);
 	} else if (is_lamp_bulb) {
-		em += vec3(1.0, 0.88, 0.62) * (0.15 + night * 4.5);
+		em += vec3(1.0, 0.74, 0.40) * (0.15 + night * 4.5);
 	}
 
 	ALBEDO = col;

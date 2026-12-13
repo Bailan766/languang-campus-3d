@@ -25,7 +25,11 @@ var auto_tuned_once: bool = false
 
 
 func _ready() -> void:
+	# v5.0.3: radio routes to the "Music" bus (settings music slider);
+	# the player's own -10 dB trim stays, master volume stacks on top.
+	GameSettings.ensure_buses()
 	player = AudioStreamPlayer.new()
+	player.bus = GameSettings.MUSIC_BUS
 	player.volume_db = -10.0
 	add_child(player)
 

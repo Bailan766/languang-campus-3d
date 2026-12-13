@@ -5,7 +5,7 @@ config_version=5
 
 [application]
 
-config/name="蓝光中学 · GTA开放世界旗舰版 v5.0.2"
+config/name="蓝光中学 · GTA开放世界旗舰版 v5.0.3"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.3", "Forward Plus", "Mobile")
 
@@ -53,6 +53,10 @@ campus_autumn={
 "value": 0.0
 }
 campus_wind={
+"type": "float",
+"value": 1.0
+}
+campus_dusk={
 "type": "float",
 "value": 1.0
 }

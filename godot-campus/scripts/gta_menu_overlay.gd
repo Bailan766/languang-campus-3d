@@ -12,6 +12,7 @@ signal toggle_companion_requested
 signal toggle_quality_requested(qual_idx: int)
 signal toggle_lighting_requested(light_idx: int)
 signal cheat_action_requested(cheat_id: String)
+signal settings_changed(key: String, value: float)  # v5.0.3: ui_scale / volumes
 
 var menu_open: bool = false
 var panel: PanelContainer
@@ -25,6 +26,12 @@ var m_per_px: float = 0.3208364643913673
 
 var map_ctrl: InteractiveCampusMap
 var stats_lbl: Label
+# v5.0.3 settings tab state (values mirrored from campus_main / GameSettings)
+var settings_values: Dictionary = {
+	"ui_scale": 1.0, "master_volume": 1.0, "music_volume": 1.0, "sfx_volume": 1.0,
+}
+var _setting_sliders: Dictionary = {}  # key -> HSlider (only while tab 5 built)
+var _setting_labels: Dictionary = {}   # key -> value Label
 
 
 class InteractiveCampusMap extends Control:
@@ -129,12 +136,13 @@ func setup_menu(p_blocks: Dictionary, p_orig: Vector2, p_mpp: float) -> void:
 
 	# Tabs
 	tab_bar = HBoxContainer.new()
-	tab_bar.add_theme_constant_override("separation", 8)
+	tab_bar.add_theme_constant_override("separation", 6)
 	root_v.add_child(tab_bar)
-	for i in range(5):
-		var tnames := ["1. 全校地图GPS", "2. 载具刷车库(6台)", "3. 人物换装(4款)", "4. 作弊码与时间", "5. 骁龙/显卡调优"]
+	for i in range(6):
+		var tnames := ["1. 全校地图GPS", "2. 载具刷车库(6台)", "3. 人物换装(4款)", "4. 作弊码与时间", "5. 骁龙/显卡调优", "6. 设置"]
 		var tb := Button.new()
 		tb.text = tnames[i]
+		tb.add_theme_font_size_override("font_size", 15)
 		var tab_i: int = i
 		tb.pressed.connect(func() -> void: _switch_tab(tab_i))
 		tab_bar.add_child(tb)
@@ -279,3 +287,87 @@ func _rebuild_tab() -> void:
 				set_open(false)
 			)
 			content_vbox.add_child(b)
+
+	elif current_tab == 5:
+		_build_settings_tab()
+
+
+# v5.0.3: UI scale + volume sliders. Changes emit settings_changed live;
+# campus_main applies and persists them (GameSettings / user://settings.cfg).
+func _build_settings_tab() -> void:
+	_setting_sliders.clear()
+	_setting_labels.clear()
+	var tip := Label.new()
+	tip.text = "拖动滑杆实时生效并自动保存，下次启动自动恢复（音量拉到 0 = 静音）："
+	content_vbox.add_child(tip)
+	_add_setting_slider("ui_scale", "UI 大小（按钮/摇杆）", 0.7, 1.5, 0.05)
+	_add_setting_slider("master_volume", "主音量", 0.0, 1.0, 0.01)
+	_add_setting_slider("music_volume", "电台 / 音乐音量", 0.0, 1.0, 0.01)
+	_add_setting_slider("sfx_volume", "音效音量（脚步/环境/提示）", 0.0, 1.0, 0.01)
+	var btn_reset := Button.new()
+	btn_reset.text = "恢复默认（UI 1.00x / 音量 100%）"
+	btn_reset.custom_minimum_size = Vector2(420, 48)
+	btn_reset.pressed.connect(func() -> void:
+		for key in settings_values.keys():
+			settings_values[key] = 1.0
+			settings_changed.emit(key, 1.0)
+		_refresh_setting_widgets()
+	)
+	content_vbox.add_child(btn_reset)
+
+
+func _add_setting_slider(key: String, title: String, min_v: float, max_v: float, step: float) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var lbl := Label.new()
+	lbl.text = title
+	lbl.custom_minimum_size = Vector2(300, 44)
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(lbl)
+	var slider := HSlider.new()
+	slider.min_value = min_v
+	slider.max_value = max_v
+	slider.step = step
+	slider.custom_minimum_size = Vector2(320, 44)
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.set_value_no_signal(float(settings_values.get(key, 1.0)))
+	row.add_child(slider)
+	var val_lbl := Label.new()
+	val_lbl.custom_minimum_size = Vector2(80, 44)
+	val_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	val_lbl.text = _format_setting_value(key, float(settings_values.get(key, 1.0)))
+	row.add_child(val_lbl)
+	_setting_sliders[key] = slider
+	_setting_labels[key] = val_lbl
+	slider.value_changed.connect(func(v: float) -> void:
+		settings_values[key] = v
+		val_lbl.text = _format_setting_value(key, v)
+		settings_changed.emit(key, v)
+	)
+	content_vbox.add_child(row)
+
+
+func _format_setting_value(key: String, v: float) -> String:
+	if key == "ui_scale":
+		return "%.2fx" % v
+	return "%d%%" % int(round(v * 100.0))
+
+
+## Called by campus_main at startup with the persisted values.
+func set_settings_values(values: Dictionary) -> void:
+	for key in settings_values.keys():
+		if values.has(key):
+			settings_values[key] = float(values[key])
+	_refresh_setting_widgets()
+
+
+func _refresh_setting_widgets() -> void:
+	for key in _setting_sliders.keys():
+		var slider: HSlider = _setting_sliders[key]
+		if is_instance_valid(slider):
+			slider.set_value_no_signal(float(settings_values.get(key, 1.0)))
+	for key in _setting_labels.keys():
+		var lbl: Label = _setting_labels[key]
+		if is_instance_valid(lbl):
+			lbl.text = _format_setting_value(key, float(settings_values.get(key, 1.0)))

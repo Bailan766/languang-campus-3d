@@ -43,7 +43,16 @@ var companion_yaw: float = 0.0
 var is_mobile: bool = false
 var campus_root: Node3D
 var rain_particles: GPUParticles3D
+var leaf_particles: GPUParticles3D
 var night_lights: Array[OmniLight3D] = []
+var night_light_base: Array[float] = []
+var lamp_glows: Array[Sprite3D] = []
+var dusk_sky_mat: ShaderMaterial
+var sky_res: Sky
+# v5.0.3: Android BaseMaterial3D glass/lamp/window materials whose warm
+# emission is driven by the lighting preset (desktop uses shader globals).
+var glow_mats: Array[BaseMaterial3D] = []
+var glow_base: Array[float] = []
 
 var rig: CameraRig
 var audio: AudioManager
@@ -65,7 +74,7 @@ var interior_tex: Texture2D
 var mat_cache: Dictionary = {}
 
 # Lighting & Weather state
-var lighting_idx: int = 0      # 0=Overcast Documentary, 1=CS2 Sun, 2=Golden Dusk, 3=Evening Self-Study Night
+var lighting_idx: int = 2      # 0=Overcast, 1=CS2 Sun, 2=Pink-Violet Dusk (v5.0.3 default), 3=Evening Self-Study Night
 var quality_idx: int = 0       # 0=dGPU 60+ CS2 High, 1=Ultra Photo (SSIL+VolFog), 2=Esports Fast
 var wet_rain: bool = false
 var autumn_season: bool = false
@@ -73,9 +82,16 @@ var wet_val: float = 0.0
 var night_val: float = 0.0
 var autumn_val: float = 0.0
 var mouse_captured: bool = false
+var user_settings: Dictionary = {}  # v5.0.3: ui_scale + volumes, see game_settings.gd
 
 
 func _ready() -> void:
+	# v5.0.3: restore persisted UI scale / volumes before any audio starts.
+	user_settings = GameSettings.load_all()
+	GameSettings.apply_volumes(
+		float(user_settings["master_volume"]),
+		float(user_settings["music_volume"]),
+		float(user_settings["sfx_volume"]))
 	_load_json_data()
 	_build_colliders()
 
@@ -87,6 +103,7 @@ func _ready() -> void:
 	_setup_environment()
 	_load_campus_and_trees()
 	_setup_night_lights_and_rain()
+	_setup_dusk_streetscape()
 
 	is_mobile = OS.has_feature("android") or OS.get_name() == "Android"
 
@@ -214,11 +231,15 @@ func _ready() -> void:
 	touch_hud.aerial_pressed.connect(Callable(self, "_toggle_aerial"))
 	touch_hud.menu_pressed.connect(Callable(self, "_toggle_gta_menu"))
 	touch_hud.radio_pressed.connect(func() -> void: radio.cycle_station())
+	# v5.0.3: settings sliders live in the GTA menu; apply + persist live.
+	touch_hud.apply_ui_scale(float(user_settings["ui_scale"]))
+	gta_menu.set_settings_values(user_settings)
+	gta_menu.settings_changed.connect(Callable(self, "_on_settings_changed"))
 
 	perf = PerfMonitor.new()
 	add_child(perf)
 
-	_apply_lighting(1)  # v5.0.2 default crisp daylight
+	_apply_lighting(2)  # v5.0.3 default: low-poly pink-violet dusk
 	_apply_quality(2 if is_mobile else 0)
 	_teleport_to(0)
 	_set_mouse_capture(not is_mobile)
@@ -315,9 +336,14 @@ func _build_colliders() -> void:
 func _setup_environment() -> void:
 	world_env = WorldEnvironment.new()
 	env_res = Environment.new()
-	var sky := Sky.new()
+	sky_res = Sky.new()
+	var sky := sky_res
 	sky_mat = ProceduralSkyMaterial.new()
 	sky.sky_material = sky_mat
+	var dusk_shader: Shader = load("res://shaders/dusk_sky.gdshader")
+	if dusk_shader:
+		dusk_sky_mat = ShaderMaterial.new()
+		dusk_sky_mat.shader = dusk_shader
 	env_res.background_mode = Environment.BG_SKY
 	env_res.sky = sky
 	env_res.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
@@ -334,9 +360,9 @@ func _setup_environment() -> void:
 	env_res.ssr_enabled = false
 	env_res.ssr_max_steps = 36
 	env_res.glow_enabled = true
-	env_res.glow_intensity = 0.36
-	env_res.glow_bloom = 0.10
-	env_res.glow_hdr_threshold = 1.05
+	env_res.glow_intensity = 0.55
+	env_res.glow_bloom = 0.16
+	env_res.glow_hdr_threshold = 0.92
 	env_res.volumetric_fog_enabled = false
 	env_res.volumetric_fog_density = 0.0018
 	env_res.volumetric_fog_length = 380.0
@@ -406,8 +432,9 @@ func _load_campus_and_trees() -> void:
 	if pbr_shader:
 		var sm := ShaderMaterial.new()
 		sm.shader = pbr_shader
-		sm.set_shader_parameter("albedo_tint", Color(0.42, 0.45, 0.40))
-		sm.set_shader_parameter("roughness_val", 0.94)
+		sm.set_shader_parameter("albedo_tint", Color(0.36, 0.34, 0.44))
+		sm.set_shader_parameter("roughness_val", 0.55)
+		sm.set_shader_parameter("is_ground", true)
 		sm.set_shader_parameter("ao_strength", 0.0)
 		apron.material_override = sm
 	add_child(apron)
@@ -435,8 +462,8 @@ func _load_campus_and_trees() -> void:
 		buckets[key].append([i, td])
 
 	var palette := [
-		Color(0.86, 0.92, 0.80), Color(0.78, 0.88, 0.74),
-		Color(0.92, 0.89, 0.74), Color(0.76, 0.85, 0.72),
+		Color(0.52, 0.92, 0.50), Color(0.40, 0.84, 0.46),
+		Color(0.66, 0.94, 0.42), Color(0.36, 0.78, 0.52),
 	]
 	var w_cyl := CylinderMesh.new()
 	w_cyl.top_radius = 0.18
@@ -629,11 +656,9 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 				# The custom wet-PBR ShaderMaterial replacement is the layer that
 				# rendered buildings invisible on the Mobile renderer; the apron
 				# (same shader, no textures/vertex-color) still uses it.
-				bm.cull_mode = BaseMaterial3D.CULL_DISABLED
-				bm.vertex_color_use_as_albedo = true
-				bm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-				if bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA and bm.albedo_color.a >= 0.99:
-					bm.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+				# v5.0.3: restyle that BaseMaterial3D into flat low-poly colour
+				# blocks instead (no shader swap, so the v5.0.1 fix holds).
+				_stylize_flat_material(bm, nm)
 				mat_cache[cache_key] = bm
 				continue
 
@@ -667,6 +692,70 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 		_upgrade_materials(child, is_tree)
 
 
+## v5.0.3 low-poly restyle for imported BaseMaterial3D (Android path):
+## drop photographic PBR maps, snap known surfaces to a saturated flat
+## palette, per-vertex lighting for faceted blocks, warm emissive windows,
+## and damp reflective ground. Signs/banners keep their textures (handled
+## earlier in _upgrade_materials and never reach here).
+func _stylize_flat_material(bm: BaseMaterial3D, nm: String) -> void:
+	bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	bm.vertex_color_use_as_albedo = true
+	bm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	if bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA and bm.albedo_color.a >= 0.99:
+		bm.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+	var low := nm.to_lower()
+	var flat := Color(-1, -1, -1)
+	var rough := 0.92
+	var metal := 0.0
+	# Light plaster facades stay light (v5.0.2), tinted per building family.
+	if low.contains("brick"): flat = Color(0.96, 0.90, 0.84)
+	elif low.contains("warm"): flat = Color(0.97, 0.91, 0.82)
+	elif low.contains("peach"): flat = Color(0.98, 0.89, 0.80)
+	elif low.contains("rust"): flat = Color(0.94, 0.85, 0.78)
+	elif low.contains("wine"): flat = Color(0.93, 0.83, 0.80)
+	elif low.contains("pink"): flat = Color(0.97, 0.89, 0.86)
+	elif low.contains("rose"): flat = Color(0.96, 0.87, 0.84)
+	elif low.contains("lawn") or low.contains("pitch") or low.contains("stripe"): flat = Color(0.16, 0.55, 0.24)
+	elif low.contains("green") or low.contains("fern") or low.contains("hedge") or low.contains("planter"): flat = Color(0.10, 0.46, 0.20)
+	elif low.contains("road") or low.contains("soil"): flat = Color(0.30, 0.30, 0.42); rough = 0.22; metal = 0.35
+	elif low.contains("pave") or low.contains("terrace") or low.contains("slab"): flat = Color(0.52, 0.48, 0.60); rough = 0.28; metal = 0.30
+	elif low.contains("roof"): flat = Color(0.42, 0.38, 0.52); rough = 0.55; metal = 0.10
+	elif low.contains("track"): flat = Color(0.78, 0.30, 0.26)
+	elif low.contains("court"): flat = Color(0.82, 0.46, 0.30)
+	elif low.contains("surf"): flat = Color(0.20, 0.62, 0.66)
+	if flat.r >= 0.0:
+		bm.albedo_texture = null
+		bm.albedo_color = flat
+	else:
+		# Unknown surface: keep its colour, push saturation, drop detail maps.
+		var c := bm.albedo_color
+		var lum := (c.r + c.g + c.b) / 3.0
+		bm.albedo_color = Color(
+			clampf(lum + (c.r - lum) * 1.35, 0.0, 1.0),
+			clampf(lum + (c.g - lum) * 1.35, 0.0, 1.0),
+			clampf(lum + (c.b - lum) * 1.35, 0.0, 1.0), c.a)
+		# Unknown textured surfaces are image planes (signs/posters): keep
+		# their texture; only known architectural surfaces go flat above.
+	bm.normal_enabled = false
+	bm.roughness_texture = null
+	bm.metallic_texture = null
+	bm.roughness = rough
+	bm.metallic = metal
+	bm.specular_mode = BaseMaterial3D.SPECULAR_DISABLED if metal < 0.05 else BaseMaterial3D.SPECULAR_SCHLICK_GGX
+	bm.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+	# Warm lit windows / lamps at dusk (energy driven by _apply_lighting).
+	if low.contains("glass") or low.contains("lampbulb") or low.contains("interiorlight") or low.contains("lantern"):
+		bm.emission_enabled = true
+		bm.emission = Color(1.0, 0.72, 0.38) if not low.contains("lantern") else Color(1.0, 0.30, 0.18)
+		bm.emission_energy_multiplier = 0.25
+		if low.contains("glass"):
+			bm.albedo_color = Color(0.16, 0.20, 0.34)
+			bm.roughness = 0.18
+			bm.metallic = 0.30
+			bm.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+		glow_mats.append(bm)
+		glow_base.append(2.6 if low.contains("lampbulb") else 1.5)
+
 func _collect_meshes(node: Node, out_list: Array[Mesh]) -> void:
 	if node is MeshInstance3D and node.mesh != null:
 		out_list.append(node.mesh)
@@ -694,11 +783,13 @@ func _setup_night_lights_and_rain() -> void:
 		ol.position = Vector3(p.x, float(lp[1]), p.z)
 		ol.omni_range = float(lp[3])
 		ol.light_energy = float(lp[4])
-		ol.light_color = Color(1.0, 0.89, 0.72)
+		ol.light_color = Color(1.0, 0.72, 0.42)
 		ol.shadow_enabled = false
 		ol.visible = false
 		add_child(ol)
 		night_lights.append(ol)
+		night_light_base.append(float(lp[4]))
+		_add_lamp_glow(Vector3(p.x, float(lp[1]) + 0.4, p.z), 3.2)
 
 	# Lightweight Rain GPUParticles3D centered around camera
 	rain_particles = GPUParticles3D.new()
@@ -726,83 +817,414 @@ func _setup_night_lights_and_rain() -> void:
 	rain_particles.draw_pass_1 = drop
 	add_child(rain_particles)
 
+	# v5.0.3: drifting yellow leaves around the camera (reference stills).
+	leaf_particles = GPUParticles3D.new()
+	leaf_particles.amount = 150 if (OS.has_feature("android") or OS.get_name() == "Android") else 260
+	leaf_particles.lifetime = 7.0
+	leaf_particles.preprocess = 7.0
+	leaf_particles.emitting = true
+	var lpm := ParticleProcessMaterial.new()
+	lpm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	lpm.emission_box_extents = Vector3(24.0, 6.0, 24.0)
+	lpm.direction = Vector3(0.35, -1.0, 0.15)
+	lpm.spread = 38.0
+	lpm.initial_velocity_min = 0.5
+	lpm.initial_velocity_max = 1.3
+	lpm.gravity = Vector3(0.25, -0.55, 0.10)
+	lpm.damping_min = 0.4
+	lpm.damping_max = 0.9
+	lpm.angular_velocity_min = -160.0
+	lpm.angular_velocity_max = 160.0
+	lpm.scale_min = 0.7
+	lpm.scale_max = 1.5
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(0.98, 0.80, 0.25, 0.0))
+	ramp.set_color(1, Color(0.92, 0.45, 0.18, 0.0))
+	ramp.add_point(0.18, Color(0.98, 0.80, 0.25, 0.95))
+	ramp.add_point(0.75, Color(0.95, 0.58, 0.20, 0.95))
+	var ramp_tex := GradientTexture1D.new()
+	ramp_tex.gradient = ramp
+	lpm.color_ramp = ramp_tex
+	leaf_particles.process_material = lpm
+	var leaf := QuadMesh.new()
+	leaf.size = Vector2(0.16, 0.11)
+	var lmat := StandardMaterial3D.new()
+	lmat.albedo_color = Color(1, 1, 1, 1)
+	lmat.vertex_color_use_as_albedo = true
+	lmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	lmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	lmat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	lmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	leaf.material = lmat
+	leaf_particles.draw_pass_1 = leaf
+	add_child(leaf_particles)
+
+
+## Warm halo sprite for street lamps / lit entrances (dusk & night only).
+func _add_lamp_glow(pos: Vector3, size_m: float) -> void:
+	var grad := Gradient.new()
+	grad.set_color(0, Color(1.0, 0.78, 0.45, 0.85))
+	grad.set_color(1, Color(1.0, 0.62, 0.30, 0.0))
+	var tex := GradientTexture2D.new()
+	tex.gradient = grad
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1.0, 0.5)
+	tex.width = 128
+	tex.height = 128
+	var sp := Sprite3D.new()
+	sp.texture = tex
+	sp.pixel_size = size_m / 128.0
+	sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sp.shaded = false
+	sp.no_depth_test = false
+	sp.position = pos
+	sp.visible = false
+	add_child(sp)
+	lamp_glows.append(sp)
+
+
+## Append a thin square-section beam between two points into vertex arrays.
+func _beam(verts: PackedVector3Array, norms: PackedVector3Array, a: Vector3, b: Vector3, r: float) -> void:
+	var dir := (b - a).normalized()
+	var side := dir.cross(Vector3.UP)
+	if side.length() < 0.05:
+		side = dir.cross(Vector3.RIGHT)
+	side = side.normalized() * r
+	var up := dir.cross(side).normalized() * r
+	var c := [a - side - up, a + side - up, a + side + up, a - side + up,
+		b - side - up, b + side - up, b + side + up, b - side + up]
+	var faces := [[0, 1, 2, 3], [5, 4, 7, 6], [4, 0, 3, 7], [1, 5, 6, 2], [3, 2, 6, 7], [4, 5, 1, 0]]
+	for f in faces:
+		var n: Vector3 = (c[f[1]] - c[f[0]]).cross(c[f[2]] - c[f[0]]).normalized()
+		for idx in [f[0], f[1], f[2], f[0], f[2], f[3]]:
+			verts.append(c[idx])
+			norms.append(n)
+
+
+## Append a flat quad (a,b,c,d counter-clockwise) into vertex arrays.
+func _quad(verts: PackedVector3Array, norms: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+	var n := (b - a).cross(c - a).normalized()
+	for v in [a, b, c, a, c, d]:
+		verts.append(v)
+		norms.append(n)
+
+func _merged_mesh(verts: PackedVector3Array, norms: PackedVector3Array, mat: Material) -> MeshInstance3D:
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mi := MeshInstance3D.new()
+	mi.mesh = am
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.extra_cull_margin = 800.0
+	return mi
+
+
+## v5.0.3 dusk streetscape around the campus: utility poles with sagging
+## wires, two transmission-tower silhouettes, avenue street lamps, and a
+## low residential row with a small shop + warm windows south of the avenue.
+## All original procedural geometry, merged into a handful of draw calls.
+func _setup_dusk_streetscape() -> void:
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.10, 0.09, 0.16)
+	dark.roughness = 0.9
+	dark.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var pole_tops: Array[Vector3] = []
+	# Utility poles along the south side of the avenue.
+	for i in range(9):
+		var px := 180.0 + float(i) * 165.0
+		var base := _px_to_world(px, 1152.0)
+		var top := Vector3(base.x, 9.5, base.z)
+		_beam(verts, norms, Vector3(base.x, 0.0, base.z), top, 0.14)
+		for arm_y in [8.2, 9.0]:
+			_beam(verts, norms, Vector3(base.x, arm_y, base.z - 1.5), Vector3(base.x, arm_y, base.z + 1.5), 0.07)
+		pole_tops.append(top)
+	# Sagging wires between consecutive poles (3 lines, catenary-ish).
+	for i in range(pole_tops.size() - 1):
+		for off in [-1.4, 0.0, 1.4]:
+			var a := pole_tops[i] + Vector3(0, -0.5, off)
+			var b := pole_tops[i + 1] + Vector3(0, -0.5, off)
+			var prev := a
+			for seg in range(1, 9):
+				var t := float(seg) / 8.0
+				var pt := a.lerp(b, t)
+				pt.y -= sin(t * PI) * 1.1
+				_beam(verts, norms, prev, pt, 0.022)
+				prev = pt
+	# Transmission towers: east beyond the gate + far northwest silhouette.
+	var tower_bases := [_px_to_world(1880.0, 980.0), _px_to_world(-160.0, 60.0)]
+	var tower_tops: Array[Vector3] = []
+	for tb in tower_bases:
+		var hgt := 44.0
+		var half := 5.5
+		var corners := [Vector2(-half, -half), Vector2(half, -half), Vector2(half, half), Vector2(-half, half)]
+		for lvl in range(6):
+			var t0 := float(lvl) / 6.0
+			var t1 := float(lvl + 1) / 6.0
+			var w0 := lerpf(1.0, 0.22, t0)
+			var w1 := lerpf(1.0, 0.22, t1)
+			for ci in range(4):
+				var c0: Vector2 = corners[ci]
+				var c1: Vector2 = corners[(ci + 1) % 4]
+				_beam(verts, norms, Vector3(tb.x + c0.x * w0, hgt * t0, tb.z + c0.y * w0),
+					Vector3(tb.x + c0.x * w1, hgt * t1, tb.z + c0.y * w1), 0.16)
+				_beam(verts, norms, Vector3(tb.x + c0.x * w0, hgt * t0, tb.z + c0.y * w0),
+					Vector3(tb.x + c1.x * w0, hgt * t0, tb.z + c1.y * w0), 0.09)
+				_beam(verts, norms, Vector3(tb.x + c0.x * w0, hgt * t0, tb.z + c0.y * w0),
+					Vector3(tb.x + c1.x * w1, hgt * t1, tb.z + c1.y * w1), 0.07)
+		for arm_i in range(3):
+			var ay := hgt * (0.72 + 0.13 * float(arm_i))
+			var aw := 7.5 - float(arm_i) * 1.2
+			_beam(verts, norms, Vector3(tb.x - aw, ay, tb.z), Vector3(tb.x + aw, ay, tb.z), 0.14)
+		tower_tops.append(Vector3(tb.x, hgt, tb.z))
+	# Long diagonal high-voltage lines from the east tower toward the avenue.
+	if pole_tops.size() > 2:
+		for off in [-6.0, 0.0, 6.0]:
+			var a := tower_tops[0] + Vector3(off, -6.0, 0)
+			var b := pole_tops[pole_tops.size() - 1] + Vector3(0, 0.5, off * 0.2)
+			var prev2 := a
+			for seg in range(1, 13):
+				var t := float(seg) / 12.0
+				var pt := a.lerp(b, t)
+				pt.y -= sin(t * PI) * 3.2
+				_beam(verts, norms, prev2, pt, 0.03)
+				prev2 = pt
+	add_child(_merged_mesh(verts, norms, dark))
+
+	# Avenue street lamps (north edge): pole + arm + warm bulb + halo.
+	var lamp_mat := StandardMaterial3D.new()
+	lamp_mat.albedo_color = Color(1.0, 0.80, 0.50)
+	lamp_mat.emission_enabled = true
+	lamp_mat.emission = Color(1.0, 0.72, 0.38)
+	lamp_mat.emission_energy_multiplier = 0.25
+	glow_mats.append(lamp_mat)
+	glow_base.append(3.2)
+	var lverts := PackedVector3Array()
+	var lnorms := PackedVector3Array()
+	for i in range(8):
+		var px2 := 260.0 + float(i) * 170.0
+		var lb := _px_to_world(px2, 1062.0)
+		_beam(lverts, lnorms, Vector3(lb.x, 0, lb.z), Vector3(lb.x, 6.4, lb.z), 0.09)
+		_beam(lverts, lnorms, Vector3(lb.x, 6.4, lb.z), Vector3(lb.x, 6.7, lb.z + 1.6), 0.06)
+		var bulb := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.22
+		sm.height = 0.44
+		sm.radial_segments = 10
+		sm.rings = 6
+		bulb.mesh = sm
+		bulb.material_override = lamp_mat
+		bulb.position = Vector3(lb.x, 6.6, lb.z + 1.7)
+		bulb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(bulb)
+		_add_lamp_glow(bulb.position, 4.2)
+	add_child(_merged_mesh(lverts, lnorms, dark))
+
+	# Low residential row + small shop south of the avenue, warm windows.
+	var win_mat := StandardMaterial3D.new()
+	win_mat.albedo_color = Color(1.0, 0.78, 0.48)
+	win_mat.emission_enabled = true
+	win_mat.emission = Color(1.0, 0.72, 0.38)
+	win_mat.emission_energy_multiplier = 0.25
+	glow_mats.append(win_mat)
+	glow_base.append(2.0)
+	var wverts := PackedVector3Array()
+	var wnorms := PackedVector3Array()
+	var house_cols := [Color(0.55, 0.52, 0.66), Color(0.66, 0.56, 0.62), Color(0.48, 0.52, 0.68),
+		Color(0.70, 0.62, 0.60), Color(0.52, 0.58, 0.64), Color(0.62, 0.54, 0.70)]
+	for i in range(6):
+		var hx := 240.0 + float(i) * 215.0
+		var hb := _px_to_world(hx, 1235.0)
+		var hw := 34.0 + float(i % 3) * 7.0
+		var hh := 9.0 + float(i % 2) * 4.5
+		var house := MeshInstance3D.new()
+		var bm2 := BoxMesh.new()
+		bm2.size = Vector3(hw, hh, 16.0)
+		house.mesh = bm2
+		house.position = Vector3(hb.x, hh * 0.5, hb.z)
+		var hm := StandardMaterial3D.new()
+		hm.albedo_color = house_cols[i]
+		hm.roughness = 0.92
+		hm.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+		house.material_override = hm
+		house.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(house)
+		# Flat roof slab + lit windows on the avenue-facing side.
+		var roof := MeshInstance3D.new()
+		var rm := BoxMesh.new()
+		rm.size = Vector3(hw + 1.2, 0.5, 17.2)
+		roof.mesh = rm
+		roof.position = Vector3(hb.x, hh + 0.25, hb.z)
+		var rmat := StandardMaterial3D.new()
+		rmat.albedo_color = Color(0.30, 0.26, 0.40)
+		rmat.roughness = 0.9
+		roof.material_override = rmat
+		roof.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(roof)
+		for fx in range(4):
+			for fy in range(2):
+				if (i * 7 + fx * 3 + fy) % 3 == 0:
+					continue
+				var wx := hb.x - hw * 0.36 + float(fx) * hw * 0.24
+				var wy := 2.6 + float(fy) * 3.6
+				if wy > hh - 1.2:
+					continue
+				var wz := hb.z - 8.06
+				_quad(wverts, wnorms, Vector3(wx - 1.0, wy - 0.8, wz), Vector3(wx + 1.0, wy - 0.8, wz),
+					Vector3(wx + 1.0, wy + 0.8, wz), Vector3(wx - 1.0, wy + 0.8, wz))
+	# Small shop with awning + teal sign board near the gate approach.
+	var sb := _px_to_world(1330.0, 1218.0)
+	var shop := MeshInstance3D.new()
+	var sbm := BoxMesh.new()
+	sbm.size = Vector3(26.0, 5.2, 13.0)
+	shop.mesh = sbm
+	shop.position = Vector3(sb.x, 2.6, sb.z)
+	var smat := StandardMaterial3D.new()
+	smat.albedo_color = Color(0.72, 0.66, 0.62)
+	smat.roughness = 0.9
+	smat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+	shop.material_override = smat
+	shop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(shop)
+	var awning := MeshInstance3D.new()
+	var awm := BoxMesh.new()
+	awm.size = Vector3(27.0, 0.25, 4.2)
+	awning.mesh = awm
+	awning.position = Vector3(sb.x, 4.1, sb.z - 8.2)
+	awning.rotation_degrees = Vector3(-14.0, 0, 0)
+	var awmat := StandardMaterial3D.new()
+	awmat.albedo_color = Color(0.85, 0.30, 0.32)
+	awmat.roughness = 0.85
+	awning.material_override = awmat
+	awning.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(awning)
+	var sign := MeshInstance3D.new()
+	var sgm := BoxMesh.new()
+	sgm.size = Vector3(16.0, 1.7, 0.3)
+	sign.mesh = sgm
+	sign.position = Vector3(sb.x, 5.9, sb.z - 6.4)
+	var sgmat := StandardMaterial3D.new()
+	sgmat.albedo_color = Color(0.05, 0.42, 0.48)
+	sgmat.emission_enabled = true
+	sgmat.emission = Color(0.10, 0.65, 0.70)
+	sgmat.emission_energy_multiplier = 0.25
+	glow_mats.append(sgmat)
+	glow_base.append(1.1)
+	sign.material_override = sgmat
+	sign.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sign)
+	# Shopfront warm glass strip.
+	_quad(wverts, wnorms, Vector3(sb.x - 10.0, 0.5, sb.z - 6.56), Vector3(sb.x + 10.0, 0.5, sb.z - 6.56),
+		Vector3(sb.x + 10.0, 3.3, sb.z - 6.56), Vector3(sb.x - 10.0, 3.3, sb.z - 6.56))
+	add_child(_merged_mesh(wverts, wnorms, win_mat))
+
 
 func _apply_lighting(idx: int) -> void:
 	lighting_idx = idx % 4
+	var is_dusk := (lighting_idx == 2)
 	var is_night := (lighting_idx == 3)
-	for ol in night_lights:
-		ol.visible = is_night
+	# Street lamps, halos and warm windows come on at dusk, full at night.
+	var glow_amt := 1.0 if is_night else (0.72 if is_dusk else 0.06)
+	for i in range(night_lights.size()):
+		night_lights[i].visible = is_dusk or is_night
+		night_lights[i].light_energy = night_light_base[i] * (1.0 if is_night else 0.75)
+	for sp in lamp_glows:
+		sp.visible = is_dusk or is_night
+		sp.modulate.a = 0.85 if is_night else 0.62
+	for i in range(glow_mats.size()):
+		glow_mats[i].emission_energy_multiplier = 0.12 + glow_base[i] * glow_amt
+	RenderingServer.global_shader_parameter_set("campus_dusk", 1.0 if is_dusk else (0.75 if is_night else 0.25))
 
 	if lighting_idx == 0:
-		# 0: Documentary Overcast Soft Daylight
-		sky_mat.sky_top_color = Color(0.62, 0.67, 0.72)
-		sky_mat.sky_horizon_color = Color(0.80, 0.82, 0.84)
-		sky_mat.ground_horizon_color = Color(0.72, 0.74, 0.75)
-		sky_mat.ground_bottom_color = Color(0.45, 0.47, 0.48)
+		# 0: Documentary Overcast Soft Daylight (low-poly grade stays mild)
+		sky_res.sky_material = sky_mat
+		sky_mat.sky_top_color = Color(0.55, 0.65, 0.80)
+		sky_mat.sky_horizon_color = Color(0.85, 0.87, 0.90)
+		sky_mat.ground_horizon_color = Color(0.70, 0.72, 0.76)
+		sky_mat.ground_bottom_color = Color(0.42, 0.44, 0.48)
 		sky_mat.sky_curve = 0.22
 		env_res.ambient_light_sky_contribution = 0.92
-		env_res.ambient_light_energy = 1.05
+		env_res.ambient_light_energy = 1.02
 		env_res.tonemap_exposure = 0.98
-		env_res.fog_light_color = Color(0.79, 0.81, 0.83)
-		env_res.fog_density = 0.00040
-		env_res.adjustment_contrast = 1.06
-		env_res.adjustment_saturation = 0.94
+		env_res.fog_light_color = Color(0.80, 0.83, 0.88)
+		env_res.fog_density = 0.00036
+		env_res.adjustment_contrast = 1.05
+		env_res.adjustment_saturation = 1.12
 		sun.light_color = Color(1.0, 0.97, 0.93)
 		sun.light_energy = 1.25
 		sun.rotation_degrees = Vector3(-44.0, -35.0, 0.0)
 	elif lighting_idx == 1:
-		# 1: CS2 Crisp Sunlight
-		sky_mat.sky_top_color = Color(0.28, 0.52, 0.82)
-		sky_mat.sky_horizon_color = Color(0.76, 0.85, 0.93)
-		sky_mat.ground_horizon_color = Color(0.68, 0.72, 0.74)
-		sky_mat.ground_bottom_color = Color(0.38, 0.42, 0.40)
+		# 1: Crisp Sunlight, saturated low-poly grade
+		sky_res.sky_material = sky_mat
+		sky_mat.sky_top_color = Color(0.20, 0.48, 0.88)
+		sky_mat.sky_horizon_color = Color(0.72, 0.86, 0.96)
+		sky_mat.ground_horizon_color = Color(0.62, 0.70, 0.74)
+		sky_mat.ground_bottom_color = Color(0.36, 0.42, 0.40)
 		sky_mat.sky_curve = 0.14
 		env_res.ambient_light_sky_contribution = 0.85
 		env_res.ambient_light_energy = 0.92
-		env_res.tonemap_exposure = 0.94
-		env_res.fog_light_color = Color(0.78, 0.85, 0.92)
-		env_res.fog_density = 0.00028
-		env_res.adjustment_contrast = 1.12
-		env_res.adjustment_saturation = 0.96
+		env_res.tonemap_exposure = 0.96
+		env_res.fog_light_color = Color(0.74, 0.84, 0.94)
+		env_res.fog_density = 0.00026
+		env_res.adjustment_contrast = 1.08
+		env_res.adjustment_saturation = 1.22
 		sun.light_color = Color(1.0, 0.98, 0.94)
-		sun.light_energy = 2.40
+		sun.light_energy = 2.30
 		sun.rotation_degrees = Vector3(-46.0, -42.0, 0.0)
 	elif lighting_idx == 2:
-		# 2: Golden Hour Dusk
-		sky_mat.sky_top_color = Color(0.24, 0.34, 0.54)
-		sky_mat.sky_horizon_color = Color(0.82, 0.66, 0.55)
-		sky_mat.ground_horizon_color = Color(0.58, 0.45, 0.38)
-		sky_mat.ground_bottom_color = Color(0.25, 0.22, 0.22)
-		sky_mat.sky_curve = 0.16
-		env_res.ambient_light_sky_contribution = 0.78
-		env_res.ambient_light_energy = 0.75
-		env_res.tonemap_exposure = 1.02
-		env_res.fog_light_color = Color(0.78, 0.68, 0.60)
-		env_res.fog_density = 0.00040
-		env_res.adjustment_contrast = 1.10
-		env_res.adjustment_saturation = 0.94
-		sun.light_color = Color(1.0, 0.84, 0.68)
-		sun.light_energy = 2.10
-		sun.rotation_degrees = Vector3(-16.0, -78.0, 0.0)
+		# 2: v5.0.3 default — pink-violet sunset, deep-blue star band above,
+		# warm lamps/windows against the cool sky, damp pink ground sheen.
+		if dusk_sky_mat:
+			sky_res.sky_material = dusk_sky_mat
+			dusk_sky_mat.set_shader_parameter("horizon_color", Color(0.99, 0.46, 0.54))
+			dusk_sky_mat.set_shader_parameter("mid_color", Color(0.47, 0.31, 0.64))
+			dusk_sky_mat.set_shader_parameter("zenith_color", Color(0.035, 0.065, 0.24))
+			dusk_sky_mat.set_shader_parameter("ground_color", Color(0.18, 0.13, 0.26))
+			dusk_sky_mat.set_shader_parameter("cloud_lit_color", Color(1.0, 0.53, 0.58))
+			dusk_sky_mat.set_shader_parameter("cloud_shadow_color", Color(0.32, 0.21, 0.50))
+			dusk_sky_mat.set_shader_parameter("star_strength", 0.9)
+			dusk_sky_mat.set_shader_parameter("cloud_amount", 0.62)
+		env_res.ambient_light_sky_contribution = 0.88
+		env_res.ambient_light_energy = 0.82
+		env_res.tonemap_exposure = 1.04
+		env_res.fog_light_color = Color(0.72, 0.48, 0.62)
+		env_res.fog_density = 0.00042
+		env_res.adjustment_contrast = 1.06
+		env_res.adjustment_saturation = 1.28
+		sun.light_color = Color(1.0, 0.62, 0.50)
+		sun.light_energy = 1.55
+		sun.rotation_degrees = Vector3(-13.0, -78.0, 0.0)
 	else:
-		# 3: Douyin #校园晚自习 Evening Self-Study Night
-		sky_mat.sky_top_color = Color(0.03, 0.05, 0.11)
-		sky_mat.sky_horizon_color = Color(0.08, 0.12, 0.22)
-		sky_mat.ground_horizon_color = Color(0.05, 0.07, 0.12)
-		sky_mat.ground_bottom_color = Color(0.02, 0.03, 0.05)
-		sky_mat.sky_curve = 0.20
-		env_res.ambient_light_sky_contribution = 0.65
-		env_res.ambient_light_energy = 0.28
-		env_res.tonemap_exposure = 1.08
-		env_res.fog_light_color = Color(0.07, 0.10, 0.18)
-		env_res.fog_density = 0.00060
-		env_res.adjustment_contrast = 1.14
-		env_res.adjustment_saturation = 1.04
-		sun.light_color = Color(0.55, 0.68, 0.92)
-		sun.light_energy = 0.18
+		# 3: Evening self-study night — deep blue star sky, pink remnant at
+		# the horizon, windows and street lamps fully lit.
+		if dusk_sky_mat:
+			sky_res.sky_material = dusk_sky_mat
+			dusk_sky_mat.set_shader_parameter("horizon_color", Color(0.55, 0.28, 0.48))
+			dusk_sky_mat.set_shader_parameter("mid_color", Color(0.16, 0.14, 0.38))
+			dusk_sky_mat.set_shader_parameter("zenith_color", Color(0.012, 0.025, 0.10))
+			dusk_sky_mat.set_shader_parameter("ground_color", Color(0.05, 0.04, 0.10))
+			dusk_sky_mat.set_shader_parameter("cloud_lit_color", Color(0.62, 0.34, 0.52))
+			dusk_sky_mat.set_shader_parameter("cloud_shadow_color", Color(0.10, 0.08, 0.26))
+			dusk_sky_mat.set_shader_parameter("star_strength", 1.5)
+			dusk_sky_mat.set_shader_parameter("cloud_amount", 0.45)
+		env_res.ambient_light_sky_contribution = 0.72
+		env_res.ambient_light_energy = 0.34
+		env_res.tonemap_exposure = 1.10
+		env_res.fog_light_color = Color(0.16, 0.13, 0.30)
+		env_res.fog_density = 0.00055
+		env_res.adjustment_contrast = 1.10
+		env_res.adjustment_saturation = 1.18
+		sun.light_color = Color(0.55, 0.65, 0.95)
+		sun.light_energy = 0.22
 		sun.rotation_degrees = Vector3(-52.0, -30.0, 0.0)
 
-	audio.set_environment_targets(1.0 if wet_rain else 0.0, 1.0 if is_night else 0.0)
+	audio.set_environment_targets(1.0 if wet_rain else 0.0, 1.0 if is_night else (0.55 if is_dusk else 0.0))
 
 
 func _apply_quality(idx: int) -> void:
@@ -898,6 +1320,18 @@ func _handle_interact() -> void:
 		rpg.buy_tuck_snack()
 		return
 	interactions.trigger_interact(rig.player_pos, camera)
+
+
+func _on_settings_changed(key: String, value: float) -> void:
+	user_settings[key] = value
+	GameSettings.save_value(key, value)
+	if key == "ui_scale":
+		touch_hud.apply_ui_scale(value)
+	else:
+		GameSettings.apply_volumes(
+			float(user_settings["master_volume"]),
+			float(user_settings["music_volume"]),
+			float(user_settings["sfx_volume"]))
 
 
 func _toggle_gta_menu() -> void:
@@ -1154,8 +1588,8 @@ func _process(delta: float) -> void:
 	var dt := minf(0.05, delta)
 
 	# Smoothly update global shaders for wetness, evening self-study glow & autumn ginkgo
-	wet_val = lerpf(wet_val, 1.0 if wet_rain else 0.0, minf(1.0, dt * 2.2))
-	night_val = lerpf(night_val, 1.0 if lighting_idx == 3 else 0.0, minf(1.0, dt * 3.0))
+	wet_val = lerpf(wet_val, 1.0 if wet_rain else (0.55 if lighting_idx >= 2 else 0.0), minf(1.0, dt * 2.2))
+	night_val = lerpf(night_val, 1.0 if lighting_idx == 3 else (0.68 if lighting_idx == 2 else 0.0), minf(1.0, dt * 3.0))
 	autumn_val = lerpf(autumn_val, 1.0 if autumn_season else 0.0, minf(1.0, dt * 2.2))
 	RenderingServer.global_shader_parameter_set("campus_wetness", wet_val)
 	RenderingServer.global_shader_parameter_set("campus_night_glow", night_val)
@@ -1164,6 +1598,8 @@ func _process(delta: float) -> void:
 
 	if rain_particles:
 		rain_particles.global_position = Vector3(camera.global_position.x, camera.global_position.y + 11.0, camera.global_position.z)
+	if leaf_particles:
+		leaf_particles.global_position = Vector3(camera.global_position.x, camera.global_position.y + 7.0, camera.global_position.z)
 
 	# Forward mobile touch drag look & joystick vector cleanly
 	var touch_look := touch_hud.consume_look_delta()
@@ -1376,7 +1812,7 @@ func _format_telemetry() -> String:
 			("自由飞行" if rig.app_mode == "fly" else "步行") + "·" + ("3P" if rig.perspective == "3p" else "1P")
 		)
 	)
-	var light_names := ["阴天柔光", "CS2阳光", "金色黄昏", "晚自习夜景"]
+	var light_names := ["阴天柔光", "晴空阳光", "粉紫晚霞", "晚自习夜景"]
 	var qual_names := ["稳60帧CS2", "极致100%", "竞技极速"]
 	var gpu := RenderingServer.get_video_adapter_name()
 	if gpu.length() > 22:

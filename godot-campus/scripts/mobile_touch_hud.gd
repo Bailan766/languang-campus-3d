@@ -37,6 +37,13 @@ var btn_jump: Button
 var btn_horn: Button
 var btn_nitro: Button
 var all_buttons: Array[Button] = []
+# v5.0.3: adjustable UI scale (0.7-1.5). Base offsets/font sizes are recorded at
+# creation time; apply_ui_scale() rescales offsets from each button's anchor
+# corner, so the whole cluster zooms without overlapping or leaving the screen.
+var ui_scale: float = 1.0
+var base_joy_radius: float = 124.0
+var _btn_base: Dictionary = {}  # Button -> {ol, ot, orr, ob, fsz}
+var _speed_base: Dictionary = {}
 
 
 class JoystickPad extends Control:
@@ -49,8 +56,9 @@ class JoystickPad extends Control:
 		draw_circle(c, r, Color(0.06, 0.09, 0.14, 0.34))
 		draw_arc(c, r, 0.0, TAU, 48, Color(0.45, 0.85, 1.0, 0.65), 2.5, true)
 		var knob: Vector2 = c + hud_ref.joy_vec * (r * 0.72)
-		draw_circle(knob, 36.0, Color(0.88, 0.96, 1.0, 0.82))
-		draw_arc(knob, 36.0, 0.0, TAU, 32, Color(0.24, 0.82, 1.0, 0.95), 2.5, true)
+		var knob_r: float = 36.0 * hud_ref.ui_scale
+		draw_circle(knob, knob_r, Color(0.88, 0.96, 1.0, 0.82))
+		draw_arc(knob, knob_r, 0.0, TAU, 32, Color(0.24, 0.82, 1.0, 0.95), 2.5, true)
 
 
 func _ready() -> void:
@@ -89,6 +97,7 @@ func _ready() -> void:
 	speed_panel.offset_top = -94
 	speed_panel.offset_bottom = -24
 	speed_panel.visible = false
+	_speed_base = {"ol": -120.0, "orr": 120.0, "ot": -94.0, "ob": -24.0, "fsz": 22}
 	add_child(speed_panel)
 
 	speed_lbl = Label.new()
@@ -134,6 +143,41 @@ func _ready() -> void:
 	b_f.pressed.connect(func() -> void: aerial_pressed.emit())
 
 	_sync_visibility()
+	apply_ui_scale(ui_scale)
+
+
+## v5.0.3: live-rescale touch buttons / joystick / top toolbar / speedometer.
+## Offsets scale from each control's anchor corner (bottom-right cluster zooms
+## up-left, top row zooms left/down), preserving relative layout and touch
+## rects (Button hit-testing follows its rect, _is_over_button uses global rect).
+func apply_ui_scale(new_scale: float) -> void:
+	ui_scale = clampf(new_scale, 0.7, 1.5)
+	var eff: float = ui_scale
+	# Safety cap: keep the top toolbar (base leftmost offset -836) on-screen
+	# on narrow viewports. No effect at the 1920-wide design resolution.
+	if is_inside_tree():
+		var vp_w: float = get_viewport().get_visible_rect().size.x
+		if vp_w > 0.0:
+			eff = minf(eff, maxf(0.7, (vp_w - 16.0) / 836.0))
+	for b in all_buttons:
+		var base: Dictionary = _btn_base.get(b, {})
+		if base.is_empty():
+			continue
+		b.offset_left = float(base["ol"]) * eff
+		b.offset_top = float(base["ot"]) * eff
+		b.offset_right = float(base["orr"]) * eff
+		b.offset_bottom = float(base["ob"]) * eff
+		b.add_theme_font_size_override("font_size", int(round(float(base["fsz"]) * eff)))
+	joy_radius = base_joy_radius * eff
+	if speed_panel and not _speed_base.is_empty():
+		speed_panel.offset_left = float(_speed_base["ol"]) * eff
+		speed_panel.offset_right = float(_speed_base["orr"]) * eff
+		speed_panel.offset_top = float(_speed_base["ot"]) * eff
+		speed_panel.offset_bottom = float(_speed_base["ob"]) * eff
+		if speed_lbl:
+			speed_lbl.add_theme_font_size_override("font_size", int(round(float(_speed_base["fsz"]) * eff)))
+	if joy_drawer:
+		joy_drawer.queue_redraw()
 
 
 func _make_btn(text: String, font: Font, offset_br: Vector2, sz: Vector2, bg_col: Color, fsz: int) -> Button:
@@ -160,6 +204,11 @@ func _make_btn(text: String, font: Font, offset_br: Vector2, sz: Vector2, bg_col
 	b.add_theme_font_size_override("font_size", fsz)
 	root_ctrl.add_child(b)
 	all_buttons.append(b)
+	_btn_base[b] = {
+		"ol": b.offset_left, "ot": b.offset_top,
+		"orr": b.offset_right, "ob": b.offset_bottom,
+		"fsz": b.get_theme_font_size("font_size"),
+	}
 	return b
 
 
@@ -187,6 +236,11 @@ func _make_top_btn(text: String, font: Font, x_off: float, bg_col: Color) -> But
 	b.add_theme_font_size_override("font_size", 19)
 	root_ctrl.add_child(b)
 	all_buttons.append(b)
+	_btn_base[b] = {
+		"ol": b.offset_left, "ot": b.offset_top,
+		"orr": b.offset_right, "ob": b.offset_bottom,
+		"fsz": b.get_theme_font_size("font_size"),
+	}
 	return b
 
 
@@ -209,7 +263,13 @@ func _sync_visibility() -> void:
 
 func update_state(is_driving: bool, vehicle_name: String, speed_kmh: int, near_vehicle: bool, has_ball: bool) -> void:
 	var vp_size: Vector2 = get_viewport().get_visible_rect().size
-	joy_center = Vector2(maxf(145.0, vp_size.x * 0.13), vp_size.y - maxf(155.0, vp_size.y * 0.19))
+	# v5.0.3: joystick centre distance from the bottom-left corner scales with
+	# ui_scale, then clamps so the ring never leaves the screen.
+	var base_cx: float = maxf(145.0, vp_size.x * 0.13)
+	var base_cy_from_bottom: float = maxf(155.0, vp_size.y * 0.19)
+	joy_center = Vector2(base_cx * ui_scale, vp_size.y - base_cy_from_bottom * ui_scale)
+	joy_center.x = clampf(joy_center.x, joy_radius + 8.0, maxf(joy_radius + 8.0, vp_size.x - joy_radius - 8.0))
+	joy_center.y = clampf(joy_center.y, joy_radius + 8.0, maxf(joy_radius + 8.0, vp_size.y - joy_radius - 8.0))
 
 	speed_panel.visible = is_driving
 	if is_driving:
