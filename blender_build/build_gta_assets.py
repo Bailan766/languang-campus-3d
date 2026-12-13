@@ -187,7 +187,7 @@ def build_sculpted_head(col, parent_torso, loc_on_torso, mat_face, mat_skin, mat
     # 1. Organic Subsurf-2 anime-realistic oval face
     face_obj = new_mesh_obj("Head_Face", col, mat_face, parent=head, loc=(0.0, 0.0, 0.115))
     bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=48, v_segments=32, radius=0.104)
+    bmesh.ops.create_uvsphere(bm, u_segments=48, v_segments=32, radius=0.112 if variant != "boy" else 0.106)
     for v in bm.verts:
         x, y, z = v.co.x, v.co.y, v.co.z
         z *= 1.12
@@ -195,7 +195,7 @@ def build_sculpted_head(col, parent_torso, loc_on_torso, mat_face, mat_skin, mat
             x *= 1.03
         if z < 0.0:
             t = min(1.0, -z / 0.12)
-            x *= 1.0 - (0.30 if variant == "boy" else 0.36) * (t ** 1.35)
+            x *= 1.0 - (0.28 if variant == "boy" else 0.30) * (t ** 1.35)
             y *= 1.0 - 0.22 * (t ** 1.40)
             if y > 0.02 and t > 0.45:
                 y += 0.011 * (t - 0.45) * math.exp(-((x / 0.04) ** 2))
@@ -239,7 +239,7 @@ def build_sculpted_head(col, parent_torso, loc_on_torso, mat_face, mat_skin, mat
     # 2. Snug Hair Crown Dome wrapping skull smoothly (zero halo gap!)
     hair_cap = new_mesh_obj("Hair_Crown", col, mat_hair, parent=head, loc=(0.0, -0.004, 0.120))
     hbm = bmesh.new()
-    bmesh.ops.create_uvsphere(hbm, u_segments=42, v_segments=28, radius=0.109)
+    bmesh.ops.create_uvsphere(hbm, u_segments=42, v_segments=28, radius=0.117 if variant != "boy" else 0.111)
     to_del = []
     for v in hbm.verts:
         x, y, z = v.co.x, v.co.y, v.co.z
@@ -336,7 +336,7 @@ def build_sculpted_head(col, parent_torso, loc_on_torso, mat_face, mat_skin, mat
 
     hb_obj = new_mesh_obj("HairBack_Mantle", col, mat_hair, parent=hair_back)
     hbbm = bmesh.new()
-    drop = 0.135 if variant == "boy" else (0.315 if variant == "jk" else 0.275)
+    drop = 0.135 if variant == "boy" else 0.20
     mantle_rings = []
     n_arc = 18
     for zi, z_val in enumerate((0.03, -drop * 0.33, -drop * 0.68, -drop)):
@@ -354,6 +354,28 @@ def build_sculpted_head(col, parent_torso, loc_on_torso, mat_face, mat_skin, mat
     hbbm.free()
     _apply_hair_uv(hb_obj)
     smooth_subsurf(hb_obj, levels=1, apply_mod=True)
+
+    # v5.0.1: generic low twin-tails (black long straight hair, tied low at ear level)
+    if variant != "boy":
+        mat_tie = make_mat("Mat_HairTieNavy", (0.10, 0.14, 0.26, 1.0), roughness=0.55)
+        for side in (-1.0, 1.0):
+            ctrl_t = [
+                (side * 0.098, -0.018, 0.150),
+                (side * 0.118, -0.030, 0.040),
+                (side * 0.122, -0.038, -0.140),
+                (side * 0.116, -0.042, -0.320),
+                (side * 0.104, -0.040, -0.470),
+            ]
+            add_hair_ribbon(f"TwinTail_{'L' if side < 0 else 'R'}", hair_back, ctrl_t, 0.034, 0.010, thick=0.016)
+            tie = new_mesh_obj(f"HairTie_{'L' if side < 0 else 'R'}", col, mat_tie, parent=hair_back, loc=(side * 0.102, -0.020, 0.148))
+            tbm = bmesh.new()
+            bmesh.ops.create_uvsphere(tbm, u_segments=14, v_segments=10, radius=0.020)
+            for v in tbm.verts:
+                v.co.x *= 1.25
+                v.co.z *= 0.72
+            tbm.to_mesh(tie.data)
+            tbm.free()
+            smooth_subsurf(tie, levels=1, apply_mod=True)
 
     # Wire-frame glasses for Languang Winter Girl cleanly centered around enlarged eyes!
     if variant == "languang":
@@ -423,11 +445,11 @@ def build_arm_and_hand(col, name, parent_torso, side, shoulder_loc, mat_sleeve, 
     sl_obj = new_mesh_obj(name + "_Sleeve", col, mat_sleeve, parent=arm)
     bm = bmesh.new()
     rings = [
-        ell_ring(0.045, 0.052, 0.052, cx=side * 0.016, cy=0.0, segs=22),  # Tucks cleanly inside shoulder!
-        ell_ring(0.000, 0.054, 0.052, cx=0.0, cy=0.0, segs=22),
-        ell_ring(-0.20, 0.044, 0.044, cx=0.0, cy=0.004, segs=22),
-        ell_ring(-0.40, 0.036, 0.036, cx=0.0, cy=0.010, segs=22),
-        ell_ring(-0.43, 0.031, 0.031, cx=0.0, cy=0.012, segs=22),
+        ell_ring(0.045, 0.060, 0.058, cx=side * 0.016, cy=0.0, segs=22),  # Tucks cleanly inside shoulder!
+        ell_ring(0.000, 0.062, 0.058, cx=0.0, cy=0.0, segs=22),
+        ell_ring(-0.20, 0.052, 0.050, cx=0.0, cy=0.004, segs=22),
+        ell_ring(-0.40, 0.043, 0.042, cx=0.0, cy=0.010, segs=22),
+        ell_ring(-0.43, 0.037, 0.036, cx=0.0, cy=0.012, segs=22),
     ]
     loft_rings(bm, rings, cap_bottom=True, cap_top=True)
     bm.to_mesh(sl_obj.data)
@@ -578,7 +600,7 @@ def build_languang_uniform_person(is_boy: bool = False) -> None:
         leg.parent = root
         leg.location = Vector((-side * 0.084, 0.0, hip_h))
 
-        pant = new_mesh_obj(lname + "_Pants", col, mat_pants, parent=leg)
+        pant = new_mesh_obj(lname + "_Pants", col, mat_pants if is_boy else mat_skin, parent=leg)
         pbm = bmesh.new()
         loft_rings(pbm, [
             ell_ring(0.06,  0.078, 0.078, segs=24),
@@ -602,6 +624,26 @@ def build_languang_uniform_person(is_boy: bool = False) -> None:
         bm_so.free()
         smooth_subsurf(shoe, levels=2, apply_mod=True)
         smooth_subsurf(sole, levels=1, apply_mod=True)
+
+    if not is_boy:
+        # v5.0.1: navy pleated school skirt + white socks for the Languang girl
+        mat_skirt = make_mat("Mat_LanguangSkirtNavy", (0.09, 0.13, 0.23, 1.0), roughness=0.72, double_sided=True)
+        skirt = new_mesh_obj("Skirt", col, mat_skirt, parent=root, loc=(0.0, 0.0, hip_h))
+        skbm = bmesh.new()
+        segs = 72
+        sk_rings = []
+        for z, r_base, pleat in ((0.07, 0.150, 0.002), (-0.06, 0.188, 0.012), (-0.18, 0.238, 0.019), (-0.27, 0.260, 0.023)):
+            ring = []
+            for si in range(segs):
+                a = 2.0 * math.pi * si / segs
+                r = r_base + (pleat if si % 2 == 0 else -pleat * 0.65)
+                ring.append((r * math.cos(a), r * 0.80 * math.sin(a), z))
+            sk_rings.append(ring)
+        loft_rings(skbm, sk_rings, cap_bottom=False, cap_top=True)
+        skbm.to_mesh(skirt.data)
+        skbm.free()
+        for poly in skirt.data.polygons:
+            poly.use_smooth = True
 
     out_glb = OUT_DIR / ("hero_boy_uniform.glb" if is_boy else "hero_languang_girl.glb")
     bpy.ops.export_scene.gltf(filepath=str(out_glb), export_format="GLB", export_yup=True)
@@ -730,7 +772,7 @@ def build_hero_jk_girl() -> None:
     skbm = bmesh.new()
     segs = 72
     sk_rings = []
-    for z, r_base, pleat in ((0.06, 0.132, 0.002), (-0.08, 0.168, 0.011), (-0.24, 0.220, 0.018), (-0.34, 0.248, 0.022)):
+    for z, r_base, pleat in ((0.06, 0.136, 0.002), (-0.07, 0.176, 0.012), (-0.20, 0.228, 0.019), (-0.29, 0.252, 0.023)):
         ring = []
         for s in range(segs):
             a = 2.0 * math.pi * s / segs
@@ -753,9 +795,9 @@ def build_hero_jk_girl() -> None:
         skin_leg = new_mesh_obj(lname + "_Skin", col, mat_skin, parent=leg)
         lbm = bmesh.new()
         loft_rings(lbm, [
-            ell_ring(0.02,  0.065, 0.065, segs=24),
-            ell_ring(-0.08, 0.062, 0.062, segs=24),
-            ell_ring(-0.36, 0.052, 0.052, cy=0.004, segs=24),
+            ell_ring(0.02,  0.072, 0.070, segs=24),
+            ell_ring(-0.08, 0.068, 0.066, segs=24),
+            ell_ring(-0.36, 0.056, 0.054, cy=0.004, segs=24),
             ell_ring(-0.56, 0.044, 0.044, cy=-0.002, segs=24),
             ell_ring(-0.62, 0.041, 0.041, cy=0.0, segs=24),
         ])

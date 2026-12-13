@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
+render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_burley, specular_schlick_ggx;
 
 global uniform float campus_wetness;
 global uniform float campus_night_glow;
@@ -109,6 +109,7 @@ void fragment() {
 	}
 
 	ALBEDO = col;
+	ALPHA = 1.0;
 	ROUGHNESS = clamp(rough, 0.03, 0.99);
 	METALLIC = met;
 	EMISSION = em;

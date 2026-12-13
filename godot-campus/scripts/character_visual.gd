@@ -141,6 +141,12 @@ func update_pose(dt: float, speed: float, on_ground: bool, yaw_rot: float, first
 		var breath: float = sin(Time.get_ticks_msec() * 0.0028) * 0.004
 		part_torso.position.y = lerpf(part_torso.position.y, _base_torso_pos.y + bounce + breath, blend)
 		part_torso.rotation.x = lerpf(part_torso.rotation.x, clampf(speed * 0.015, 0.0, 0.12), blend)
+		# v5.0.1: shoulder/hip counter-rotation + gentle side sway (less stiff)
+		part_torso.rotation.y = lerpf(part_torso.rotation.y, (sin(stride_phase) * 0.10 * clampf(speed / 5.0, 0.0, 1.0)) if moving else 0.0, blend)
+		part_torso.rotation.z = lerpf(part_torso.rotation.z, (cos(stride_phase) * 0.035 * clampf(speed / 5.0, 0.0, 1.0)) if moving else 0.0, blend)
+	if part_head:
+		part_head.rotation.y = lerpf(part_head.rotation.y, (-sin(stride_phase) * 0.05 * clampf(speed / 5.0, 0.0, 1.0)) if moving else 0.0, blend)
+		part_head.rotation.x = lerpf(part_head.rotation.x, absf(cos(stride_phase)) * 0.03 if moving else 0.0, blend)
 	if part_hair_back:
 		# Soft secondary motion: hair trails smoothly backwards proportional to run speed & bounce
 		var hair_lag: float = clampf(speed * 0.042, 0.02, 0.36) + (absf(sin(stride_phase)) * 0.06 if moving else 0.0)
@@ -148,3 +154,4 @@ func update_pose(dt: float, speed: float, on_ground: bool, yaw_rot: float, first
 		part_hair_back.rotation.x = lerpf(part_hair_back.rotation.x, -hair_lag + idle_breeze, minf(1.0, dt * 8.5))
 	if part_skirt:
 		part_skirt.rotation.x = lerpf(part_skirt.rotation.x, clampf(absf(swing) * 0.14, 0.0, 0.12), blend)
+		part_skirt.rotation.z = lerpf(part_skirt.rotation.z, (sin(stride_phase) * 0.06 * clampf(speed / 5.0, 0.0, 1.0)) if moving else 0.0, blend)

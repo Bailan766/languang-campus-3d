@@ -359,13 +359,23 @@ func _setup_environment() -> void:
 
 
 func _load_campus_and_trees() -> void:
+	# v5.0.1: campus buildings were invisible on Android (trees/cars/characters fine).
+	# Add to tree BEFORE material upgrade, force cull/LOD safety, and fall back to
+	# procedural layout boxes if the GLB fails to load, so the scene is never empty.
+	var campus_ok := false
 	if ResourceLoader.exists("res://assets/campus_hq.glb"):
 		var packed: PackedScene = load("res://assets/campus_hq.glb")
 		if packed:
 			campus_root = packed.instantiate()
 			campus_root.name = "CampusHQ"
-			_upgrade_materials(campus_root, false)
 			add_child(campus_root)
+			_upgrade_materials(campus_root, false)
+			_force_campus_visibility(campus_root)
+			campus_ok = _count_mesh_instances(campus_root) > 0
+			print("[Campus] campus_hq loaded, mesh instances: ", _count_mesh_instances(campus_root))
+	if not campus_ok:
+		push_warning("[Campus] campus_hq.glb failed to load; using procedural layout fallback")
+		_build_layout_fallback()
 
 	# GPU Wind-Fluttering Main Plaza National Flag
 	var flag_mesh := PlaneMesh.new()
@@ -500,6 +510,78 @@ func _load_campus_and_trees() -> void:
 		add_child(r_mmi)
 
 
+func _count_mesh_instances(node: Node) -> int:
+	var n := 0
+	if node is MeshInstance3D and node.mesh != null:
+		n += 1
+	for c in node.get_children():
+		n += _count_mesh_instances(c)
+	return n
+
+
+func _force_campus_visibility(node: Node) -> void:
+	# Defeat frustum/LOD culling surprises on mobile GPUs for the huge campus meshes.
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		mi.visible = true
+		mi.extra_cull_margin = 1200.0
+		mi.lod_bias = 8.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		if mi.mesh != null:
+			var aabb := mi.mesh.get_aabb()
+			mi.custom_aabb = aabb.grow(600.0)
+	elif node is Node3D:
+		(node as Node3D).visible = true
+	for c in node.get_children():
+		_force_campus_visibility(c)
+
+
+func _build_layout_fallback() -> void:
+	# Procedural buildings from layout.json blocks (only if campus_hq.glb is missing).
+	var root := Node3D.new()
+	root.name = "CampusFallback"
+	add_child(root)
+	campus_root = root
+	var palette := {
+		"A": Color(0.82, 0.62, 0.52), "W": Color(0.78, 0.66, 0.55),
+		"E": Color(0.78, 0.66, 0.55), "B": Color(0.72, 0.60, 0.52),
+		"F": Color(0.65, 0.62, 0.58), "R": Color(0.70, 0.45, 0.40),
+		"H": Color(0.45, 0.62, 0.70), "L": Color(0.75, 0.70, 0.62),
+	}
+	var blocks: Dictionary = layout_data.get("blocks", {})
+	for key in blocks.keys():
+		var blk: Dictionary = blocks[key]
+		var rc: Array = blk.get("rect", [])
+		if rc.size() < 4:
+			continue
+		var p0 := _px_to_world(float(rc[0]), float(rc[2]))
+		var p1 := _px_to_world(float(rc[1]), float(rc[3]))
+		var h := float(blk.get("height", 12.0)) * uniform_scale
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(maxf(1.0, absf(p1.x - p0.x)), h, maxf(1.0, absf(p1.z - p0.z)))
+		mi.mesh = bm
+		mi.position = Vector3((p0.x + p1.x) * 0.5, h * 0.5, (p0.z + p1.z) * 0.5)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = palette.get(String(blk.get("group", "")), Color(0.75, 0.68, 0.60))
+		mat.roughness = 0.85
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		root.add_child(mi)
+	# Plaza/ground slab so the spawn area is never bare apron.
+	var ground := MeshInstance3D.new()
+	var gm := PlaneMesh.new()
+	gm.size = Vector2(560.0, 460.0)
+	ground.mesh = gm
+	ground.position = Vector3(10.0, 0.02, 10.0)
+	var gmat := StandardMaterial3D.new()
+	gmat.albedo_color = Color(0.62, 0.64, 0.58)
+	gmat.roughness = 0.95
+	ground.material_override = gmat
+	root.add_child(ground)
+
+
 func _upgrade_materials(node: Node, is_tree: bool) -> void:
 	if node is MeshInstance3D and node.mesh != null:
 		var mesh: Mesh = node.mesh
@@ -539,6 +621,19 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 			if nm.contains("Sign_") or nm.contains("Banner_") or nm.contains("Board_") or nm.contains("Mural_") or nm.contains("Classroom_") or nm.contains("Lobby_Ethos") or nm.contains("Door_") or nm.contains("Vending_Front_") or nm.contains("Bulletin_Face_"):
 				bm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 				bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+				mat_cache[cache_key] = bm
+				continue
+
+			if OS.has_feature("android") or OS.get_name() == "Android":
+				# v5.0.1 Android: keep the imported BaseMaterial3D for campus meshes.
+				# The custom wet-PBR ShaderMaterial replacement is the layer that
+				# rendered buildings invisible on the Mobile renderer; the apron
+				# (same shader, no textures/vertex-color) still uses it.
+				bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+				bm.vertex_color_use_as_albedo = true
+				bm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+				if bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA and bm.albedo_color.a >= 0.99:
+					bm.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 				mat_cache[cache_key] = bm
 				continue
 
