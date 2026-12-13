@@ -7,11 +7,12 @@ class_name CharacterVisual
 ##   1 = "JK水手喵宝少女" (res://assets/hero_jk_girl.glb — sailor collar double crimson stripes + Hachiware cat charm)
 ##   2 = "经典校园漫游者" (procedural articulated StudentAvatar fallback)
 
-const HERO_NAMES := ["蓝光冬装校服少女", "JK水手服喵宝少女", "蓝光冬装运动男生", "经典校园漫游者"]
+const HERO_NAMES := ["蓝光冬装校服少女", "JK水手服喵宝少女", "蓝光冬装运动男生", "汤米 · 罪城夏威夷花衬衫", "经典校园漫游者"]
 const HERO_PATHS := [
 	"res://assets/hero_languang_girl.glb",
 	"res://assets/hero_jk_girl.glb",
 	"res://assets/hero_boy_uniform.glb",
+	"res://assets/hero_vice_tommy.glb",
 	""
 ]
 
@@ -36,6 +37,27 @@ var _base_torso_pos := Vector3(0.0, 0.86, 0.0)
 func setup_hero(idx: int, companion_mode: bool = false) -> void:
 	is_companion = companion_mode
 	set_variant(idx)
+	_ensure_contact_shadow()
+
+
+func _ensure_contact_shadow() -> void:
+	if find_child("HeroContactShadow", false, false) != null:
+		return
+	var disc := MeshInstance3D.new()
+	disc.name = "HeroContactShadow"
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.38
+	cm.bottom_radius = 0.38
+	cm.height = 0.015
+	disc.mesh = cm
+	disc.position = Vector3(0.0, 0.015, 0.0)
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.04, 0.05, 0.07, 0.38)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	disc.material_override = mat
+	add_child(disc)
 
 
 func cycle_variant() -> int:

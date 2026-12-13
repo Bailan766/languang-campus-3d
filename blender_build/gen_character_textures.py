@@ -352,6 +352,83 @@ def make_track_pants_texture(path: Path) -> None:
     Image.fromarray(rgb, "RGB").save(path, "PNG")
 
 
+def make_tommy_hawaiian_shirt(path: Path) -> None:
+    """2048x2048 GTA Vice City iconic Tommy Vercetti turquoise Hawaiian palm-leaf shirt."""
+    w = h = 2048
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    u = xx / w
+    v = 1.0 - (yy / h)
+    weave = (np.sin(u * math.pi * 420.0) * np.sin(v * math.pi * 420.0)) * 3.0
+
+    # Vice City vibrant coastal teal base
+    r = np.full((h, w), 28.0, dtype=np.float32) + weave
+    g = np.full((h, w), 162.0, dtype=np.float32) + weave
+    b = np.full((h, w), 192.0, dtype=np.float32) + weave
+
+    # Open V-neck collar revealing skin/chest triangle at front center (u=0.50, v>0.64)
+    du = np.abs(u - 0.50)
+    open_v = (du < (v - 0.62) * 0.34) & (v > 0.62)
+    r = np.where(open_v, 232.0, r)
+    g = np.where(open_v, 198.0, g)
+    b = np.where(open_v, 174.0, b)
+
+    # Lapel collar border highlight
+    lapel = (np.abs(du - (v - 0.60) * 0.36) < 0.018) & (v > 0.60) & (~open_v)
+    r = np.where(lapel, 44.0, r)
+    g = np.where(lapel, 188.0, g)
+    b = np.where(lapel, 214.0, b)
+
+    rgb = np.stack([r, g, b], axis=-1).clip(0, 255).astype(np.uint8)
+    img = Image.fromarray(rgb, "RGB")
+    draw = ImageDraw.Draw(img, "RGBA")
+
+    # Draw stylized deep-navy & crisp-white tropical palm fronds scattered in a clean repeating pattern
+    rng = np.random.default_rng(1986)
+    for _ in range(38):
+        cx = float(rng.uniform(0.05, 0.95)) * w
+        cy = float(rng.uniform(0.08, 0.90)) * h
+        if abs(cx / w - 0.50) < 0.08 and cy / h < 0.38:
+            continue
+        pal_col = (14, 58, 92, 220) if rng.random() < 0.62 else (238, 248, 252, 210)
+        sz = float(rng.uniform(75.0, 125.0))
+        base_ang = float(rng.uniform(0, math.tau))
+        for fi in range(7):
+            ang = base_ang + (fi - 3) * 0.38
+            ex = cx + math.cos(ang) * sz
+            ey = cy + math.sin(ang) * sz
+            px_l = cx + math.cos(ang + 1.57) * 14.0
+            py_l = cy + math.sin(ang + 1.57) * 14.0
+            px_r = cx + math.cos(ang - 1.57) * 14.0
+            py_r = cy + math.sin(ang - 1.57) * 14.0
+            draw.polygon([(cx, cy), (px_l, py_l), (ex, ey), (px_r, py_r)], fill=pal_col)
+
+    # Center placket buttons below V-neck
+    for bv in (0.56, 0.44, 0.32, 0.20):
+        bx = 0.50 * w
+        by = (1.0 - bv) * h
+        draw.ellipse([bx - 10, by - 10, bx + 10, by + 10], fill=(240, 236, 224, 255), outline=(36, 98, 120, 255), width=2)
+
+    img.save(path, "PNG")
+
+
+def make_denim_jeans_texture(path: Path) -> None:
+    """512x512 classic blue denim weave texture."""
+    w = h = 512
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    u = xx / w
+    v = 1.0 - (yy / h)
+    twill = np.sin((u + v) * math.pi * 240.0) * 5.0
+    r = np.full((h, w), 36.0, dtype=np.float32) + twill
+    g = np.full((h, w), 62.0, dtype=np.float32) + twill
+    b = np.full((h, w), 108.0, dtype=np.float32) + twill
+    seam = (np.abs(u - 0.25) < 0.008) | (np.abs(u - 0.75) < 0.008)
+    r = np.where(seam, 54.0, r)
+    g = np.where(seam, 84.0, g)
+    b = np.where(seam, 136.0, b)
+    rgb = np.stack([r, g, b], axis=-1).clip(0, 255).astype(np.uint8)
+    Image.fromarray(rgb, "RGB").save(path, "PNG")
+
+
 def make_license_plate(path: Path) -> None:
     w, h = 512, 160
     im = Image.new("RGB", (w, h), (18, 66, 152))
@@ -370,8 +447,10 @@ def main() -> None:
     make_track_pants_texture(OUT_DIR / "pants_languang.png")
     make_jk_sailor_uniform(OUT_DIR / "uniform_jk_sailor.png")
     make_plush_cat_texture(OUT_DIR / "plush_cat.png")
+    make_tommy_hawaiian_shirt(OUT_DIR / "tex_tommy_shirt.png")
+    make_denim_jeans_texture(OUT_DIR / "pants_denim.png")
     make_license_plate(OUT_DIR / "license_plate.png")
-    print(f"Generated 9 HD character & plate textures in {OUT_DIR}")
+    print(f"Generated 11 HD character & plate textures in {OUT_DIR}")
 
 
 if __name__ == "__main__":

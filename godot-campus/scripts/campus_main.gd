@@ -67,15 +67,21 @@ var touch_hud: MobileTouchHud
 var rpg: GtaRpgSystem
 var radio: GtaRadio
 var gta_menu: GtaMenuOverlay
+var input_binder: InputBinder
+var vice: ViceCitySystem
+var layout_editor: UiLayoutEditor
 
 var pbr_shader: Shader
 var foliage_shader: Shader
 var interior_tex: Texture2D
+var detail_tex: Texture2D
+var sky_panoramas: Dictionary = {}
 var mat_cache: Dictionary = {}
 
-# Lighting & Weather state
-var lighting_idx: int = 2      # 0=Overcast, 1=CS2 Sun, 2=Pink-Violet Dusk (v5.0.3 default), 3=Evening Self-Study Night
-var quality_idx: int = 0       # 0=dGPU 60+ CS2 High, 1=Ultra Photo (SSIL+VolFog), 2=Esports Fast
+# Lighting & Weather state (v6.0.0: 6 photoreal + Vice City presets, default 0 = Real Sunny Panorama)
+var lighting_idx: int = 0
+var quality_idx: int = 0       # 0=Smart Balanced, 1=Ultra Photo, 2=Fast SoC Esports
+var photo_filter_idx: int = 0  # 0=Natural, 1=Warm Film, 2=Vice 80s, 3=B&W
 var wet_rain: bool = false
 var autumn_season: bool = false
 var wet_val: float = 0.0
@@ -86,7 +92,6 @@ var user_settings: Dictionary = {}  # v5.0.3: ui_scale + volumes, see game_setti
 
 
 func _ready() -> void:
-	# v5.0.3: restore persisted UI scale / volumes before any audio starts.
 	user_settings = GameSettings.load_all()
 	GameSettings.apply_volumes(
 		float(user_settings["master_volume"]),
@@ -99,13 +104,19 @@ func _ready() -> void:
 	foliage_shader = load("res://shaders/foliage_wind.gdshader")
 	if ResourceLoader.exists("res://assets/interior_room_atlas.png"):
 		interior_tex = load("res://assets/interior_room_atlas.png")
+	if ResourceLoader.exists("res://assets/detail_noise.png"):
+		detail_tex = load("res://assets/detail_noise.png")
 
+	is_mobile = OS.has_feature("android") or OS.get_name() == "Android"
 	_setup_environment()
 	_load_campus_and_trees()
 	_setup_night_lights_and_rain()
 	_setup_dusk_streetscape()
+	if is_mobile and leaf_particles:
+		leaf_particles.emitting = false
 
-	is_mobile = OS.has_feature("android") or OS.get_name() == "Android"
+	input_binder = InputBinder.new()
+	add_child(input_binder)
 
 	camera = Camera3D.new()
 	camera.fov = 62.0
@@ -123,6 +134,7 @@ func _ready() -> void:
 	add_child(companion_hero)
 
 	rig = CameraRig.new()
+	rig.binder_ref = input_binder
 	if is_mobile:
 		rig.perspective = "3p"
 	add_child(rig)
@@ -138,17 +150,19 @@ func _ready() -> void:
 
 	vehicles = VehicleSystem.new()
 	add_child(vehicles)
-	vehicles.setup_vehicles(Callable(self, "_px_to_world"), Callable(self, "_analytic_ground"))
+	vehicles.setup_vehicles(Callable(self, "_px_to_world"), Callable(self, "_analytic_ground"), input_binder)
 	vehicles.horn_honked.connect(func(_pos: Vector3) -> void:
 		audio.play_sfx("bell", -1.0, 1.38)
 		if rpg: rpg.add_heat(28.0, "广场鸣笛扰民")
 	)
 	vehicles.nitro_started.connect(func() -> void: audio.play_sfx("nitro_whoosh", -2.0, 1.0))
+	vehicles.launch_boost_triggered.connect(func() -> void: hud.show_toast("LAUNCH CONTROL! 弹射起步成功!"))
+	vehicles.time_attack_update.connect(func(msg: String) -> void: hud.show_toast(msg))
 	vehicles.drift_points_earned.connect(func(pts: int, combo: int) -> void:
 		missions.add_drift_score(pts)
 		if rpg:
 			rpg.driving_skill = minf(100.0, rpg.driving_skill + 0.15)
-			if combo >= 3: rpg.add_cash(10, false)
+			if combo >= 3: rpg.add_cash(15, false)
 	)
 	vehicles.speeding_alert.connect(func(kmh: int) -> void:
 		if rpg: rpg.add_heat(55.0, "校内飙车 %d KM/H" % kmh)
@@ -158,6 +172,16 @@ func _ready() -> void:
 	add_child(rpg)
 	rpg.setup_rpg(Callable(self, "_px_to_world"), Callable(self, "_analytic_ground"), audio)
 	rpg.status_toast.connect(func(txt: String) -> void: hud.show_toast(txt))
+
+	vice = ViceCitySystem.new()
+	add_child(vice)
+	vice.setup_vice_city(Callable(self, "_px_to_world"), Callable(self, "_analytic_ground"))
+	vice.status_toast.connect(func(txt: String) -> void: hud.show_toast(txt))
+	vice.lighting_override_requested.connect(func(li: int) -> void:
+		_apply_lighting(li)
+		if vice.vice_mode_enabled and radio.station_idx == 0:
+			radio.set_station(5)
+	)
 
 	radio = GtaRadio.new()
 	add_child(radio)
@@ -174,6 +198,7 @@ func _ready() -> void:
 		hud.show_toast(txt)
 		if win:
 			audio.play_sfx("discover_chime", -2.0, 1.0)
+			vice.show_classic_banner("MISSION PASSED!", txt, Color(1.0, 0.86, 0.24), 3.0)
 		if rew > 0 and rpg:
 			rpg.add_cash(rew, true)
 			rpg.respect += 15
@@ -183,10 +208,16 @@ func _ready() -> void:
 	add_child(aerial)
 	aerial.setup(_load_aerial_shots(), uniform_scale)
 
+	perf = PerfMonitor.new()
+	add_child(perf)
+	perf.set_fps_cap(1)
+
 	hud = RadarHud.new()
 	add_child(hud)
 	hud.setup(SPAWNS, layout_data.get("blocks", {}), origin_px, m_per_px)
 	hud.spawn_selected.connect(func(idx: int): _teleport_to(idx))
+	hud.menu_requested.connect(Callable(self, "_toggle_gta_menu"))
+	hud.quick_action_triggered.connect(Callable(self, "_handle_quick_action"))
 	interactions.discovery_updated.connect(func(_c: int, _t: int, msg: String) -> void:
 		hud.show_toast(msg)
 		if rpg: rpg.add_cash(50, true)
@@ -194,7 +225,8 @@ func _ready() -> void:
 
 	gta_menu = GtaMenuOverlay.new()
 	add_child(gta_menu)
-	gta_menu.setup_menu(layout_data.get("blocks", {}), origin_px, m_per_px)
+	gta_menu.setup_menu(layout_data.get("blocks", {}), origin_px, m_per_px, input_binder, vice, perf)
+	gta_menu.pedal_mode_enabled = input_binder.driving_pedal_mode
 	gta_menu.close_requested.connect(func() -> void: _set_mouse_capture(not is_mobile and not touch_hud.active_enabled))
 	gta_menu.gps_waypoint_set.connect(func(wp: Vector3) -> void:
 		wp.y = _analytic_ground(wp.x, wp.z)
@@ -204,6 +236,7 @@ func _ready() -> void:
 		var vn: String = vehicles.spawn_vehicle_near(idx, rig.player_pos, rig.char_yaw, Callable(self, "_analytic_ground"))
 		hud.show_toast("已为您召唤载具: " + vn)
 	)
+	gta_menu.repaint_vehicle_requested.connect(func(pi: int) -> void: vice.repaint_from_menu(pi, vehicles))
 	gta_menu.select_hero_requested.connect(func(hidx: int) -> void:
 		player_hero.set_variant(hidx)
 		if rig.perspective == "1p" and not vehicles.is_driving():
@@ -212,35 +245,58 @@ func _ready() -> void:
 		hud.show_toast("角色切换为: " + player_hero.get_variant_name())
 	)
 	gta_menu.toggle_companion_requested.connect(Callable(self, "_toggle_companion"))
+	gta_menu.toggle_vice_mode_requested.connect(func() -> void: vice.set_vice_mode(not vice.vice_mode_enabled, true))
 	gta_menu.toggle_quality_requested.connect(func(qi: int) -> void:
 		_apply_quality(qi)
-		hud.show_toast("性能画质档案已切换至档位 " + str(qi))
+		hud.show_toast("画质档案已切换至档位 " + str(qi))
 	)
-	gta_menu.toggle_lighting_requested.connect(func(_li: int) -> void: _apply_lighting(lighting_idx + 1))
+	gta_menu.toggle_lighting_requested.connect(func(li: int) -> void:
+		_apply_lighting(lighting_idx + 1 if li < 0 else li)
+	)
 	gta_menu.cheat_action_requested.connect(Callable(self, "_handle_cheat"))
+	gta_menu.open_touch_editor_requested.connect(Callable(self, "_open_touch_layout_editor"))
+	gta_menu.compat_mode_toggled.connect(func(on: bool) -> void:
+		perf.compat_fast_mode = on
+		_apply_quality(quality_idx)
+		hud.show_toast("极速兼容降载模式: " + ("开启" if on else "关闭"))
+	)
+	gta_menu.fps_cap_changed.connect(func(cidx: int) -> void:
+		perf.set_fps_cap(cidx)
+		hud.show_toast("目标帧率上限已调整为 %d FPS" % Engine.max_fps)
+	)
+	gta_menu.pedal_mode_toggled.connect(func(on: bool) -> void:
+		touch_hud.driving_pedal_mode = on
+		input_binder.set_touch_layout(input_binder.touch_layout, on)
+		hud.show_toast("Veloce 驾车双踏板模式: " + ("开启" if on else "关闭"))
+	)
 
 	touch_hud = MobileTouchHud.new()
 	add_child(touch_hud)
 	touch_hud.interact_pressed.connect(Callable(self, "_handle_interact"))
 	touch_hud.horn_pressed.connect(func() -> void: vehicles.trigger_horn())
-	touch_hud.outfit_pressed.connect(Callable(self, "_cycle_outfit"))
-	touch_hud.companion_pressed.connect(Callable(self, "_toggle_companion"))
 	touch_hud.perspective_pressed.connect(Callable(self, "_toggle_perspective"))
-	touch_hud.mission_pressed.connect(Callable(self, "_cycle_mission"))
-	touch_hud.lighting_pressed.connect(func() -> void: _apply_lighting(lighting_idx + 1))
-	touch_hud.aerial_pressed.connect(Callable(self, "_toggle_aerial"))
-	touch_hud.menu_pressed.connect(Callable(self, "_toggle_gta_menu"))
-	touch_hud.radio_pressed.connect(func() -> void: radio.cycle_station())
-	# v5.0.3: settings sliders live in the GTA menu; apply + persist live.
+	touch_hud.vehicle_cam_pressed.connect(func() -> void:
+		var cname: String = vehicles.cycle_cam_mode()
+		hud.show_toast("车载机位: " + cname)
+	)
 	touch_hud.apply_ui_scale(float(user_settings["ui_scale"]))
+	_apply_saved_touch_layout()
 	gta_menu.set_settings_values(user_settings)
 	gta_menu.settings_changed.connect(Callable(self, "_on_settings_changed"))
 
-	perf = PerfMonitor.new()
-	add_child(perf)
+	layout_editor = UiLayoutEditor.new()
+	add_child(layout_editor)
+	layout_editor.setup_editor()
+	layout_editor.editor_saved.connect(func(ld: Dictionary, ped: bool) -> void:
+		input_binder.set_touch_layout(ld, ped)
+		if gta_menu: gta_menu.pedal_mode_enabled = ped
+		_apply_saved_touch_layout()
+		hud.show_toast("自定义键位布局已保存并生效!")
+	)
+	layout_editor.editor_closed.connect(func() -> void: _set_mouse_capture(not is_mobile and not touch_hud.active_enabled))
 
-	_apply_lighting(2)  # v5.0.3 default: low-poly pink-violet dusk
-	_apply_quality(2 if is_mobile else 0)
+	_apply_lighting(4 if vice.vice_mode_enabled else 0)
+	_apply_quality(2 if (is_mobile and (perf.soc_family == "dimensity" or perf.soc_family == "kirin")) else 0)
 	_teleport_to(0)
 	_set_mouse_capture(not is_mobile)
 
@@ -340,35 +396,39 @@ func _setup_environment() -> void:
 	var sky := sky_res
 	sky_mat = ProceduralSkyMaterial.new()
 	sky.sky_material = sky_mat
-	var dusk_shader: Shader = load("res://shaders/dusk_sky.gdshader")
-	if dusk_shader:
-		dusk_sky_mat = ShaderMaterial.new()
-		dusk_sky_mat.shader = dusk_shader
+	for variant in ["day", "sunset", "night"]:
+		var spath: String = "res://assets/sky_%s_2k.jpg" % variant
+		if ResourceLoader.exists(spath):
+			var tex: Texture2D = load(spath)
+			if tex:
+				var pm := PanoramaSkyMaterial.new()
+				pm.panorama = tex
+				sky_panoramas[variant] = pm
 	env_res.background_mode = Environment.BG_SKY
 	env_res.sky = sky
 	env_res.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env_res.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
-	env_res.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env_res.ssao_enabled = true
+	env_res.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env_res.ssao_enabled = not is_mobile
 	env_res.ssao_radius = 1.4
-	env_res.ssao_intensity = 1.65
+	env_res.ssao_intensity = 1.55
 	env_res.ssao_power = 1.35
 	env_res.ssil_enabled = false
 	env_res.ssil_radius = 5.0
 	env_res.ssil_intensity = 0.75
 	env_res.ssr_enabled = false
 	env_res.ssr_max_steps = 36
-	env_res.glow_enabled = true
-	env_res.glow_intensity = 0.55
-	env_res.glow_bloom = 0.16
-	env_res.glow_hdr_threshold = 0.92
+	env_res.glow_enabled = not is_mobile
+	env_res.glow_intensity = 0.42
+	env_res.glow_bloom = 0.12
+	env_res.glow_hdr_threshold = 0.96
 	env_res.volumetric_fog_enabled = false
 	env_res.volumetric_fog_density = 0.0018
 	env_res.volumetric_fog_length = 380.0
 	env_res.fog_enabled = true
 	env_res.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env_res.fog_density = 0.00035
+	env_res.fog_density = 0.00024
 	env_res.adjustment_enabled = true
 
 	world_env.environment = env_res
@@ -376,11 +436,11 @@ func _setup_environment() -> void:
 
 	sun = DirectionalLight3D.new()
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = 220.0
-	sun.directional_shadow_blend_splits = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if is_mobile else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_max_distance = 165.0 if is_mobile else 220.0
+	sun.directional_shadow_blend_splits = not is_mobile
 	sun.shadow_bias = 0.03
-	sun.shadow_normal_bias = 1.2
+	sun.shadow_normal_bias = 1.15
 	add_child(sun)
 
 
@@ -423,20 +483,27 @@ func _load_campus_and_trees() -> void:
 		flag_mi.material_override = fm
 	add_child(flag_mi)
 
-	# Horizon natural apron (converted to wet PBR shader so rain puddles extend seamlessly)
+	# Horizon natural apron
 	var apron := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(3600.0, 3600.0)
 	apron.mesh = pm
 	apron.position = Vector3(0.0, -0.32, 0.0)
-	if pbr_shader:
+	if not is_mobile and pbr_shader:
 		var sm := ShaderMaterial.new()
 		sm.shader = pbr_shader
-		sm.set_shader_parameter("albedo_tint", Color(0.36, 0.34, 0.44))
-		sm.set_shader_parameter("roughness_val", 0.55)
-		sm.set_shader_parameter("is_ground", true)
-		sm.set_shader_parameter("ao_strength", 0.0)
+		sm.set_shader_parameter("has_albedo", false)
+		sm.set_shader_parameter("has_detail", detail_tex != null)
+		if detail_tex: sm.set_shader_parameter("detail_tex", detail_tex)
+		sm.set_shader_parameter("tint_color", Color(0.28, 0.34, 0.28))
+		sm.set_shader_parameter("rough_val", 0.90)
+		sm.set_shader_parameter("wet_susceptibility", 0.75)
 		apron.material_override = sm
+	else:
+		var am := StandardMaterial3D.new()
+		am.albedo_color = Color(0.28, 0.34, 0.28)
+		am.roughness = 0.92
+		apron.material_override = am
 	add_child(apron)
 
 	# 4x4 Frustum-Culled 698 Scanned Trees via MultiMeshInstance3D + GPU Wind Shader
@@ -652,12 +719,7 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 				continue
 
 			if OS.has_feature("android") or OS.get_name() == "Android":
-				# v5.0.1 Android: keep the imported BaseMaterial3D for campus meshes.
-				# The custom wet-PBR ShaderMaterial replacement is the layer that
-				# rendered buildings invisible on the Mobile renderer; the apron
-				# (same shader, no textures/vertex-color) still uses it.
-				# v5.0.3: keep model + textures, only dusk atmosphere tweaks
-				# (no shader swap, so the v5.0.1 Android fix holds).
+				# v5.0.1 Android protection: NEVER swap campus BaseMaterial3D for custom shader!
 				_stylize_flat_material(bm, nm)
 				mat_cache[cache_key] = bm
 				continue
@@ -670,32 +732,31 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 				sm.set_shader_parameter("has_normal", bm.normal_texture != null)
 				if bm.normal_texture:
 					sm.set_shader_parameter("normal_tex", bm.normal_texture)
-					sm.set_shader_parameter("normal_scale", bm.normal_scale)
+					sm.set_shader_parameter("normal_strength", clampf(bm.normal_scale * 0.55, 0.15, 0.85))
 				sm.set_shader_parameter("has_rough", bm.roughness_texture != null)
 				if bm.roughness_texture: sm.set_shader_parameter("rough_tex", bm.roughness_texture)
-				sm.set_shader_parameter("albedo_tint", bm.albedo_color)
-				sm.set_shader_parameter("roughness_val", bm.roughness)
-				sm.set_shader_parameter("metallic_val", bm.metallic)
+				sm.set_shader_parameter("has_detail", detail_tex != null)
+				if detail_tex: sm.set_shader_parameter("detail_tex", detail_tex)
+				sm.set_shader_parameter("tint_color", bm.albedo_color)
+				sm.set_shader_parameter("rough_val", bm.roughness)
+				sm.set_shader_parameter("metal_val", bm.metallic)
+				var low_nm := nm.to_lower()
+				var wet_s: float = 0.90 if (low_nm.contains("road") or low_nm.contains("pave") or low_nm.contains("terrace") or low_nm.contains("court")) else 0.12
+				sm.set_shader_parameter("wet_susceptibility", wet_s)
+				sm.set_shader_parameter("detail_strength", 0.26 if wet_s > 0.5 else 0.18)
 				if bm.emission_enabled:
 					sm.set_shader_parameter("base_emission", bm.emission_energy_multiplier)
 					sm.set_shader_parameter("emission_color", Vector3(bm.emission.r, bm.emission.g, bm.emission.b))
-				# Strict match: ONLY 'glass' (fixes Bug #3 where painted blue pillars & aqua sports roof glowed at night!)
-				var is_glass_mat := nm.to_lower().contains("glass")
+				var is_glass_mat := low_nm.contains("glass")
 				sm.set_shader_parameter("is_glass", is_glass_mat)
 				sm.set_shader_parameter("is_lamp_bulb", nm.contains("LampBulb") or nm.contains("InteriorLight"))
-				if is_glass_mat and interior_tex:
-					sm.set_shader_parameter("has_interior", true)
-					sm.set_shader_parameter("interior_tex", interior_tex)
 				mat_cache[cache_key] = sm
 				mesh.surface_set_material(s, sm)
 	for child in node.get_children():
 		_upgrade_materials(child, is_tree)
 
 
-## v5.0.3 dusk atmosphere on the EXISTING models/textures (user confirmed:
-## anime-style lighting over the current 3D models, no low-poly rebuild,
-## no texture removal). Only: culling safety, warm emissive windows/lamps,
-## and damp reflective ground surfaces.
+## v6.0.0: Authentic photorealistic native BaseMaterial3D tuning for Android Mobile (zero fake pink gloss, preserves v5.0.1 visibility!).
 func _stylize_flat_material(bm: BaseMaterial3D, nm: String) -> void:
 	bm.cull_mode = BaseMaterial3D.CULL_DISABLED
 	bm.vertex_color_use_as_albedo = true
@@ -703,20 +764,28 @@ func _stylize_flat_material(bm: BaseMaterial3D, nm: String) -> void:
 	if bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA and bm.albedo_color.a >= 0.99:
 		bm.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 	var low := nm.to_lower()
-	# Damp ground: lower roughness + sky reflection for the pink sheen.
 	if low.contains("road") or low.contains("soil"):
-		bm.roughness = 0.24
-		bm.metallic = 0.32
+		bm.roughness = 0.88
+		bm.metallic = 0.0
 	elif low.contains("pave") or low.contains("terrace") or low.contains("slab"):
-		bm.roughness = 0.30
-		bm.metallic = 0.28
-	# Warm lit windows / lamps at dusk (energy driven by _apply_lighting).
+		bm.roughness = 0.82
+		bm.metallic = 0.0
+	elif low.contains("glass"):
+		bm.roughness = 0.06
+		bm.metallic = 0.35
+		bm.clearcoat_enabled = true
+		bm.clearcoat = 1.0
+	if detail_tex and not (low.contains("glass") or low.contains("lampbulb")):
+		bm.detail_enabled = true
+		bm.detail_albedo = detail_tex
+		bm.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+		bm.detail_uv_layer = BaseMaterial3D.DETAIL_UV_1
 	if low.contains("glass") or low.contains("lampbulb") or low.contains("interiorlight") or low.contains("lantern"):
 		bm.emission_enabled = true
-		bm.emission = Color(1.0, 0.72, 0.38) if not low.contains("lantern") else Color(1.0, 0.30, 0.18)
-		bm.emission_energy_multiplier = 0.25
+		bm.emission = Color(1.0, 0.82, 0.56) if not low.contains("lantern") else Color(1.0, 0.30, 0.18)
+		bm.emission_energy_multiplier = 0.08
 		glow_mats.append(bm)
-		glow_base.append(2.6 if low.contains("lampbulb") else 1.5)
+		glow_base.append(2.6 if low.contains("lampbulb") else 1.2)
 
 
 func _collect_meshes(node: Node, out_list: Array[Mesh]) -> void:
@@ -989,224 +1058,137 @@ func _setup_dusk_streetscape() -> void:
 		_add_lamp_glow(bulb.position, 4.2)
 	add_child(_merged_mesh(lverts, lnorms, dark))
 
-	# Low residential row + small shop south of the avenue, warm windows.
-	var win_mat := StandardMaterial3D.new()
-	win_mat.albedo_color = Color(1.0, 0.78, 0.48)
-	win_mat.emission_enabled = true
-	win_mat.emission = Color(1.0, 0.72, 0.38)
-	win_mat.emission_energy_multiplier = 0.25
-	glow_mats.append(win_mat)
-	glow_base.append(2.0)
-	var wverts := PackedVector3Array()
-	var wnorms := PackedVector3Array()
-	var house_cols := [Color(0.55, 0.52, 0.66), Color(0.66, 0.56, 0.62), Color(0.48, 0.52, 0.68),
-		Color(0.70, 0.62, 0.60), Color(0.52, 0.58, 0.64), Color(0.62, 0.54, 0.70)]
-	for i in range(6):
-		var hx := 240.0 + float(i) * 215.0
-		var hb := _px_to_world(hx, 1235.0)
-		var hw := 34.0 + float(i % 3) * 7.0
-		var hh := 9.0 + float(i % 2) * 4.5
-		var house := MeshInstance3D.new()
-		var bm2 := BoxMesh.new()
-		bm2.size = Vector3(hw, hh, 16.0)
-		house.mesh = bm2
-		house.position = Vector3(hb.x, hh * 0.5, hb.z)
-		var hm := StandardMaterial3D.new()
-		hm.albedo_color = house_cols[i]
-		hm.roughness = 0.92
-		hm.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
-		house.material_override = hm
-		house.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(house)
-		# Flat roof slab + lit windows on the avenue-facing side.
-		var roof := MeshInstance3D.new()
-		var rm := BoxMesh.new()
-		rm.size = Vector3(hw + 1.2, 0.5, 17.2)
-		roof.mesh = rm
-		roof.position = Vector3(hb.x, hh + 0.25, hb.z)
-		var rmat := StandardMaterial3D.new()
-		rmat.albedo_color = Color(0.30, 0.26, 0.40)
-		rmat.roughness = 0.9
-		roof.material_override = rmat
-		roof.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(roof)
-		for fx in range(4):
-			for fy in range(2):
-				if (i * 7 + fx * 3 + fy) % 3 == 0:
-					continue
-				var wx := hb.x - hw * 0.36 + float(fx) * hw * 0.24
-				var wy := 2.6 + float(fy) * 3.6
-				if wy > hh - 1.2:
-					continue
-				var wz := hb.z - 8.06
-				_quad(wverts, wnorms, Vector3(wx - 1.0, wy - 0.8, wz), Vector3(wx + 1.0, wy - 0.8, wz),
-					Vector3(wx + 1.0, wy + 0.8, wz), Vector3(wx - 1.0, wy + 0.8, wz))
-	# Small shop with awning + teal sign board near the gate approach.
-	var sb := _px_to_world(1330.0, 1218.0)
-	var shop := MeshInstance3D.new()
-	var sbm := BoxMesh.new()
-	sbm.size = Vector3(26.0, 5.2, 13.0)
-	shop.mesh = sbm
-	shop.position = Vector3(sb.x, 2.6, sb.z)
-	var smat := StandardMaterial3D.new()
-	smat.albedo_color = Color(0.72, 0.66, 0.62)
-	smat.roughness = 0.9
-	smat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
-	shop.material_override = smat
-	shop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(shop)
-	var awning := MeshInstance3D.new()
-	var awm := BoxMesh.new()
-	awm.size = Vector3(27.0, 0.25, 4.2)
-	awning.mesh = awm
-	awning.position = Vector3(sb.x, 4.1, sb.z - 8.2)
-	awning.rotation_degrees = Vector3(-14.0, 0, 0)
-	var awmat := StandardMaterial3D.new()
-	awmat.albedo_color = Color(0.85, 0.30, 0.32)
-	awmat.roughness = 0.85
-	awning.material_override = awmat
-	awning.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(awning)
-	var sign := MeshInstance3D.new()
-	var sgm := BoxMesh.new()
-	sgm.size = Vector3(16.0, 1.7, 0.3)
-	sign.mesh = sgm
-	sign.position = Vector3(sb.x, 5.9, sb.z - 6.4)
-	var sgmat := StandardMaterial3D.new()
-	sgmat.albedo_color = Color(0.05, 0.42, 0.48)
-	sgmat.emission_enabled = true
-	sgmat.emission = Color(0.10, 0.65, 0.70)
-	sgmat.emission_energy_multiplier = 0.25
-	glow_mats.append(sgmat)
-	glow_base.append(1.1)
-	sign.material_override = sgmat
-	sign.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(sign)
-	# Shopfront warm glass strip.
-	_quad(wverts, wnorms, Vector3(sb.x - 10.0, 0.5, sb.z - 6.56), Vector3(sb.x + 10.0, 0.5, sb.z - 6.56),
-		Vector3(sb.x + 10.0, 3.3, sb.z - 6.56), Vector3(sb.x - 10.0, 3.3, sb.z - 6.56))
-	add_child(_merged_mesh(wverts, wnorms, win_mat))
-
 
 func _apply_lighting(idx: int) -> void:
-	lighting_idx = idx % 4
-	var is_dusk := (lighting_idx == 2)
-	var is_night := (lighting_idx == 3)
-	# Street lamps, halos and warm windows come on at dusk, full at night.
-	var glow_amt := 1.0 if is_night else (0.72 if is_dusk else 0.06)
+	lighting_idx = posmod(idx, 6)
+	var is_dusk: bool = (lighting_idx == 2 or lighting_idx == 4)
+	var is_night: bool = (lighting_idx == 3 or lighting_idx == 5)
+	var is_vice_grade: bool = (lighting_idx == 4 or lighting_idx == 5)
+	var glow_amt: float = 1.0 if is_night else (0.72 if is_dusk else 0.05)
 	for i in range(night_lights.size()):
 		night_lights[i].visible = is_dusk or is_night
-		night_lights[i].light_energy = night_light_base[i] * (1.0 if is_night else 0.75)
+		night_lights[i].light_energy = night_light_base[i] * (1.0 if is_night else 0.72)
 	for sp in lamp_glows:
 		sp.visible = is_dusk or is_night
-		sp.modulate.a = 0.85 if is_night else 0.62
+		sp.modulate.a = 0.85 if is_night else 0.58
 	for i in range(glow_mats.size()):
-		glow_mats[i].emission_energy_multiplier = 0.12 + glow_base[i] * glow_amt
-	RenderingServer.global_shader_parameter_set("campus_dusk", 1.0 if is_dusk else (0.75 if is_night else 0.25))
+		glow_mats[i].emission_energy_multiplier = 0.08 + glow_base[i] * glow_amt
 
 	if lighting_idx == 0:
-		# 0: Documentary Overcast Soft Daylight (low-poly grade stays mild)
+		# 0: Photorealistic Real Sunny Sky Panorama (v6.0.0 default)
+		sky_res.sky_material = sky_panoramas.get("day", sky_mat)
+		if sky_res.sky_material == sky_mat:
+			sky_mat.sky_top_color = Color(0.22, 0.50, 0.88)
+			sky_mat.sky_horizon_color = Color(0.76, 0.87, 0.96)
+		env_res.ambient_light_sky_contribution = 0.88
+		env_res.ambient_light_energy = 0.96
+		env_res.tonemap_exposure = 1.00
+		env_res.fog_light_color = Color(0.76, 0.85, 0.94)
+		env_res.fog_density = 0.00022
+		env_res.adjustment_contrast = 1.06
+		env_res.adjustment_saturation = 1.08
+		sun.light_color = Color(1.0, 0.98, 0.95)
+		sun.light_energy = 2.25
+		sun.rotation_degrees = Vector3(-46.0, -40.0, 0.0)
+	elif lighting_idx == 1:
+		# 1: Documentary Overcast Soft Daylight
 		sky_res.sky_material = sky_mat
 		sky_mat.sky_top_color = Color(0.55, 0.65, 0.80)
-		sky_mat.sky_horizon_color = Color(0.85, 0.87, 0.90)
+		sky_mat.sky_horizon_color = Color(0.84, 0.87, 0.90)
 		sky_mat.ground_horizon_color = Color(0.70, 0.72, 0.76)
 		sky_mat.ground_bottom_color = Color(0.42, 0.44, 0.48)
 		sky_mat.sky_curve = 0.22
 		env_res.ambient_light_sky_contribution = 0.92
-		env_res.ambient_light_energy = 1.02
+		env_res.ambient_light_energy = 1.00
 		env_res.tonemap_exposure = 0.98
 		env_res.fog_light_color = Color(0.80, 0.83, 0.88)
-		env_res.fog_density = 0.00036
-		env_res.adjustment_contrast = 1.05
-		env_res.adjustment_saturation = 1.12
-		sun.light_color = Color(1.0, 0.97, 0.93)
-		sun.light_energy = 1.25
+		env_res.fog_density = 0.00032
+		env_res.adjustment_contrast = 1.04
+		env_res.adjustment_saturation = 1.04
+		sun.light_color = Color(1.0, 0.97, 0.94)
+		sun.light_energy = 1.30
 		sun.rotation_degrees = Vector3(-44.0, -35.0, 0.0)
-	elif lighting_idx == 1:
-		# 1: Crisp Sunlight, saturated low-poly grade
-		sky_res.sky_material = sky_mat
-		sky_mat.sky_top_color = Color(0.20, 0.48, 0.88)
-		sky_mat.sky_horizon_color = Color(0.72, 0.86, 0.96)
-		sky_mat.ground_horizon_color = Color(0.62, 0.70, 0.74)
-		sky_mat.ground_bottom_color = Color(0.36, 0.42, 0.40)
-		sky_mat.sky_curve = 0.14
-		env_res.ambient_light_sky_contribution = 0.85
-		env_res.ambient_light_energy = 0.92
-		env_res.tonemap_exposure = 0.96
-		env_res.fog_light_color = Color(0.74, 0.84, 0.94)
-		env_res.fog_density = 0.00026
-		env_res.adjustment_contrast = 1.08
-		env_res.adjustment_saturation = 1.22
-		sun.light_color = Color(1.0, 0.98, 0.94)
-		sun.light_energy = 2.30
-		sun.rotation_degrees = Vector3(-46.0, -42.0, 0.0)
-	elif lighting_idx == 2:
-		# 2: v5.0.3 default — pink-violet sunset, deep-blue star band above,
-		# warm lamps/windows against the cool sky, damp pink ground sheen.
-		if dusk_sky_mat:
-			sky_res.sky_material = dusk_sky_mat
-			dusk_sky_mat.set_shader_parameter("horizon_color", Color(0.99, 0.46, 0.54))
-			dusk_sky_mat.set_shader_parameter("mid_color", Color(0.47, 0.31, 0.64))
-			dusk_sky_mat.set_shader_parameter("zenith_color", Color(0.035, 0.065, 0.24))
-			dusk_sky_mat.set_shader_parameter("ground_color", Color(0.18, 0.13, 0.26))
-			dusk_sky_mat.set_shader_parameter("cloud_lit_color", Color(1.0, 0.53, 0.58))
-			dusk_sky_mat.set_shader_parameter("cloud_shadow_color", Color(0.32, 0.21, 0.50))
-			dusk_sky_mat.set_shader_parameter("star_strength", 0.9)
-			dusk_sky_mat.set_shader_parameter("cloud_amount", 0.62)
-		env_res.ambient_light_sky_contribution = 0.88
-		env_res.ambient_light_energy = 0.82
+	elif lighting_idx == 2 or lighting_idx == 4:
+		# 2: Real Golden Sunset | 4: Vice City 1986 Neon Sunset
+		sky_res.sky_material = sky_panoramas.get("sunset", sky_mat)
+		env_res.ambient_light_sky_contribution = 0.86
+		env_res.ambient_light_energy = 0.85
 		env_res.tonemap_exposure = 1.04
-		env_res.fog_light_color = Color(0.72, 0.48, 0.62)
-		env_res.fog_density = 0.00042
-		env_res.adjustment_contrast = 1.06
-		env_res.adjustment_saturation = 1.22
-		sun.light_color = Color(1.0, 0.62, 0.50)
-		sun.light_energy = 1.55
-		sun.rotation_degrees = Vector3(-13.0, -78.0, 0.0)
+		env_res.fog_light_color = Color(0.88, 0.56, 0.66) if is_vice_grade else Color(0.84, 0.64, 0.52)
+		env_res.fog_density = 0.00034
+		env_res.adjustment_contrast = 1.08
+		env_res.adjustment_saturation = 1.24 if is_vice_grade else 1.12
+		sun.light_color = Color(1.0, 0.68, 0.58) if is_vice_grade else Color(1.0, 0.74, 0.50)
+		sun.light_energy = 1.68
+		sun.rotation_degrees = Vector3(-15.0, -76.0, 0.0)
 	else:
-		# 3: Evening self-study night — deep blue star sky, pink remnant at
-		# the horizon, windows and street lamps fully lit.
-		if dusk_sky_mat:
-			sky_res.sky_material = dusk_sky_mat
-			dusk_sky_mat.set_shader_parameter("horizon_color", Color(0.55, 0.28, 0.48))
-			dusk_sky_mat.set_shader_parameter("mid_color", Color(0.16, 0.14, 0.38))
-			dusk_sky_mat.set_shader_parameter("zenith_color", Color(0.012, 0.025, 0.10))
-			dusk_sky_mat.set_shader_parameter("ground_color", Color(0.05, 0.04, 0.10))
-			dusk_sky_mat.set_shader_parameter("cloud_lit_color", Color(0.62, 0.34, 0.52))
-			dusk_sky_mat.set_shader_parameter("cloud_shadow_color", Color(0.10, 0.08, 0.26))
-			dusk_sky_mat.set_shader_parameter("star_strength", 1.5)
-			dusk_sky_mat.set_shader_parameter("cloud_amount", 0.45)
+		# 3: Evening Self-Study Night | 5: Vice City 1986 Neon Night
+		sky_res.sky_material = sky_panoramas.get("night", sky_mat)
 		env_res.ambient_light_sky_contribution = 0.72
-		env_res.ambient_light_energy = 0.34
-		env_res.tonemap_exposure = 1.10
-		env_res.fog_light_color = Color(0.16, 0.13, 0.30)
-		env_res.fog_density = 0.00055
+		env_res.ambient_light_energy = 0.42 if is_vice_grade else 0.36
+		env_res.tonemap_exposure = 1.12
+		env_res.fog_light_color = Color(0.24, 0.14, 0.36) if is_vice_grade else Color(0.14, 0.16, 0.28)
+		env_res.fog_density = 0.00046
 		env_res.adjustment_contrast = 1.10
-		env_res.adjustment_saturation = 1.18
+		env_res.adjustment_saturation = 1.26 if is_vice_grade else 1.10
 		sun.light_color = Color(0.55, 0.65, 0.95)
-		sun.light_energy = 0.22
+		sun.light_energy = 0.26
 		sun.rotation_degrees = Vector3(-52.0, -30.0, 0.0)
 
 	audio.set_environment_targets(1.0 if wet_rain else 0.0, 1.0 if is_night else (0.55 if is_dusk else 0.0))
 
 
 func _apply_quality(idx: int) -> void:
-	quality_idx = idx % 3
+	quality_idx = posmod(idx, 3)
 	var vp := get_viewport()
-	if quality_idx == 0:
-		# GTX 980M Steady 60+ FPS CS2 Default: half-res SSAO + baked Ray-AO + 2-split 2048 CSM + dynamic FSR 1.0
+	var soc: String = perf.soc_family if perf else "desktop"
+	var compat: bool = perf.compat_fast_mode if perf else false
+
+	if is_mobile:
+		# Mobile profiles tuned specifically for Snapdragon / Dimensity / Kirin TBDR GPUs
+		vp.msaa_3d = Viewport.MSAA_DISABLED
+		vp.use_taa = false
+		env_res.ssao_enabled = false
+		env_res.ssil_enabled = false
+		env_res.ssr_enabled = false
+		env_res.volumetric_fog_enabled = false
+		if compat:
+			RenderingServer.directional_shadow_atlas_set_size(1024, false)
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			sun.directional_shadow_max_distance = 110.0
+			sun.shadow_enabled = false
+			env_res.glow_enabled = false
+			if leaf_particles: leaf_particles.emitting = false
+		elif soc == "dimensity" or soc == "kirin" or quality_idx == 2:
+			# Dimensity (Mali/Immortalis) & Kirin (Maleoon/Mali): cut TBDR overdraw & shadow atlas pressure
+			RenderingServer.directional_shadow_atlas_set_size(1024, false)
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			sun.directional_shadow_max_distance = 145.0
+			sun.shadow_enabled = true
+			env_res.glow_enabled = false
+			if leaf_particles: leaf_particles.emitting = false
+		else:
+			# Snapdragon Adreno high-bandwidth mobile tier
+			RenderingServer.directional_shadow_atlas_set_size(1536, true)
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			sun.directional_shadow_max_distance = 175.0
+			sun.shadow_enabled = true
+			env_res.glow_enabled = (quality_idx == 1)
+	elif quality_idx == 0:
+		# Desktop CS2 Steady 60+ FPS
 		vp.msaa_3d = Viewport.MSAA_DISABLED
 		vp.use_taa = true
 		RenderingServer.directional_shadow_atlas_set_size(2048, true)
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		sun.directional_shadow_max_distance = 165.0
+		sun.directional_shadow_max_distance = 185.0
 		env_res.ssao_enabled = true
 		env_res.ssil_enabled = false
 		env_res.ssr_enabled = wet_rain
 		env_res.volumetric_fog_enabled = false
+		env_res.glow_enabled = true
 		sun.shadow_enabled = true
 	elif quality_idx == 1:
-		# Ultra Photo / Cinematic (100% Native + 2x MSAA + 4096 4-split + SSIL + SSR + VolFog)
+		# Desktop Ultra Photo
 		vp.msaa_3d = Viewport.MSAA_2X
 		vp.use_taa = true
 		RenderingServer.directional_shadow_atlas_set_size(4096, true)
@@ -1216,18 +1198,20 @@ func _apply_quality(idx: int) -> void:
 		env_res.ssil_enabled = true
 		env_res.ssr_enabled = true
 		env_res.volumetric_fog_enabled = true
+		env_res.glow_enabled = true
 		sun.shadow_enabled = true
 	else:
-		# Esports 120+ FPS
+		# Desktop Fast Esports
 		vp.msaa_3d = Viewport.MSAA_DISABLED
 		vp.use_taa = false
 		RenderingServer.directional_shadow_atlas_set_size(1024, true)
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		sun.directional_shadow_max_distance = 100.0
+		sun.directional_shadow_max_distance = 120.0
 		env_res.ssao_enabled = false
 		env_res.ssil_enabled = false
 		env_res.ssr_enabled = false
 		env_res.volumetric_fog_enabled = false
+		env_res.glow_enabled = false
 		sun.shadow_enabled = true
 
 	if perf:
@@ -1279,10 +1263,68 @@ func _handle_interact() -> void:
 			radio.auto_tune_on_enter_vehicle()
 			hud.show_toast("已驾乘: %s [WASD驾驶 | Shift氮气 | Space漂移 | Q鸣笛 | E下车]" % str(res.get("name", "")))
 			return
+	if vice and vice.try_interact(rig.player_pos, rpg, vehicles):
+		return
 	if rpg and rpg.is_near_tuck_shop(rig.player_pos):
 		rpg.buy_tuck_snack()
 		return
 	interactions.trigger_interact(rig.player_pos, camera)
+
+
+func _open_touch_layout_editor() -> void:
+	if not layout_editor:
+		return
+	var vp_sz: Vector2 = get_viewport().get_visible_rect().size
+	var descs: Array = touch_hud.get_layout_descriptors(vp_sz)
+	descs.append_array(hud.get_layout_descriptors(vp_sz))
+	_set_mouse_capture(false)
+	layout_editor.open_editor(descs, input_binder.touch_layout, input_binder.driving_pedal_mode)
+
+
+func _apply_saved_touch_layout() -> void:
+	if not input_binder:
+		return
+	var vp_sz: Vector2 = get_viewport().get_visible_rect().size
+	touch_hud.apply_custom_layout(input_binder.touch_layout, input_binder.driving_pedal_mode)
+	hud.apply_custom_layout(input_binder.touch_layout, vp_sz)
+
+
+func _handle_quick_action(aid: String) -> void:
+	match aid:
+		"outfit": _cycle_outfit()
+		"companion": _toggle_companion()
+		"mission": _cycle_mission()
+		"radio": radio.cycle_station()
+		"camera_mode":
+			if vehicles.is_driving():
+				hud.show_toast("车载机位: " + vehicles.cycle_cam_mode())
+			else:
+				_toggle_perspective()
+		"lighting": _apply_lighting(lighting_idx + 1)
+		"vice_mode": vice.set_vice_mode(not vice.vice_mode_enabled, true)
+		"rain":
+			wet_rain = not wet_rain
+			rain_particles.emitting = wet_rain
+			if not is_mobile and quality_idx == 0:
+				env_res.ssr_enabled = wet_rain
+			audio.set_environment_targets(1.0 if wet_rain else 0.0, 1.0 if lighting_idx == 3 else 0.0)
+			hud.show_toast("天气切换: " + ("细雨湿润积水反光" if wet_rain else "干爽晴空"))
+		"time_attack":
+			vehicles.toggle_time_attack()
+		"photo":
+			if rig.app_mode == "photo":
+				rig.exit_photo_mode(camera, world_env)
+				hud.show_toast("已退出专业拍照模式")
+			else:
+				aerial.set_wipe_visible(false)
+				hud.aerial_label.visible = false
+				rig.enter_photo_mode(camera, world_env)
+				hud.show_toast("拍照模式 [滚轮调焦 | [/]景深 | Z/X倾角 | F12无UI截图]")
+		"aerial": _toggle_aerial()
+		"edit_layout": _open_touch_layout_editor()
+		"flip_car":
+			vehicles.flip_active_vehicle(Callable(self, "_analytic_ground"))
+			hud.show_toast("车辆已回正防卡死")
 
 
 func _on_settings_changed(key: String, value: float) -> void:
@@ -1307,6 +1349,8 @@ func _toggle_gta_menu() -> void:
 
 
 func _handle_cheat(cid: String) -> void:
+	if vice and vice.trigger_vice_cheat(cid, rpg, vehicles, rig.player_pos, rig.char_yaw):
+		return
 	if not rpg:
 		return
 	match cid:
@@ -1400,24 +1444,25 @@ func _input(event: InputEvent) -> void:
 				interactions.try_shoot_held_ball(camera)
 
 	if event is InputEventKey and event.pressed and not event.echo:
+		if layout_editor and layout_editor.editor_open:
+			if event.keycode == KEY_ESCAPE:
+				layout_editor.close_editor()
+			return
+		if gta_menu and gta_menu.menu_open:
+			if event.keycode == KEY_ESCAPE:
+				gta_menu.set_open(false)
+			elif event.keycode == KEY_F1 or event.keycode == KEY_I:
+				_toggle_gta_menu()
+			return
+
 		match event.keycode:
 			KEY_ESCAPE:
-				if gta_menu and gta_menu.menu_open:
-					gta_menu.set_open(false)
+				if hud and hud.quick_open:
+					hud.toggle_quick_drawer(0)
 				else:
 					_set_mouse_capture(not mouse_captured)
-			KEY_F1, KEY_I:
+			KEY_I:
 				_toggle_gta_menu()
-			KEY_F5:
-				radio.cycle_station()
-			KEY_U:
-				_cycle_outfit()
-			KEY_N:
-				_toggle_companion()
-			KEY_J:
-				_cycle_mission()
-			KEY_Q:
-				vehicles.trigger_horn()
 			KEY_F4:
 				var th := touch_hud.toggle_enabled()
 				_set_mouse_capture(not th)
@@ -1425,54 +1470,20 @@ func _input(event: InputEvent) -> void:
 			KEY_B:
 				rig.cycle_feel()
 				hud.show_toast("视角手感已切至: " + rig.get_feel_label())
-			KEY_F3:
-				var pvis := hud.toggle_perf_panel()
-				hud.show_toast("GPU/CPU 实时负载面板: " + ("显示" if pvis else "隐藏"))
 			KEY_BACKSPACE:
 				interactions.reset_basketball()
 				hud.show_toast("篮球已复位至南侧球场")
-			KEY_P:
-				if rig.app_mode == "photo":
-					rig.exit_photo_mode(camera, world_env)
-					hud.show_toast("已退出专业拍照模式")
-				else:
-					aerial.set_wipe_visible(false)
-					hud.aerial_label.visible = false
-					rig.enter_photo_mode(camera, world_env)
-					hud.show_toast("拍照模式 [滚轮调焦距 | [/]景深 | Z/X倾角 | F12无UI截图]")
-			KEY_R:
-				wet_rain = not wet_rain
-				rain_particles.emitting = wet_rain
-				if quality_idx == 0:
-					env_res.ssr_enabled = wet_rain
-				audio.set_environment_targets(1.0 if wet_rain else 0.0, 1.0 if lighting_idx == 3 else 0.0)
-				hud.show_toast("天气切换: " + ("细雨湿润积水反光" if wet_rain else "干爽晴阴地面"))
 			KEY_K:
 				autumn_season = not autumn_season
 				hud.show_toast("校园季节: " + ("金秋银杏黄叶" if autumn_season else "盛夏苍翠绿冠"))
-			KEY_E:
-				_handle_interact()
-			KEY_M:
-				var m := audio.toggle_mute()
-				hud.show_toast("校园声景: " + ("已静音" if m else "已开启"))
 			KEY_C:
-				_toggle_perspective()
-			KEY_V:
 				if rig.app_mode == "photo":
-					rig.exit_photo_mode(camera, world_env)
-				if rig.app_mode == "fly":
-					rig.app_mode = "walk"
-					rig.player_pos.y = _analytic_ground(rig.player_pos.x, rig.player_pos.z)
-					rig.on_ground = true
+					_cycle_photo_filter()
 				else:
-					rig.app_mode = "fly"
-					camera.fov = 62.0
-					rig.player_pos.y = maxf(rig.player_pos.y + 14.0, 16.0)
-					rig.on_ground = false
-				aerial.set_wipe_visible(false)
-				hud.aerial_label.visible = false
-			KEY_F:
-				_toggle_aerial()
+					_toggle_perspective()
+			KEY_Z:
+				if rig.app_mode == "photo":
+					_cycle_photo_filter()
 			KEY_O:
 				if rig.app_mode != "aerial" and not aerial.aerial_shots.is_empty():
 					rig.app_mode = "aerial"
@@ -1487,15 +1498,6 @@ func _input(event: InputEvent) -> void:
 				if aerial.wipe_enabled: aerial.adjust_wipe(-0.06)
 			KEY_PERIOD:
 				if aerial.wipe_enabled: aerial.adjust_wipe(0.06)
-			KEY_T:
-				_apply_lighting(lighting_idx + 1)
-			KEY_G:
-				_apply_quality(quality_idx + 1)
-				hud.show_toast("画质档位已切换")
-			KEY_TAB:
-				rig.cycle_speed()
-			KEY_H:
-				hud.visible = not hud.visible
 			KEY_F11:
 				var mode := DisplayServer.window_get_mode()
 				DisplayServer.window_set_mode(
@@ -1504,9 +1506,6 @@ func _input(event: InputEvent) -> void:
 				)
 			KEY_F12:
 				_save_clean_screenshot()
-			KEY_SPACE:
-				if rig.app_mode == "aerial":
-					aerial.playing = not aerial.playing
 			KEY_BRACKETLEFT:
 				if rig.app_mode == "photo":
 					var d := rig.toggle_photo_dof(camera, world_env)
@@ -1534,6 +1533,49 @@ func _input(event: InputEvent) -> void:
 					var sh: Dictionary = aerial.aerial_shots[aerial.shot_idx]
 					aerial.frame_idx = mini(sh["pose"].size() - 1, aerial.frame_idx + 1)
 					hud.aerial_label.text = aerial.apply_frame(camera)
+			_:
+				if rig.app_mode == "aerial" and event.keycode == KEY_SPACE:
+					aerial.playing = not aerial.playing
+					return
+				var act: String = input_binder.match_event_action(event.keycode) if input_binder else ""
+				match act:
+					"menu": _toggle_gta_menu()
+					"quick_wheel": hud.toggle_quick_drawer()
+					"interact": _handle_interact()
+					"outfit": _cycle_outfit()
+					"companion": _toggle_companion()
+					"mission": _cycle_mission()
+					"radio": radio.cycle_station()
+					"horn": vehicles.trigger_horn()
+					"camera_mode": _handle_quick_action("camera_mode")
+					"lighting": _apply_lighting(lighting_idx + 1)
+					"vice_mode": _handle_quick_action("vice_mode")
+					"rain": _handle_quick_action("rain")
+					"photo": _handle_quick_action("photo")
+					"aerial": _toggle_aerial()
+					"perf_detail":
+						var pvis := hud.toggle_perf_panel()
+						hud.show_toast("GPU/CPU 硬件监控详情: " + ("展开" if pvis else "收起"))
+					"flip_car": _handle_quick_action("flip_car")
+					"time_attack": _handle_quick_action("time_attack")
+
+
+func _cycle_photo_filter() -> void:
+	photo_filter_idx = (photo_filter_idx + 1) % 4
+	var fnames := ["写实原片", "胶片暖调", "罪城1986复古", "黑白纪实"]
+	if photo_filter_idx == 0:
+		env_res.adjustment_saturation = 1.08
+		env_res.adjustment_contrast = 1.06
+	elif photo_filter_idx == 1:
+		env_res.adjustment_saturation = 1.22
+		env_res.adjustment_contrast = 1.12
+	elif photo_filter_idx == 2:
+		env_res.adjustment_saturation = 1.38
+		env_res.adjustment_contrast = 1.16
+	else:
+		env_res.adjustment_saturation = 0.04
+		env_res.adjustment_contrast = 1.22
+	hud.show_toast("拍照滤镜: " + fnames[photo_filter_idx])
 
 
 func _save_clean_screenshot() -> void:
@@ -1550,9 +1592,10 @@ func _save_clean_screenshot() -> void:
 func _process(delta: float) -> void:
 	var dt := minf(0.05, delta)
 
-	# Smoothly update global shaders for wetness, evening self-study glow & autumn ginkgo
-	wet_val = lerpf(wet_val, 1.0 if wet_rain else (0.55 if lighting_idx >= 2 else 0.0), minf(1.0, dt * 2.2))
-	night_val = lerpf(night_val, 1.0 if lighting_idx == 3 else (0.68 if lighting_idx == 2 else 0.0), minf(1.0, dt * 3.0))
+	# Smoothly update global shaders: true dry/rain wetness + evening interior glass glow
+	wet_val = lerpf(wet_val, 1.0 if wet_rain else 0.0, minf(1.0, dt * 2.2))
+	var want_night_g: float = 1.0 if (lighting_idx == 3 or lighting_idx == 5) else (0.55 if (lighting_idx == 2 or lighting_idx == 4) else 0.0)
+	night_val = lerpf(night_val, want_night_g, minf(1.0, dt * 3.0))
 	autumn_val = lerpf(autumn_val, 1.0 if autumn_season else 0.0, minf(1.0, dt * 2.2))
 	RenderingServer.global_shader_parameter_set("campus_wetness", wet_val)
 	RenderingServer.global_shader_parameter_set("campus_night_glow", night_val)
@@ -1564,15 +1607,16 @@ func _process(delta: float) -> void:
 	if leaf_particles:
 		leaf_particles.global_position = Vector3(camera.global_position.x, camera.global_position.y + 7.0, camera.global_position.z)
 
-	# Forward mobile touch drag look & joystick vector cleanly
+	# Forward mobile touch drag look & joystick / dual-pedal vector cleanly
 	var touch_look := touch_hud.consume_look_delta()
 	if touch_look.length_squared() > 0.0 and rig.app_mode != "aerial":
 		rig.apply_mouse_delta(touch_look)
 	rig.virtual_move = Vector2(touch_hud.joy_vec.x, -touch_hud.joy_vec.y)
-	rig.virtual_sprint = touch_hud.joy_vec.length() > 0.85
+	rig.virtual_sprint = touch_hud.joy_vec.length() > 0.85 or touch_hud.nitro_held
 	rig.virtual_jump = touch_hud.jump_held
-	vehicles.virtual_steer = touch_hud.joy_vec.x
-	vehicles.virtual_throttle = -touch_hud.joy_vec.y
+	vehicles.virtual_steer = touch_hud.get_virtual_steer()
+	vehicles.virtual_throttle = touch_hud.get_virtual_throttle()
+	vehicles.virtual_brake = touch_hud.get_virtual_brake()
 	vehicles.virtual_drift = touch_hud.jump_held
 	vehicles.virtual_nitro = touch_hud.nitro_held
 
@@ -1581,7 +1625,7 @@ func _process(delta: float) -> void:
 		hud.aerial_label.text = aerial.step_playback(dt, camera)
 		player_hero.visible = false
 	elif vehicles.is_driving():
-		var vpos := vehicles.step_driving(dt, camera, Callable(self, "_analytic_ground"), Callable(self, "_is_blocked"), Callable(self, "_is_inside_campus"), rpg.stamina > 1.0 or rpg.inf_nitro_cheat)
+		var vpos := vehicles.step_driving(dt, camera, Callable(self, "_analytic_ground"), Callable(self, "_is_blocked"), Callable(self, "_is_inside_campus"), rpg.stamina > 1.0 or rpg.inf_nitro_cheat, Callable(self, "_px_to_world"), rig.player_pos)
 		rig.player_pos = vpos
 		actual_speed = float(vehicles.get_speed_kmh()) / 3.6
 		player_hero.visible = false
@@ -1595,11 +1639,13 @@ func _process(delta: float) -> void:
 	_step_companion(dt)
 	npcs.step_npcs(dt, Callable(self, "_analytic_ground"), Callable(self, "_is_blocked"))
 	missions.step_missions(dt, rig.player_pos, interactions.baskets_scored, interactions.landmarks, rpg)
+	if vice:
+		vice.update_vice_city(dt, rig.player_pos, vehicles, rpg, rig)
 	if rpg:
 		var is_spr: bool = (not vehicles.is_driving()) and actual_speed > 5.0
 		rpg.step_rpg(dt, rig.player_pos, is_spr, vehicles.is_nitro_active, Callable(self, "_analytic_ground"), Callable(self, "_is_blocked"), Callable(self, "_is_inside_campus"))
 		if rpg.clock_flowing:
-			var want_l: int = 3 if (rpg.clock_hours >= 19.5 or rpg.clock_hours < 5.5) else (2 if rpg.clock_hours >= 17.2 else 1)
+			var want_l: int = 3 if (rpg.clock_hours >= 19.5 or rpg.clock_hours < 5.5) else (2 if rpg.clock_hours >= 17.2 else 0)
 			if want_l != lighting_idx:
 				_apply_lighting(want_l)
 		if gta_menu and gta_menu.menu_open:
@@ -1610,34 +1656,39 @@ func _process(delta: float) -> void:
 	audio.update_ambience(dt, 0.0 if vehicles.is_driving() else actual_speed)
 
 	var near_v: int = -1 if vehicles.is_driving() else vehicles.find_nearest_vehicle(rig.player_pos, 3.8)
+	var vc_prompt: String = vice.get_nearby_prompt(rig.player_pos) if vice else ""
 	var prompt := ""
 	if rig.app_mode == "photo":
-		prompt = "拍照模式 · %.0fmm · 景深:%s · [滚轮调焦 | [/]景深 | F12无UI出图 | P退出]" % [
+		prompt = "拍照模式 · %.0fmm · 景深:%s · [滚轮调焦 | [/]景深 | Z滤镜 | F12无UI截图]" % [
 			rig.photo_focal_mm, "开" if rig.photo_dof_enabled else "关"
 		]
-	elif vehicles.is_driving():
-		prompt = "驾驶中: %s · %d KM/H · [WASD控制 | Shift氮气 | Space漂移 | F5电台 | E下车]" % [vehicles.get_active_vehicle_name(), vehicles.get_speed_kmh()]
+	elif not vc_prompt.is_empty() and not vehicles.is_driving():
+		prompt = vc_prompt
 	elif near_v >= 0:
-		prompt = "[E] 驾驶 %s | [U] 换装 (%s)" % [str(vehicles.VEHICLE_SPECS[near_v]["name"]), player_hero.get_variant_name()]
+		prompt = "[交互] 驾驶 %s · 刹车+油门可烧胎弹射!" % str(vehicles.VEHICLE_SPECS[near_v]["name"])
 	elif rpg and rpg.is_near_tuck_shop(rig.player_pos):
-		prompt = "[E] 蓝光小卖部补充体力与生命 (-¥15)"
-	elif rig.app_mode == "walk":
+		prompt = "[交互] 蓝光小卖部补充体力与生命 (-$15)"
+	elif rig.app_mode == "walk" and not vehicles.is_driving():
 		prompt = interactions.get_prompt(rig.player_pos)
 	if prompt.is_empty() and missions.mission_id > 0:
 		prompt = missions.get_hud_summary(interactions.baskets_scored, interactions.get_discovered_count(), interactions.landmarks.size(), rpg)
 
-	touch_hud.update_state(vehicles.is_driving(), vehicles.get_active_vehicle_name(), vehicles.get_speed_kmh(), near_v >= 0 or (rpg != null and rpg.is_near_tuck_shop(rig.player_pos)), interactions.holding_ball)
+	var has_extra_prompt: bool = (not vc_prompt.is_empty()) or (rpg != null and rpg.is_near_tuck_shop(rig.player_pos))
+	touch_hud.update_state(vehicles.is_driving(), vehicles.get_active_vehicle_name(), vehicles.get_speed_kmh(), near_v >= 0, interactions.holding_ball, has_extra_prompt, vehicles.get_gear_label(), vehicles.rpm_ratio)
 
 	var perf_dict: Dictionary = perf.update(dt) if perf else {}
+	var vc_marks: Array = vice.get_radar_markers() if vice else []
 	hud.update_hud(dt, _format_telemetry(), prompt, rig.player_pos, rig.yaw,
 		interactions.landmarks, interactions.get_discovered_count(),
 		rig.perspective == "1p" and rig.app_mode == "walk" and not vehicles.is_driving(), perf_dict,
-		vehicles.get_radar_points(), missions.has_active_target, missions.active_target)
+		vehicles.get_radar_points(), missions.has_active_target, missions.active_target, vc_marks)
 
 
 func _step_companion(dt: float) -> void:
-	if not companion_enabled or rig.app_mode == "aerial":
+	if not companion_enabled or rig.app_mode == "aerial" or vehicles.is_driving():
 		companion_hero.visible = false
+		if vehicles.is_driving():
+			companion_pos = rig.player_pos
 		return
 	companion_hero.visible = true
 	var desired_off := Vector3(cos(rig.char_yaw) * 1.4, 0.0, -sin(rig.char_yaw) * 1.4) + Vector3(sin(rig.char_yaw) * 1.3, 0.0, cos(rig.char_yaw) * 1.3)
@@ -1775,13 +1826,13 @@ func _format_telemetry() -> String:
 			("自由飞行" if rig.app_mode == "fly" else "步行") + "·" + ("3P" if rig.perspective == "3p" else "1P")
 		)
 	)
-	var light_names := ["阴天柔光", "晴空阳光", "粉紫晚霞", "晚自习夜景"]
-	var qual_names := ["稳60帧CS2", "极致100%", "竞技极速"]
+	var light_names := ["写实晴空", "阴天柔光", "金色落日", "晚自习夜", "罪城夕阳", "罪城霓虹夜"]
+	var qual_names := ["智能稳60帧", "旗舰写真", "极速高帧"]
 	var gpu := RenderingServer.get_video_adapter_name()
 	if gpu.length() > 22:
 		gpu = gpu.substr(0, 22)
 	return "%s | %s | %s | %s | %s | %s | %s | %d FPS" % [
-		mode_str, rig.get_feel_label(), light_names[lighting_idx],
+		mode_str, rig.get_feel_label(), light_names[posmod(lighting_idx, light_names.size())],
 		"细雨" if wet_rain else "干爽", "秋叶" if autumn_season else "绿冠",
 		qual_names[quality_idx], gpu, Engine.get_frames_per_second()
 	]

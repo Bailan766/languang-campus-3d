@@ -48,7 +48,7 @@ def load_img(name: str, non_color: bool = False):
     return img
 
 
-def make_mat(name: str, color=(0.8, 0.8, 0.8, 1.0), roughness=0.65, metallic=0.0, sss=0.0, tex_img=None, alpha=1.0, em=None, em_str=0.0, double_sided=False):
+def make_mat(name: str, color=(0.8, 0.8, 0.8, 1.0), roughness=0.65, metallic=0.0, sss=0.0, tex_img=None, alpha=1.0, em=None, em_str=0.0, double_sided=False, coat=0.0, coat_rough=0.06):
     if name in bpy.data.materials:
         return bpy.data.materials[name]
     m = bpy.data.materials.new(name)
@@ -58,6 +58,9 @@ def make_mat(name: str, color=(0.8, 0.8, 0.8, 1.0), roughness=0.65, metallic=0.0
     bsdf = nt.nodes.get("Principled BSDF")
     bsdf.inputs["Roughness"].default_value = roughness
     bsdf.inputs["Metallic"].default_value = metallic
+    if "Coat Weight" in bsdf.inputs and coat > 0.0:
+        bsdf.inputs["Coat Weight"].default_value = coat
+        bsdf.inputs["Coat Roughness"].default_value = coat_rough
     if "Subsurface Weight" in bsdf.inputs:
         bsdf.inputs["Subsurface Weight"].default_value = sss
     if "Subsurface Scale" in bsdf.inputs and sss > 0.0:
@@ -511,25 +514,27 @@ def build_sneaker(bm_shoe, bm_sole, cx=0.0, z_sole=0.0):
     loft_rings(bm_shoe, rings_up, cap_bottom=True, cap_top=True)
 
 
-def build_languang_uniform_person(is_boy: bool = False) -> None:
+def build_languang_uniform_person(is_boy: bool = False, is_tommy: bool = False) -> None:
     clear_scene()
-    tag = "Hero_Boy" if is_boy else "Hero_Languang"
+    if is_tommy:
+        is_boy = True
+    tag = "Hero_Tommy" if is_tommy else ("Hero_Boy" if is_boy else "Hero_Languang")
     col = ensure_collection(tag)
 
     face_img = load_img("face_boy.png" if is_boy else "face_girl.png")
     hair_img = load_img("hair_strand.png")
-    uni_img = load_img("uniform_boy_languang.png" if is_boy else "uniform_languang_winter.png")
-    pants_img = load_img("pants_languang.png")
+    uni_img = load_img("tex_tommy_shirt.png" if is_tommy else ("uniform_boy_languang.png" if is_boy else "uniform_languang_winter.png"))
+    pants_img = load_img("pants_denim.png" if is_tommy else "pants_languang.png")
 
     mat_face = make_mat("Mat_Face", roughness=0.48, sss=0.24, tex_img=face_img)
     mat_skin = make_mat("Mat_Skin", (0.94, 0.84, 0.76, 1.0) if is_boy else (0.98, 0.88, 0.81, 1.0), roughness=0.48, sss=0.25)
     mat_hair = make_mat("Mat_Hair", roughness=0.34, tex_img=hair_img, double_sided=True)
-    mat_jacket = make_mat("Mat_LanguangJacket", roughness=0.74, tex_img=uni_img)
-    mat_navy_sl = make_mat("Mat_LanguangSleeveNavy", (0.11, 0.15, 0.23, 1.0), roughness=0.76)
+    mat_jacket = make_mat("Mat_TommyShirt" if is_tommy else "Mat_LanguangJacket", roughness=0.68 if is_tommy else 0.74, tex_img=uni_img)
+    mat_navy_sl = make_mat("Mat_TommySleeve" if is_tommy else "Mat_LanguangSleeveNavy", (0.11, 0.64, 0.75, 1.0) if is_tommy else (0.11, 0.15, 0.23, 1.0), roughness=0.72)
     mat_white_sl = make_mat("Mat_LanguangSleeveWhite", (0.94, 0.95, 0.97, 1.0), roughness=0.68)
     mat_gold_sl = make_mat("Mat_LanguangGold", (0.93, 0.75, 0.20, 1.0), roughness=0.60)
     mat_zip = make_mat("Mat_SilverZip", (0.82, 0.85, 0.90, 1.0), roughness=0.20, metallic=0.88)
-    mat_pants = make_mat("Mat_TrackPants", roughness=0.80, tex_img=pants_img)
+    mat_pants = make_mat("Mat_DenimJeans" if is_tommy else "Mat_TrackPants", roughness=0.82, tex_img=pants_img)
     mat_shoe = make_mat("Mat_SneakerWhite", (0.94, 0.95, 0.96, 1.0), roughness=0.38)
     mat_sole = make_mat("Mat_SneakerSole", (0.86, 0.87, 0.90, 1.0), roughness=0.60)
 
@@ -560,11 +565,12 @@ def build_languang_uniform_person(is_boy: bool = False) -> None:
     _apply_cylindrical_uv(j_obj, -0.07, 0.57)
     smooth_subsurf(j_obj, levels=2, apply_mod=True)
 
-    ztab = new_mesh_obj("Torso_ZipPull", col, mat_zip, parent=torso, loc=(0.0, 0.112, 0.45))
-    zbm = bmesh.new()
-    bmesh.ops.create_cube(zbm, size=1.0, matrix=Matrix.Diagonal((0.012, 0.010, 0.026, 1.0)))
-    zbm.to_mesh(ztab.data)
-    zbm.free()
+    if not is_tommy:
+        ztab = new_mesh_obj("Torso_ZipPull", col, mat_zip, parent=torso, loc=(0.0, 0.112, 0.45))
+        zbm = bmesh.new()
+        bmesh.ops.create_cube(zbm, size=1.0, matrix=Matrix.Diagonal((0.012, 0.010, 0.026, 1.0)))
+        zbm.to_mesh(ztab.data)
+        zbm.free()
 
     neck = new_mesh_obj("Torso_Neck", col, mat_skin, parent=torso)
     nbm = bmesh.new()
@@ -577,20 +583,28 @@ def build_languang_uniform_person(is_boy: bool = False) -> None:
 
     # Sleeves overlapped seamlessly inside shoulders!
     for side in (-1.0, 1.0):
-        arm = build_arm_and_hand(col, f"Arm{'L' if side < 0 else 'R'}", torso, side, (-side * (0.165 if is_boy else 0.155), 0.0, 0.445), mat_navy_sl, mat_skin)
-        acc = new_mesh_obj(f"Arm{'L' if side < 0 else 'R'}_Yoke", col, mat_white_sl, parent=arm)
-        abm = bmesh.new()
-        loft_rings(abm, [ell_ring(-0.04, 0.052, 0.052, cx=0.0, cy=0.0, segs=22), ell_ring(-0.14, 0.047, 0.047, cx=0.0, cy=0.002, segs=22)])
-        abm.to_mesh(acc.data)
-        abm.free()
-        smooth_subsurf(acc, levels=1, apply_mod=True)
+        arm = build_arm_and_hand(col, f"Arm{'L' if side < 0 else 'R'}", torso, side, (-side * (0.165 if is_boy else 0.155), 0.0, 0.445), mat_skin if is_tommy else mat_navy_sl, mat_skin)
+        if is_tommy:
+            acc = new_mesh_obj(f"Arm{'L' if side < 0 else 'R'}_ShortSleeve", col, mat_navy_sl, parent=arm)
+            abm = bmesh.new()
+            loft_rings(abm, [ell_ring(0.03, 0.056, 0.056, segs=22), ell_ring(-0.18, 0.050, 0.050, segs=22)], cap_bottom=True, cap_top=True)
+            abm.to_mesh(acc.data)
+            abm.free()
+            smooth_subsurf(acc, levels=1, apply_mod=True)
+        else:
+            acc = new_mesh_obj(f"Arm{'L' if side < 0 else 'R'}_Yoke", col, mat_white_sl, parent=arm)
+            abm = bmesh.new()
+            loft_rings(abm, [ell_ring(-0.04, 0.052, 0.052, cx=0.0, cy=0.0, segs=22), ell_ring(-0.14, 0.047, 0.047, cx=0.0, cy=0.002, segs=22)])
+            abm.to_mesh(acc.data)
+            abm.free()
+            smooth_subsurf(acc, levels=1, apply_mod=True)
 
-        ycap = new_mesh_obj(f"Arm{'L' if side < 0 else 'R'}_Gold", col, mat_gold_sl, parent=arm)
-        ybm = bmesh.new()
-        loft_rings(ybm, [ell_ring(0.025, 0.049, 0.049, cx=side * 0.01, cy=0.0, segs=22), ell_ring(-0.042, 0.054, 0.054, cx=0.0, cy=0.0, segs=22)])
-        ybm.to_mesh(ycap.data)
-        ybm.free()
-        smooth_subsurf(ycap, levels=1, apply_mod=True)
+            ycap = new_mesh_obj(f"Arm{'L' if side < 0 else 'R'}_Gold", col, mat_gold_sl, parent=arm)
+            ybm = bmesh.new()
+            loft_rings(ybm, [ell_ring(0.025, 0.049, 0.049, cx=side * 0.01, cy=0.0, segs=22), ell_ring(-0.042, 0.054, 0.054, cx=0.0, cy=0.0, segs=22)])
+            ybm.to_mesh(ycap.data)
+            ybm.free()
+            smooth_subsurf(ycap, levels=1, apply_mod=True)
 
     # Legs tucked inside hip pelvis + crisp striped texture mapped cleanly!
     for side in (-1.0, 1.0):
@@ -645,7 +659,7 @@ def build_languang_uniform_person(is_boy: bool = False) -> None:
         for poly in skirt.data.polygons:
             poly.use_smooth = True
 
-    out_glb = OUT_DIR / ("hero_boy_uniform.glb" if is_boy else "hero_languang_girl.glb")
+    out_glb = OUT_DIR / ("hero_vice_tommy.glb" if is_tommy else ("hero_boy_uniform.glb" if is_boy else "hero_languang_girl.glb"))
     bpy.ops.export_scene.gltf(filepath=str(out_glb), export_format="GLB", export_yup=True)
     print(f"Exported {out_glb}")
 
@@ -889,25 +903,49 @@ def _add_plate_plane(col, parent, loc, rot_z, mat_plate):
     pbm.free()
 
 
+def _add_mirrors_and_exhaust(col, parent, half_w: float, mirror_y: float, mirror_z: float, exhaust_y: float, mat_paint, mat_alloy):
+    mir = new_mesh_obj(parent.name + "_Mirrors", col, mat_paint, parent=parent)
+    mbm = bmesh.new()
+    for sx in (-1.0, 1.0):
+        bmesh.ops.create_cube(mbm, size=1.0, matrix=Matrix.Translation((sx * (half_w + 0.08), mirror_y, mirror_z)) @ Matrix.Diagonal((0.16, 0.09, 0.07, 1.0)))
+    mbm.to_mesh(mir.data)
+    mbm.free()
+    bevel_auto(mir, width=0.012, segments=2)
+
+    ex = new_mesh_obj(parent.name + "_Exhaust", col, mat_alloy, parent=parent)
+    ebm = bmesh.new()
+    for sx in (-0.54, -0.44, 0.44, 0.54):
+        bmesh.ops.create_cone(
+            ebm, cap_ends=True, cap_tris=False, segments=14, radius1=0.042, radius2=0.042, depth=0.14,
+            matrix=Matrix.Translation((sx, exhaust_y, 0.24)) @ Euler((math.pi * 0.5, 0.0, 0.0)).to_matrix().to_4x4(),
+        )
+    ebm.to_mesh(ex.data)
+    ebm.free()
+
+
 def build_campus_vehicles() -> None:
-    """Export campus_vehicles.glb using clean automotive BEVEL edges (zero Subsurf box shrinkage!)."""
+    """Export campus_vehicles.glb with 8 automotive-BEVEL clearcoat vehicles + BodyPaint slots."""
     clear_scene()
     col = ensure_collection("Vehicles")
 
     plate_img = load_img("license_plate.png")
     mat_plate = make_mat("Mat_Plate", roughness=0.35, tex_img=plate_img)
-    mat_white_car = make_mat("Mat_SuperGT_White", (0.94, 0.95, 0.98, 1.0), roughness=0.14, metallic=0.35)
-    mat_crimson_car = make_mat("Mat_Muscle_Red", (0.72, 0.08, 0.11, 1.0), roughness=0.16, metallic=0.45)
-    mat_bus_yellow = make_mat("Mat_Bus_Yellow", (0.95, 0.72, 0.10, 1.0), roughness=0.26, metallic=0.18)
-    mat_mint = make_mat("Mat_Scooter_Mint", (0.58, 0.90, 0.84, 1.0), roughness=0.22, metallic=0.25)
+    mat_white_car = make_mat("BodyPaint_SuperGT", (0.94, 0.95, 0.98, 1.0), roughness=0.10, metallic=0.42, coat=1.0, coat_rough=0.05)
+    mat_crimson_car = make_mat("BodyPaint_MuscleGT", (0.72, 0.08, 0.11, 1.0), roughness=0.12, metallic=0.48, coat=1.0, coat_rough=0.06)
+    mat_ev_blue = make_mat("BodyPaint_CampusEV", (0.15, 0.42, 0.78, 1.0), roughness=0.18, metallic=0.32, coat=0.90, coat_rough=0.08)
+    mat_bus_yellow = make_mat("BodyPaint_SchoolBus", (0.95, 0.72, 0.10, 1.0), roughness=0.22, metallic=0.22, coat=0.80, coat_rough=0.10)
+    mat_mint = make_mat("BodyPaint_Scooter", (0.58, 0.90, 0.84, 1.0), roughness=0.16, metallic=0.28, coat=0.95, coat_rough=0.06)
+    mat_bike_paint = make_mat("BodyPaint_SportBike", (0.94, 0.95, 0.98, 1.0), roughness=0.14, metallic=0.45, coat=1.0, coat_rough=0.06)
+    mat_infernus = make_mat("BodyPaint_Infernus", (0.96, 0.24, 0.62, 1.0), roughness=0.09, metallic=0.58, coat=1.0, coat_rough=0.04)
+    mat_cheetah = make_mat("BodyPaint_Cheetah", (0.10, 0.78, 0.86, 1.0), roughness=0.10, metallic=0.52, coat=1.0, coat_rough=0.05)
+    mat_stripe_w = make_mat("Mat_WhiteTrim", (0.94, 0.95, 0.98, 1.0), roughness=0.14, metallic=0.30, coat=0.85)
     mat_carbon = make_mat("Mat_Carbon", (0.08, 0.09, 0.11, 1.0), roughness=0.32, metallic=0.25)
-    mat_glass = make_mat("Mat_AutoGlass", (0.09, 0.15, 0.24, 1.0), roughness=0.06, metallic=0.15, alpha=0.72)
+    mat_glass = make_mat("Mat_AutoGlass", (0.08, 0.14, 0.22, 1.0), roughness=0.05, metallic=0.22, alpha=0.72, coat=1.0, coat_rough=0.04)
     mat_tire = make_mat("Mat_Tire", (0.07, 0.07, 0.08, 1.0), roughness=0.86)
-    mat_alloy = make_mat("Mat_Alloy", (0.78, 0.81, 0.86, 1.0), roughness=0.18, metallic=0.92)
+    mat_alloy = make_mat("Mat_Alloy", (0.80, 0.83, 0.88, 1.0), roughness=0.16, metallic=0.94)
     mat_caliper = make_mat("Mat_CaliperRed", (0.86, 0.10, 0.12, 1.0), roughness=0.32, metallic=0.45)
     mat_head = make_mat("Mat_Headlight", (1.0, 0.96, 0.88, 1.0), roughness=0.12, em=(1.0, 0.96, 0.88, 1.0), em_str=3.0)
     mat_tail = make_mat("Mat_Taillight", (0.95, 0.08, 0.10, 1.0), roughness=0.18, em=(1.0, 0.10, 0.12, 1.0), em_str=2.6)
-    mat_ev_blue = make_mat("Mat_EV_Blue", (0.15, 0.42, 0.78, 1.0), roughness=0.28, metallic=0.20)
     mat_siren_b = make_mat("Mat_BeaconBlue", (0.12, 0.56, 1.0, 1.0), roughness=0.18, em=(0.12, 0.56, 1.0, 1.0), em_str=2.8)
     mat_siren_r = make_mat("Mat_BeaconRed", (1.0, 0.14, 0.16, 1.0), roughness=0.18, em=(1.0, 0.14, 0.16, 1.0), em_str=2.8)
 
@@ -953,6 +991,7 @@ def build_campus_vehicles() -> None:
     tlbm.free()
     _add_plate_plane(col, gt, (0.0, -2.14, 0.42), math.pi, mat_plate)
     _add_plate_plane(col, gt, (0.0, 2.14, 0.36), 0.0, mat_plate)
+    _add_mirrors_and_exhaust(col, gt, 0.92, 0.52, 0.82, -2.10, mat_white_car, mat_alloy)
     for wn, wx, wy in (("Wheel_FL", -0.86, 1.32), ("Wheel_FR", 0.86, 1.32), ("Wheel_RL", -0.86, -1.28), ("Wheel_RR", 0.86, -1.28)):
         _build_wheel(col, wn, gt, (wx, wy, 0.34), 0.34, 0.24, mat_tire, mat_alloy, mat_caliper)
 
@@ -967,7 +1006,7 @@ def build_campus_vehicles() -> None:
     mbm.free()
     bevel_auto(mb, width=0.055, segments=3)
 
-    mst = new_mesh_obj("MuscleGT_Stripes", col, mat_white_car, parent=mg)
+    mst = new_mesh_obj("MuscleGT_Stripes", col, mat_stripe_w, parent=mg)
     sbm = bmesh.new()
     for sx in (-0.22, 0.22):
         bmesh.ops.create_cube(sbm, size=1.0, matrix=Matrix.Translation((sx, 1.35, 0.865)) @ Matrix.Diagonal((0.18, 1.72, 0.025, 1.0)))
@@ -1018,7 +1057,7 @@ def build_campus_vehicles() -> None:
     st_bm.to_mesh(ev_seats.data)
     st_bm.free()
 
-    ev_roof = new_mesh_obj("CampusEV_Roof", col, mat_white_car, parent=ev)
+    ev_roof = new_mesh_obj("CampusEV_Roof", col, mat_stripe_w, parent=ev)
     rbm = bmesh.new()
     bmesh.ops.create_cube(rbm, size=1.0, matrix=Matrix.Translation((0.0, -0.10, 1.84)) @ Matrix.Diagonal((1.38, 2.75, 0.08, 1.0)))
     for sx in (-0.62, 0.62):
@@ -1104,7 +1143,7 @@ def build_campus_vehicles() -> None:
     # 6. Vehicle_SportBike
     bk = bpy.data.objects.new("Vehicle_SportBike", None)
     link_obj(bk, col)
-    bk_fr = new_mesh_obj("SportBike_Frame", col, mat_white_car, parent=bk)
+    bk_fr = new_mesh_obj("SportBike_Frame", col, mat_bike_paint, parent=bk)
     fbm = bmesh.new()
     tubes = [
         ((0.0, -0.52, 0.34), (0.0, -0.10, 0.84), 0.020),
@@ -1134,9 +1173,97 @@ def build_campus_vehicles() -> None:
     _build_wheel(col, "Wheel_FL", bk, (0.0, 0.56, 0.34), 0.34, 0.05, mat_tire, mat_alloy)
     _build_wheel(col, "Wheel_RL", bk, (0.0, -0.52, 0.34), 0.34, 0.05, mat_tire, mat_alloy)
 
+    # 7. Vehicle_Infernus (Vice City 1986 Wedge Supercar w/ low nose & tall rear wing)
+    inf = bpy.data.objects.new("Vehicle_Infernus", None)
+    link_obj(inf, col)
+    ib = new_mesh_obj("Infernus_Body", col, mat_infernus, parent=inf)
+    ibm = bmesh.new()
+    bmesh.ops.create_cube(ibm, size=1.0, matrix=Matrix.Translation((0.0, 0.0, 0.48)) @ Matrix.Diagonal((1.94, 4.38, 0.48, 1.0)))
+    bmesh.ops.create_cube(ibm, size=1.0, matrix=Matrix.Translation((0.0, 1.25, 0.42)) @ Euler((-0.14, 0.0, 0.0)).to_matrix().to_4x4() @ Matrix.Diagonal((1.88, 1.75, 0.28, 1.0)))
+    bmesh.ops.create_cube(ibm, size=1.0, matrix=Matrix.Translation((0.0, -0.18, 0.88)) @ Matrix.Diagonal((1.48, 1.98, 0.36, 1.0)))
+    ibm.to_mesh(ib.data)
+    ibm.free()
+    bevel_auto(ib, width=0.055, segments=3)
+
+    igl = new_mesh_obj("Infernus_Glass", col, mat_glass, parent=inf)
+    igbm = bmesh.new()
+    bmesh.ops.create_cube(igbm, size=1.0, matrix=Matrix.Translation((0.0, -0.14, 0.88)) @ Matrix.Diagonal((1.51, 1.66, 0.26, 1.0)))
+    igbm.to_mesh(igl.data)
+    igbm.free()
+    bevel_auto(igl, width=0.025, segments=2)
+
+    itr = new_mesh_obj("Infernus_Aero", col, mat_carbon, parent=inf)
+    itbm = bmesh.new()
+    bmesh.ops.create_cube(itbm, size=1.0, matrix=Matrix.Translation((0.0, -2.06, 1.08)) @ Matrix.Diagonal((1.90, 0.30, 0.05, 1.0)))
+    for sx in (-0.72, 0.72):
+        bmesh.ops.create_cube(itbm, size=1.0, matrix=Matrix.Translation((sx, -1.96, 0.88)) @ Matrix.Diagonal((0.06, 0.14, 0.36, 1.0)))
+    bmesh.ops.create_cube(itbm, size=1.0, matrix=Matrix.Translation((0.0, 2.16, 0.22)) @ Matrix.Diagonal((1.92, 0.24, 0.06, 1.0)))
+    itbm.to_mesh(itr.data)
+    itbm.free()
+
+    ihl = new_mesh_obj("Infernus_Lights", col, mat_head, parent=inf)
+    ihbm = bmesh.new()
+    for sx in (-0.68, 0.68):
+        bmesh.ops.create_cube(ihbm, size=1.0, matrix=Matrix.Translation((sx, 2.15, 0.50)) @ Matrix.Diagonal((0.36, 0.06, 0.09, 1.0)))
+    ihbm.to_mesh(ihl.data)
+    ihbm.free()
+    itl = new_mesh_obj("Infernus_Taillights", col, mat_tail, parent=inf)
+    itlm = bmesh.new()
+    bmesh.ops.create_cube(itlm, size=1.0, matrix=Matrix.Translation((0.0, -2.18, 0.56)) @ Matrix.Diagonal((1.68, 0.06, 0.09, 1.0)))
+    itlm.to_mesh(itl.data)
+    itlm.free()
+    _add_plate_plane(col, inf, (0.0, -2.20, 0.38), math.pi, mat_plate)
+    _add_mirrors_and_exhaust(col, inf, 0.96, 0.54, 0.76, -2.14, mat_infernus, mat_alloy)
+    for wn, wx, wy in (("Wheel_FL", -0.90, 1.38), ("Wheel_FR", 0.90, 1.38), ("Wheel_RL", -0.90, -1.32), ("Wheel_RR", 0.90, -1.32)):
+        _build_wheel(col, wn, inf, (wx, wy, 0.35), 0.35, 0.26, mat_tire, mat_alloy, mat_caliper)
+
+    # 8. Vehicle_Cheetah (Vice City Classic Widebody Twin-Round-Light Berlinetta)
+    ch = bpy.data.objects.new("Vehicle_Cheetah", None)
+    link_obj(ch, col)
+    chb = new_mesh_obj("Cheetah_Body", col, mat_cheetah, parent=ch)
+    chbm = bmesh.new()
+    bmesh.ops.create_cube(chbm, size=1.0, matrix=Matrix.Translation((0.0, 0.0, 0.50)) @ Matrix.Diagonal((1.96, 4.30, 0.50, 1.0)))
+    bmesh.ops.create_cube(chbm, size=1.0, matrix=Matrix.Translation((0.0, -0.22, 0.90)) @ Matrix.Diagonal((1.46, 1.84, 0.38, 1.0)))
+    chbm.to_mesh(chb.data)
+    chbm.free()
+    bevel_auto(chb, width=0.06, segments=3)
+
+    chgl = new_mesh_obj("Cheetah_Glass", col, mat_glass, parent=ch)
+    chgm = bmesh.new()
+    bmesh.ops.create_cube(chgm, size=1.0, matrix=Matrix.Translation((0.0, -0.20, 0.90)) @ Matrix.Diagonal((1.49, 1.56, 0.28, 1.0)))
+    chgm.to_mesh(chgl.data)
+    chgm.free()
+
+    chtr = new_mesh_obj("Cheetah_Strakes", col, mat_carbon, parent=ch)
+    chtm = bmesh.new()
+    for sx in (-0.98, 0.98):
+        for sz in (0.40, 0.48, 0.56):
+            bmesh.ops.create_cube(chtm, size=1.0, matrix=Matrix.Translation((sx, -0.35, sz)) @ Matrix.Diagonal((0.04, 1.55, 0.03, 1.0)))
+    chtm.to_mesh(chtr.data)
+    chtm.free()
+
+    chhl = new_mesh_obj("Cheetah_Lights", col, mat_head, parent=ch)
+    chhm = bmesh.new()
+    for sx in (-0.76, -0.58, 0.58, 0.76):
+        bmesh.ops.create_cone(
+            chhm, cap_ends=True, cap_tris=False, segments=14, radius1=0.075, radius2=0.075, depth=0.06,
+            matrix=Matrix.Translation((sx, 2.13, 0.54)) @ Euler((math.pi * 0.5, 0.0, 0.0)).to_matrix().to_4x4(),
+        )
+    chhm.to_mesh(chhl.data)
+    chhm.free()
+    chtl = new_mesh_obj("Cheetah_Taillights", col, mat_tail, parent=ch)
+    chtlm = bmesh.new()
+    bmesh.ops.create_cube(chtlm, size=1.0, matrix=Matrix.Translation((0.0, -2.14, 0.56)) @ Matrix.Diagonal((1.72, 0.05, 0.11, 1.0)))
+    chtlm.to_mesh(chtl.data)
+    chtlm.free()
+    _add_plate_plane(col, ch, (0.0, -2.16, 0.38), math.pi, mat_plate)
+    _add_mirrors_and_exhaust(col, ch, 0.97, 0.50, 0.78, -2.10, mat_cheetah, mat_alloy)
+    for wn, wx, wy in (("Wheel_FL", -0.92, 1.34), ("Wheel_FR", 0.92, 1.34), ("Wheel_RL", -0.92, -1.30), ("Wheel_RR", 0.92, -1.30)):
+        _build_wheel(col, wn, ch, (wx, wy, 0.34), 0.34, 0.26, mat_tire, mat_alloy, mat_caliper)
+
     out_glb = OUT_DIR / "campus_vehicles.glb"
     bpy.ops.export_scene.gltf(filepath=str(out_glb), export_format="GLB", export_yup=True)
-    print(f"Exported {out_glb}")
+    print(f"Exported {out_glb} (8 automotive-beveled clearcoat vehicles)")
 
 
 def _setup_studio_world(sc):
@@ -1196,40 +1323,43 @@ def render_showcases() -> None:
     clear_scene()
     sc = bpy.context.scene
     _setup_studio_world(sc)
-    _imp_glb("hero_languang_girl.glb", (-0.82, 0.20, 0.0), rot_z=0.14)
-    _imp_glb("hero_jk_girl.glb", (0.00, 0.28, 0.0), rot_z=-0.06)
-    _imp_glb("hero_boy_uniform.glb", (0.85, 0.15, 0.0), rot_z=-0.16)
+    _imp_glb("hero_languang_girl.glb", (-1.18, 0.16, 0.0), rot_z=0.14)
+    _imp_glb("hero_jk_girl.glb", (-0.38, 0.24, 0.0), rot_z=-0.04)
+    _imp_glb("hero_boy_uniform.glb", (0.42, 0.18, 0.0), rot_z=-0.10)
+    _imp_glb("hero_vice_tommy.glb", (1.22, 0.14, 0.0), rot_z=-0.18)
 
-    # Full head-to-shoe lineup framing!
+    # Full head-to-shoe 4-hero lineup framing!
     cam_d = bpy.data.cameras.new("ShowcaseCam")
-    cam_d.lens = 44.0
+    cam_d.lens = 40.0
     cam_o = bpy.data.objects.new("ShowcaseCam", cam_d)
     sc.collection.objects.link(cam_o)
-    cam_o.location = Vector((0.0, 4.45, 0.94))
-    cam_o.rotation_euler = (Vector((0.0, 0.20, 0.86)) - cam_o.location).normalized().to_track_quat("-Z", "Y").to_euler()
+    cam_o.location = Vector((0.0, 5.10, 0.96))
+    cam_o.rotation_euler = (Vector((0.0, 0.18, 0.88)) - cam_o.location).normalized().to_track_quat("-Z", "Y").to_euler()
     sc.camera = cam_o
     sc.render.filepath = str(OUT_DIR / "cycles_characters_showcase.jpg")
     bpy.ops.render.render(write_still=True)
 
     # Clean dual-hero head & shoulders portrait proof
     cam_d.lens = 68.0
-    cam_o.location = Vector((-0.41, 2.30, 1.38))
-    cam_o.rotation_euler = (Vector((-0.41, 0.24, 1.36)) - cam_o.location).normalized().to_track_quat("-Z", "Y").to_euler()
+    cam_o.location = Vector((-0.78, 2.30, 1.38))
+    cam_o.rotation_euler = (Vector((-0.78, 0.20, 1.36)) - cam_o.location).normalized().to_track_quat("-Z", "Y").to_euler()
     sc.render.filepath = str(OUT_DIR / "cycles_character_closeup.jpg")
     bpy.ops.render.render(write_still=True)
 
-    # 6 Vehicles Showcase
+    # 8 Vehicles Showcase (including Vice City Infernus & Cheetah)
     clear_scene()
     sc2 = bpy.context.scene
     _setup_studio_world(sc2)
     bpy.ops.import_scene.gltf(filepath=str(OUT_DIR / "campus_vehicles.glb"))
     layout_v = {
-        "Vehicle_SuperGT":    ((-3.2, 0.6, 0.0), -0.45),
-        "Vehicle_MuscleGT":   ((0.0,  0.4, 0.0), -0.35),
-        "Vehicle_CampusEV":   ((3.1,  0.8, 0.0), -0.48),
-        "Vehicle_SchoolBus":  ((-2.4, -4.6, 0.0), -0.38),
-        "Vehicle_Scooter":    ((1.6,  -3.2, 0.0), -0.42),
-        "Vehicle_SportBike":  ((3.2,  -3.2, 0.0), -0.42),
+        "Vehicle_SuperGT":    ((-4.2, 1.6, 0.0), -0.45),
+        "Vehicle_Infernus":   ((-1.4, 1.6, 0.0), -0.42),
+        "Vehicle_Cheetah":    ((1.4,  1.6, 0.0), -0.40),
+        "Vehicle_MuscleGT":   ((4.2,  1.5, 0.0), -0.38),
+        "Vehicle_CampusEV":   ((-3.8, -4.4, 0.0), -0.46),
+        "Vehicle_SchoolBus":  ((0.0,  -4.8, 0.0), -0.40),
+        "Vehicle_Scooter":    ((3.0,  -3.6, 0.0), -0.44),
+        "Vehicle_SportBike":  ((4.4,  -3.6, 0.0), -0.44),
     }
     for o in bpy.data.objects:
         if o.name in layout_v:
@@ -1238,20 +1368,21 @@ def render_showcases() -> None:
             o.rotation_euler.z = rz
 
     cam2_d = bpy.data.cameras.new("VehCam")
-    cam2_d.lens = 35.0
+    cam2_d.lens = 34.0
     cam2 = bpy.data.objects.new("VehCam", cam2_d)
     sc2.collection.objects.link(cam2)
-    cam2.location = Vector((5.8, 7.6, 3.6))
-    cam2.rotation_euler = (Vector((-0.2, -1.2, 0.7)) - cam2.location).normalized().to_track_quat("-Z", "Y").to_euler()
+    cam2.location = Vector((7.6, 9.2, 4.4))
+    cam2.rotation_euler = (Vector((0.0, -1.2, 0.7)) - cam2.location).normalized().to_track_quat("-Z", "Y").to_euler()
     sc2.camera = cam2
     sc2.render.filepath = str(OUT_DIR / "cycles_vehicles_showcase.jpg")
     bpy.ops.render.render(write_still=True)
 
 
 def main() -> None:
-    build_languang_uniform_person(is_boy=False)
+    build_languang_uniform_person(is_boy=False, is_tommy=False)
     build_hero_jk_girl()
-    build_languang_uniform_person(is_boy=True)
+    build_languang_uniform_person(is_boy=True, is_tommy=False)
+    build_languang_uniform_person(is_boy=True, is_tommy=True)
     build_campus_vehicles()
     render_showcases()
 

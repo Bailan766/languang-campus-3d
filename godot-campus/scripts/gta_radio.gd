@@ -17,6 +17,8 @@ const STATIONS := [
 	{"name": "FM 96.8 · 圣安地列斯律动", "path": "res://audio/radio_sa_gfunk.wav"},
 	{"name": "FM 102.4 · 晚自习轻音乐", "path": "res://audio/radio_night_study.wav"},
 	{"name": "FM 107.9 · 竞速电音电台", "path": "res://audio/radio_synthwave.wav"},
+	{"name": "FM 1986 · 罪恶都市 80s 合成器", "path": "res://audio/radio_vice_80s.wav"},
+	{"name": "FM 99.2 · 迪拜超跑夜驾", "path": "res://audio/radio_veloce_night.wav"},
 ]
 
 var station_idx: int = 0

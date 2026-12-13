@@ -184,6 +184,22 @@ def gen_sfx(out_dir: Path, rng: np.random.Generator) -> None:
         dt_c = t[mk] - ts
         coin[mk] += (np.sin(2 * np.pi * fq * dt_c) + 0.35 * np.sin(2 * np.pi * fq * 2.0 * dt_c)) * np.exp(-dt_c * 9.5) * 0.36
     write_wav(out_dir / 'cash_pickup.wav', coin)
+    write_wav(out_dir / 'sfx_cash.wav', coin)
+
+    # Pay 'n' Spray pneumatic paint spray hiss
+    t = np.linspace(0, 1.35, int(SR * 1.35), endpoint=False)
+    raw_spray = rng.standard_normal(len(t))
+    spray = (moving_avg(raw_spray, 2) - moving_avg(raw_spray, 9))
+    pulse = (np.sin(np.pi * np.clip(t / 0.55, 0.0, 1.0)) ** 0.7 + np.sin(np.pi * np.clip((t - 0.62) / 0.65, 0.0, 1.0)) ** 0.7)
+    rattle = np.sin(2 * np.pi * 420.0 * t) * np.exp(-t * 14.0) * 0.14
+    write_wav(out_dir / 'sfx_spray.wav', (spray * pulse * 0.75 + rattle) * 0.78)
+
+    # Veloce Launch Control exhaust backfire pop + tire chirp
+    t = np.linspace(0, 0.52, int(SR * 0.52), endpoint=False)
+    pop = moving_avg(pink_noise(rng, len(t)), 2) * np.exp(-t * 24.0) * 0.65
+    pop += np.sin(2 * np.pi * (140.0 * np.exp(-t * 18.0) + 55.0) * t) * np.exp(-t * 15.0) * 0.55
+    chirp = np.sin(2 * np.pi * (1350.0 + 480.0 * t) * t) * np.exp(-((t - 0.14) ** 2) / 0.004) * 0.28
+    write_wav(out_dir / 'sfx_launch.wav', (pop + chirp) * 0.82)
 
 
 def _synth_chord_loop(bpm: float, bars: int, chords: list, rng: np.random.Generator, mode: str) -> np.ndarray:
@@ -251,6 +267,11 @@ def gen_radio_stations(out_dir: Path, rng: np.random.Generator) -> None:
         76.0, 4, [[246.94, 293.66, 369.99, 440.00], [220.00, 261.63, 329.63, 440.00], [196.00, 246.94, 293.66, 369.99], [164.81, 246.94, 293.66, 392.00]], rng, 'night'))
     write_wav(out_dir / 'radio_synthwave.wav', _synth_chord_loop(
         118.0, 4, [[164.81, 246.94, 329.63, 392.00], [130.81, 196.00, 261.63, 329.63], [146.83, 220.00, 293.66, 349.23], [123.47, 196.00, 246.94, 369.99]], rng, 'synthwave'))
+    # v6.0.0 FM 1986 Vice City 80s Pop-Synthwave & FM 99.2 Veloce Dubai Night Drive
+    write_wav(out_dir / 'radio_vice_80s.wav', _synth_chord_loop(
+        114.0, 4, [[220.00, 261.63, 329.63, 440.00], [174.61, 220.00, 261.63, 349.23], [196.00, 246.94, 293.66, 392.00], [164.81, 207.65, 246.94, 329.63]], rng, 'synthwave'))
+    write_wav(out_dir / 'radio_veloce_night.wav', _synth_chord_loop(
+        124.0, 4, [[130.81, 196.00, 261.63, 392.00], [155.56, 233.08, 311.13, 466.16], [116.54, 174.61, 233.08, 349.23], [138.59, 207.65, 277.18, 415.30]], rng, 'gfunk'))
 
 
 def main() -> None:

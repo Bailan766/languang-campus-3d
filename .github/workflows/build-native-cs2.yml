@@ -1,4 +1,4 @@
-name: Build GTA Open-World Campus v5.0 (Blender 4.2 Cycles + Godot 4.3 Win64 & Android APK)
+name: Build Photoreal Vice City Campus v6.0 (Blender 4.2 Cycles + Godot 4.3 Win64 & Multi-SoC Android APK)
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
       release_tag:
         description: "GitHub Release tag to publish"
         required: true
-        default: "v5.0.0"
+        default: "v6.0.0"
       reuse_blender_run_id:
         description: "Optional Run ID to reuse full blender-hq-assets-v5 artifact"
         required: false
@@ -94,10 +94,11 @@ jobs:
             blender_out/cycles_aerial_showcase_v4.mp4
           rm -rf blender_out/mp4_frames
 
-      - name: Verify all v5.0.0 Blender assets & Cycles verification renders exist
+      - name: Verify all v6.0.0 Blender assets & Cycles verification renders exist
         run: |
           for f in campus_hq.glb campus_tree_hq.glb interior_room_atlas.png \
-                   hero_languang_girl.glb hero_jk_girl.glb hero_boy_uniform.glb campus_vehicles.glb \
+                   sky_day_2k.jpg sky_sunset_2k.jpg sky_night_2k.jpg detail_noise.png \
+                   hero_languang_girl.glb hero_jk_girl.glb hero_boy_uniform.glb hero_vice_tommy.glb campus_vehicles.glb \
                    cycles_characters_showcase.jpg cycles_character_closeup.jpg cycles_vehicles_showcase.jpg \
                    cycles_ground_plaza.jpg cycles_campus_sa_plaza.jpg cycles_classroom.jpg cycles_night_study.jpg \
                    cycles_v1_aligned.jpg cycles_v2_aligned.jpg cycles_v3_aligned.jpg \
@@ -138,12 +139,14 @@ jobs:
           New-Item -ItemType Directory -Force -Path blender_out | Out-Null
           gh run download "${{ inputs.reuse_blender_run_id }}" -n blender-hq-assets-v5 -D blender_out
 
-      - name: Stage GLBs, audio WAVs & R2 coordinate/aerial data into Godot project
+      - name: Stage GLBs, panoramas, detail noise, audio WAVs & R2 coordinate/aerial data into Godot project
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path godot-campus/assets, godot-campus/audio, godot-campus/data, build | Out-Null
           Copy-Item blender_out/*.glb godot-campus/assets/
           Copy-Item blender_out/interior_room_atlas.png godot-campus/assets/interior_room_atlas.png
+          Copy-Item blender_out/detail_noise.png godot-campus/assets/detail_noise.png
+          Copy-Item blender_out/sky_*_2k.jpg godot-campus/assets/
           Copy-Item blender_out/audio/*.wav godot-campus/audio/
           Copy-Item lab/R2/layout.json godot-campus/data/layout.json
           Copy-Item lab/R2/registration.json godot-campus/data/registration.json
@@ -264,8 +267,8 @@ jobs:
           Compress-Archive -Path build\* -DestinationPath $zipName -Force
           $zipSizeMB = [math]::Round((Get-Item $zipName).Length / 1MB, 2)
           Write-Host "Packaged $zipName ($zipSizeMB MB)"
-          if ($zipSizeMB -gt 120) {
-            throw "Release ZIP ($zipSizeMB MB) exceeds 120 MB budget!"
+          if ($zipSizeMB -gt 145) {
+            throw "Release ZIP ($zipSizeMB MB) exceeds 145 MB budget!"
           }
 
       - name: Upload Win64 Native Release ZIP
@@ -299,11 +302,13 @@ jobs:
           mkdir -p blender_out
           gh run download "${{ inputs.reuse_blender_run_id }}" -n blender-hq-assets-v5 -D blender_out
 
-      - name: Stage GLBs, audio WAVs & R2 data into Godot project
+      - name: Stage GLBs, panoramas, detail noise, audio WAVs & R2 data into Godot project
         run: |
           mkdir -p godot-campus/assets godot-campus/audio godot-campus/data build_android
           cp blender_out/*.glb godot-campus/assets/
           cp blender_out/interior_room_atlas.png godot-campus/assets/interior_room_atlas.png
+          cp blender_out/detail_noise.png godot-campus/assets/detail_noise.png
+          cp blender_out/sky_*_2k.jpg godot-campus/assets/
           cp blender_out/audio/*.wav godot-campus/audio/
           cp lab/R2/layout.json godot-campus/data/layout.json
           cp lab/R2/registration.json godot-campus/data/registration.json
@@ -381,8 +386,8 @@ jobs:
           unzip -t "${APK_OUT}" > /dev/null
           SIZE_MB=$(du -m "${APK_OUT}" | cut -f1)
           echo "Built valid signed APK: ${APK_OUT} (${SIZE_MB} MB)"
-          if [ "${SIZE_MB}" -gt 120 ]; then
-            echo "APK (${SIZE_MB} MB) exceeds 120 MB budget!"
+          if [ "${SIZE_MB}" -gt 145 ]; then
+            echo "APK (${SIZE_MB} MB) exceeds 145 MB budget!"
             exit 1
           fi
 
@@ -432,29 +437,16 @@ jobs:
           ls -lh release_files
 
           cat > release_notes.md <<'EOF'
-          ## 蓝光中学 · 圣安地列斯级双端旗舰大版本 (`v5.0.0` Win64 + Android 骁龙专优版)
+          ## 蓝光中学 · 写实画质飞跃 × Veloce 驾控 × GTA 罪恶都市双端旗舰版 (`v6.0.0`)
 
-          融合 **82 张实拍 + V1/V2/V3 航拍精准对齐 + 照片实拍少女与 JK 双红杠人物定妆**，全程云端 Blender 4.2.3 LTS (Cycles) + Godot 4.3 Forward+/Mobile (Vulkan & D3D12) 编译交付！
-
-          ### 核心大版本特性
-          1. **5 倍高精度人物雕塑 + 4 款主角随时切换 (`U` 键 / 手机「换装」)**
-             - **蓝光冬装校服少女**（2048px 精细眼眸皮肤 + 13 根碎发空气刘海 + 精细金属丝框眼镜 + 白金V领加绒冬装 + 3D拉链）
-             - **JK水手服喵宝少女**（双红杠奶油色水手领 + 36 褶百褶裙 + 堆堆袜 + 八哥蓝白猫挂件斜挎包）
-             - **蓝光冬装运动男生**（立体短发雕塑）+ 经典漫游者；同时默认携带 `N` 键 AI 校园同伴实时跟随！
-          2. **圣安地列斯级 6 款可驾驶载具 + 氮气 (`Shift`) + 飘移烧胎 (`Space`) + 4 大校园电台 (`F5`)**
-             - 含 **蓝光SuperGT跑车 / 圣安地列斯肌肉车 / 红蓝警灯巡逻车 / 黄色校车 / 薄荷小电驴 / 公路赛车**；按 `F1` / `I` / 手机「菜单」可随时空投刷车、点击大地图设紫色 GPS 导航点、开关作弊码！
-          3. **8 大开放世界任务 (`J`) + 20 枚黄金校徽收集 + 通缉警星追缉与小卖部补给 (`E`)**
-             - 校园大奖赛、60秒三分球挑战、12地标巡礼、800分飘移大师、校园快车快递员、三星巡逻逃脱、20枚隐藏黄金校徽（集齐解锁永久无限氮气）；师生食府新增**校园小卖部**补充生命体力！
-          4. **高通骁龙 Adreno 移动端专项优化 + 全校 CC0 PBR 高清材质升级**
-             - 接入 Poly Haven CC0 高清砖墙/沥青/石板/绿地 PBR 贴图与 2K 天空 HDRI；新增斑马线、停车位、减速带、足球门、8泳道跑道线、5层看台、4座光荣榜、6台发光自动售货机、双凉亭、宿舍楼顶太阳能与自行车棚！
-             - 安卓 APK 启用原生 `Mobile Vulkan / ETC2_ASTC + 自适应动态分辨率 (70%–95%) + 多指摇杆触控 HUD`，骁龙手机与 PC GTX 980M 双端丝滑稳 60 帧！
+          融合 **Poly Haven 3套2K全景实景天空 + AgX 电影级渲染 + Veloce 拟真驾控（烧胎/画甜甜圈/弹射起步/双踏板/环校计时赛）+ GTA 罪恶都市（Pay 'n' Spray 喷漆改色车库 / 4大可购产业 / 6座慢动作特技跳台 / 汤米花衬衫 / Infernus & Cheetah）+ 高通骁龙/联发科天玑/华为麒麟三芯片专优锁60帧 + 极简4区大键位UI与自定义拖拽改键**，100% 纯云端编译交付！
           EOF
 
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" release_files/* --clobber
-            gh release edit "${TAG}" --title "蓝光中学 · 圣安地列斯级双端旗舰版 (${TAG})" --notes-file release_notes.md
+            gh release edit "${TAG}" --title "蓝光中学 · 写实罪恶都市双端旗舰版 (${TAG})" --notes-file release_notes.md
           else
             gh release create "${TAG}" release_files/* \
-              --title "蓝光中学 · 圣安地列斯级双端旗舰版 (${TAG})" \
+              --title "蓝光中学 · 写实罪恶都市双端旗舰版 (${TAG})" \
               --notes-file release_notes.md
           fi

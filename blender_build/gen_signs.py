@@ -293,28 +293,28 @@ def main():
 
     tinted = TEX_WORK / 'tinted'
     tinted.mkdir(exist_ok=True)
-    # v5.0.2: school facades are light plaster (not red brick) per 82 reference photos.
-    _facade_src = 'plaster_color' if 'plaster_color' in raw else 'brick_color'
-    _facade_sat = 0.35 if _facade_src == 'plaster_color' else 0.16
+    # v6.0.0: Documentary photorealistic facade calibration (rich warm stone/plaster + real terracotta brick contrast, natural dark asphalt).
+    _plaster_src = 'plaster_color' if 'plaster_color' in raw else 'brick_color'
+    _brick_src = 'brick_color' if 'brick_color' in raw else _plaster_src
     tint_specs = [
-        ('brick',   _facade_src,   (1.02, 0.99, 0.94), _facade_sat, 1.22),
-        ('warm',    _facade_src,   (1.04, 1.00, 0.94), _facade_sat, 1.24),
-        ('peach',   _facade_src,   (1.05, 1.01, 0.95), _facade_sat, 1.26),
-        ('rust',    _facade_src,   (0.98, 0.92, 0.86), _facade_sat, 1.16),
-        ('wine',    _facade_src,   (0.94, 0.88, 0.84), _facade_sat, 1.12),
-        ('pink',    _facade_src,   (1.03, 0.99, 0.96), _facade_sat, 1.24),
-        ('rose',    _facade_src,   (1.00, 0.95, 0.92), _facade_sat, 1.20),
-        ('terrace', 'paving_color',  (0.94, 0.94, 0.92), 0.35, 1.18),
-        ('pave',    'paving_color',  (0.86, 0.86, 0.85), 0.35, 1.12),
-        ('roof',    'paving_color',  (0.74, 0.74, 0.72), 0.30, 1.04),
-        ('slab',    'paving_color',  (0.72, 0.74, 0.72), 0.30, 1.05),
-        ('road',    'asphalt_color', (0.86, 0.87, 0.86), 0.25, 1.12),
-        ('soil',    'asphalt_color', (0.84, 0.83, 0.79), 0.35, 1.10),
-        ('lawn',    'grass_color',   (0.74, 0.80, 0.66), 0.65, 1.05),
-        ('green',   'grass_color',   (0.64, 0.72, 0.56), 0.68, 1.02),
-        ('fern',    'grass_color',   (0.56, 0.66, 0.48), 0.70, 0.98),
-        ('pitch',   'grass_color',   (0.58, 0.76, 0.58), 0.72, 1.06),
-        ('stripe',  'grass_color',   (0.64, 0.82, 0.64), 0.72, 1.10),
+        ('brick',   _brick_src,    (0.92, 0.80, 0.72), 0.72, 0.98),
+        ('warm',    _plaster_src,  (0.96, 0.90, 0.80), 0.48, 1.04),
+        ('peach',   _plaster_src,  (0.98, 0.88, 0.78), 0.50, 1.04),
+        ('rust',    _brick_src,    (0.88, 0.68, 0.58), 0.75, 0.94),
+        ('wine',    _brick_src,    (0.82, 0.62, 0.58), 0.70, 0.90),
+        ('pink',    _plaster_src,  (0.95, 0.88, 0.84), 0.44, 1.02),
+        ('rose',    _plaster_src,  (0.92, 0.80, 0.76), 0.52, 0.98),
+        ('terrace', 'paving_color',  (0.88, 0.87, 0.84), 0.45, 0.98),
+        ('pave',    'paving_color',  (0.78, 0.78, 0.76), 0.42, 0.94),
+        ('roof',    'paving_color',  (0.64, 0.65, 0.64), 0.35, 0.88),
+        ('slab',    'paving_color',  (0.62, 0.64, 0.63), 0.35, 0.90),
+        ('road',    'asphalt_color', (0.72, 0.73, 0.74), 0.30, 0.92),
+        ('soil',    'asphalt_color', (0.74, 0.70, 0.64), 0.45, 0.92),
+        ('lawn',    'grass_color',   (0.72, 0.80, 0.64), 0.78, 0.98),
+        ('green',   'grass_color',   (0.62, 0.72, 0.54), 0.80, 0.94),
+        ('fern',    'grass_color',   (0.54, 0.66, 0.46), 0.82, 0.90),
+        ('pitch',   'grass_color',   (0.56, 0.76, 0.56), 0.84, 0.98),
+        ('stripe',  'grass_color',   (0.62, 0.82, 0.62), 0.84, 1.02),
     ]
     for name, src_key, rgb, sat, br in tint_specs:
         tint_image(raw[src_key], tinted / f'{name}.png', rgb, sat, br)

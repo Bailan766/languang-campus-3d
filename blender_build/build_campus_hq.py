@@ -116,25 +116,25 @@ def build_realistic_material(mat):
     nt.links.new(bsdf.outputs['BSDF'], out.inputs['Surface'])
 
     pack_map = {
-        # v5.0.2: light plaster facades (was red_brick_03 everywhere -> whole school red)
-        'brick':   ('plaster', 0.22, 3.4),
-        'warm':    ('plaster', 0.22, 3.4),
-        'peach':   ('plaster', 0.20, 3.6),
-        'rust':    ('plaster', 0.24, 3.4),
-        'wine':    ('plaster', 0.24, 3.4),
-        'pink':    ('plaster', 0.18, 3.8),
-        'rose':    ('plaster', 0.18, 3.8),
-        'terrace': ('paving',  0.48, 2.2),
-        'pave':    ('paving',  0.54, 1.9),
-        'roof':    ('paving',  0.34, 4.0),
-        'slab':    ('paving',  0.38, 3.2),
-        'road':    ('asphalt', 0.48, 4.2),
-        'soil':    ('asphalt', 0.44, 4.0),
-        'lawn':    ('grass',   0.62, 4.0),
-        'green':   ('grass',   0.65, 3.2),
+        # v6.0.0: Real brick texture contrast on brick/rust/wine + warm stone plaster on warm/peach/pink
+        'brick':   ('brick',   0.52, 2.8),
+        'warm':    ('plaster', 0.28, 3.2),
+        'peach':   ('plaster', 0.26, 3.4),
+        'rust':    ('brick',   0.56, 2.8),
+        'wine':    ('brick',   0.54, 2.8),
+        'pink':    ('plaster', 0.24, 3.4),
+        'rose':    ('plaster', 0.28, 3.2),
+        'terrace': ('paving',  0.54, 2.2),
+        'pave':    ('paving',  0.58, 1.9),
+        'roof':    ('paving',  0.38, 4.0),
+        'slab':    ('paving',  0.42, 3.2),
+        'road':    ('asphalt', 0.54, 4.0),
+        'soil':    ('asphalt', 0.48, 4.0),
+        'lawn':    ('grass',   0.64, 4.0),
+        'green':   ('grass',   0.66, 3.2),
         'fern':    ('grass',   0.68, 2.5),
-        'pitch':   ('grass',   0.46, 5.5),
-        'stripe':  ('grass',   0.46, 5.5),
+        'pitch':   ('grass',   0.48, 5.5),
+        'stripe':  ('grass',   0.48, 5.5),
     }
 
     if name in pack_map:
@@ -1384,21 +1384,21 @@ def setup_overcast_cycles_world(scene):
         env = nt.nodes.new('ShaderNodeTexEnvironment')
         env.image = bpy.data.images.load(str(hdr_path), check_existing=True)
         hsv = nt.nodes.new('ShaderNodeHueSaturation')
-        hsv.inputs['Saturation'].default_value = 0.62 if hdr_2k.is_file() else 0.38
-        hsv.inputs['Value'].default_value = 0.94 if hdr_2k.is_file() else 0.90
+        hsv.inputs['Saturation'].default_value = 0.92 if hdr_2k.is_file() else 0.55
+        hsv.inputs['Value'].default_value = 1.04 if hdr_2k.is_file() else 0.94
         nt.links.new(env.outputs['Color'], hsv.inputs['Color'])
         nt.links.new(hsv.outputs['Color'], bg.inputs['Color'])
     else:
-        bg.inputs['Color'].default_value = (0.72, 0.76, 0.80, 1.0)
+        bg.inputs['Color'].default_value = (0.72, 0.78, 0.86, 1.0)
     nt.links.new(bg.outputs['Background'], out.inputs['Surface'])
 
     bpy.ops.object.light_add(type='SUN', location=(-180, -200, 320))
     sun = bpy.context.active_object
     sun.name = 'Overcast_Sun'
-    sun.data.energy = 1.65
+    sun.data.energy = 2.45
     sun.data.color = (1.0, 0.97, 0.93)
-    sun.data.angle = math.radians(9.5)
-    sun.rotation_euler = (math.radians(42), math.radians(-18), math.radians(32))
+    sun.data.angle = math.radians(5.5)
+    sun.rotation_euler = (math.radians(44), math.radians(-20), math.radians(34))
     return sun, bg
 
 
@@ -1659,10 +1659,14 @@ def main():
     export_glb_safe(out_glb)
     print(f'Exported campus-only v4 HQ GLB: {out_glb} ({out_glb.stat().st_size / 1024 / 1024:.2f} MB)')
 
-    # Copy interior parallax atlas for Godot shader consumption
+    # Copy interior parallax atlas + v6.0.0 sky panoramas & detail_noise for Godot consumption
     atlas_src = TEX_WORK / 'signs' / 'interior_room_atlas.png'
     if atlas_src.is_file():
         (OUT / 'interior_room_atlas.png').write_bytes(atlas_src.read_bytes())
+    for extra_asset in ('sky_day_2k.jpg', 'sky_sunset_2k.jpg', 'sky_night_2k.jpg', 'detail_noise.png'):
+        ep = TEX_WORK / extra_asset
+        if ep.is_file():
+            (OUT / extra_asset).write_bytes(ep.read_bytes())
 
     # Populate all 698 lush 3D scanned trees + subtle distant horizon apron for Cycles verification
     tree_meshes = build_tree_template_meshes()

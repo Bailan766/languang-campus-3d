@@ -39,6 +39,8 @@ var landing_dip: float = 0.0
 var landing_vel: float = 0.0
 var cur_roll: float = 0.0
 var cur_fov: float = 62.0
+var fov_boost: float = 0.0
+var binder_ref: InputBinder = null
 
 # Mobile touch virtual input hooks
 var virtual_move: Vector2 = Vector2.ZERO
@@ -159,8 +161,15 @@ func step(dt: float, camera: Camera3D, ground_fn: Callable, resolve_fn: Callable
 		_step_photo(dt, camera)
 		return 0.0
 
-	var move_x := ((1.0 if Input.is_key_pressed(KEY_D) else 0.0) - (1.0 if Input.is_key_pressed(KEY_A) else 0.0)) + virtual_move.x
-	var move_z := ((1.0 if Input.is_key_pressed(KEY_W) else 0.0) - (1.0 if Input.is_key_pressed(KEY_S) else 0.0)) + virtual_move.y
+	var k_fwd: bool = binder_ref.is_action_pressed("move_fwd") if binder_ref else Input.is_key_pressed(KEY_W)
+	var k_back: bool = binder_ref.is_action_pressed("move_back") if binder_ref else Input.is_key_pressed(KEY_S)
+	var k_left: bool = binder_ref.is_action_pressed("move_left") if binder_ref else Input.is_key_pressed(KEY_A)
+	var k_right: bool = binder_ref.is_action_pressed("move_right") if binder_ref else Input.is_key_pressed(KEY_D)
+	var k_sprint: bool = binder_ref.is_action_pressed("sprint_nitro") if binder_ref else Input.is_key_pressed(KEY_SHIFT)
+	var k_jump: bool = binder_ref.is_action_pressed("jump_drift") if binder_ref else Input.is_key_pressed(KEY_SPACE)
+
+	var move_x := ((1.0 if k_right else 0.0) - (1.0 if k_left else 0.0)) + virtual_move.x
+	var move_z := ((1.0 if k_fwd else 0.0) - (1.0 if k_back else 0.0)) + virtual_move.y
 	var key_turn := (1.0 if Input.is_key_pressed(KEY_LEFT) else 0.0) \
 		- (1.0 if Input.is_key_pressed(KEY_RIGHT) else 0.0)
 	if absf(key_turn) > 0.01:
@@ -171,7 +180,7 @@ func step(dt: float, camera: Camera3D, ground_fn: Callable, resolve_fn: Callable
 	if mv.length() > 1.0:
 		mv = mv.normalized()
 
-	var sprint := Input.is_key_pressed(KEY_SHIFT) or virtual_sprint
+	var sprint := k_sprint or virtual_sprint
 	var tier: Dictionary = SPEED_TIERS[speed_tier]
 	var fwd := Vector3(-sin(yaw), 0.0, -cos(yaw))
 	var rgt := Vector3(cos(yaw), 0.0, -sin(yaw))
@@ -181,7 +190,7 @@ func step(dt: float, camera: Camera3D, ground_fn: Callable, resolve_fn: Callable
 	if app_mode == "fly":
 		var spd := float(tier["fly"]) * (1.85 if sprint else 1.0)
 		horiz_vel = horiz_vel.lerp(wish_vec * spd, minf(1.0, dt * 8.5))
-		var vert := (1.0 if (Input.is_key_pressed(KEY_SPACE) or virtual_jump) else 0.0) - (1.0 if Input.is_key_pressed(KEY_CTRL) else 0.0)
+		var vert := (1.0 if (k_jump or virtual_jump) else 0.0) - (1.0 if Input.is_key_pressed(KEY_CTRL) else 0.0)
 		player_pos.x = clampf(player_pos.x + horiz_vel.x * dt, -340.0, 340.0)
 		player_pos.z = clampf(player_pos.z + horiz_vel.y * dt, -280.0, 280.0)
 		var min_y: float = float(ground_fn.call(player_pos.x, player_pos.z)) + 1.8
@@ -211,7 +220,7 @@ func step(dt: float, camera: Camera3D, ground_fn: Callable, resolve_fn: Callable
 		actual_speed = 0.0
 
 	var gy: float = float(ground_fn.call(player_pos.x, player_pos.z))
-	if (Input.is_key_pressed(KEY_SPACE) or virtual_jump) and on_ground:
+	if (k_jump or virtual_jump) and on_ground:
 		vel_y = jump_power
 		on_ground = false
 
