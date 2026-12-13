@@ -294,7 +294,6 @@ def main():
     tinted = TEX_WORK / 'tinted'
     tinted.mkdir(exist_ok=True)
     # v5.0.2: school facades are light plaster (not red brick) per 82 reference photos.
-    # v5.0.3: saturated low-poly dusk grade for greens (facades stay light).
     _facade_src = 'plaster_color' if 'plaster_color' in raw else 'brick_color'
     _facade_sat = 0.35 if _facade_src == 'plaster_color' else 0.16
     tint_specs = [
@@ -311,17 +310,17 @@ def main():
         ('slab',    'paving_color',  (0.72, 0.74, 0.72), 0.30, 1.05),
         ('road',    'asphalt_color', (0.86, 0.87, 0.86), 0.25, 1.12),
         ('soil',    'asphalt_color', (0.84, 0.83, 0.79), 0.35, 1.10),
-        ('lawn',    'grass_color',   (0.62, 0.92, 0.58), 1.25, 1.02),
-        ('green',   'grass_color',   (0.50, 0.88, 0.50), 1.30, 0.98),
-        ('fern',    'grass_color',   (0.44, 0.82, 0.46), 1.30, 0.94),
-        ('pitch',   'grass_color',   (0.48, 0.94, 0.52), 1.28, 1.04),
-        ('stripe',  'grass_color',   (0.54, 0.98, 0.54), 1.28, 1.08),
+        ('lawn',    'grass_color',   (0.74, 0.80, 0.66), 0.65, 1.05),
+        ('green',   'grass_color',   (0.64, 0.72, 0.56), 0.68, 1.02),
+        ('fern',    'grass_color',   (0.56, 0.66, 0.48), 0.70, 0.98),
+        ('pitch',   'grass_color',   (0.58, 0.76, 0.58), 0.72, 1.06),
+        ('stripe',  'grass_color',   (0.64, 0.82, 0.64), 0.72, 1.10),
     ]
     for name, src_key, rgb, sat, br in tint_specs:
         tint_image(raw[src_key], tinted / f'{name}.png', rgb, sat, br)
 
     if 'tree_leaves' in raw:
-        tint_image(raw['tree_leaves'], raw['tree_leaves'], (0.62, 1.10, 0.62), sat=1.45, bright=0.98)
+        tint_image(raw['tree_leaves'], raw['tree_leaves'], (0.86, 1.04, 0.78), sat=1.12, bright=1.08)
 
     signs = TEX_WORK / 'signs'
     signs.mkdir(exist_ok=True)

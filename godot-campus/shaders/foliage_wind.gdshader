@@ -53,14 +53,12 @@ void fragment() {
 		float lum = dot(col, vec3(0.299, 0.587, 0.114));
 		col = mix(col, gold_leaf * (0.68 + lum * 0.75), campus_autumn * 0.86);
 	}
-	// v5.0.3: saturated deep-green canopy blocks against the dusk sky.
+	// v5.0.3: gentle saturation lift for canopy against the dusk sky;
+	// leaf texture detail untouched.
 	float dusk = clamp(campus_dusk, 0.0, 1.0);
 	if (is_foliage) {
 		float lum1 = dot(col, vec3(0.299, 0.587, 0.114));
-		col = clamp(mix(vec3(lum1), col, 1.45), 0.0, 1.15);
-		vec3 deep_green = vec3(0.05, 0.30, 0.12) * (0.55 + lum1 * 1.15);
-		col = mix(col, deep_green, (0.38 * dusk + 0.12) * (1.0 - clamp(campus_autumn, 0.0, 1.0) * 0.85));
-		col = mix(col, floor(col * 6.0 + 0.5) / 6.0, 0.5);
+		col = clamp(mix(vec3(lum1), col, 1.0 + 0.25 * dusk), 0.0, 1.15);
 	}
 	ALBEDO = col * mix(1.0, 0.82, clamp(campus_wetness, 0.0, 1.0) * 0.5);
 	ROUGHNESS = mix(roughness_val, 0.36, clamp(campus_wetness, 0.0, 1.0) * 0.7);

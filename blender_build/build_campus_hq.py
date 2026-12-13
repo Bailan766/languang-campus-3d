@@ -457,7 +457,7 @@ def add_southeast_gate_and_lights(detail_col):
     mat_canopy = make_simple_mat('Mat_WhiteTensileCanopy', (0.93, 0.94, 0.95), roughness=0.52, double_sided=True)
     mat_truss = make_simple_mat('Mat_GateSteelTruss', (0.86, 0.87, 0.89), roughness=0.36, metallic=0.65)
     mat_slate = make_simple_mat('Mat_MonumentSlate', (0.16, 0.19, 0.23), roughness=0.68)
-    mat_hedge = make_simple_mat('Mat_HedgeGreen', (0.08, 0.42, 0.18), roughness=0.88)
+    mat_hedge = make_simple_mat('Mat_HedgeGreen', (0.20, 0.36, 0.21), roughness=0.88)
     mat_pole = make_simple_mat('Mat_LamppostDark', (0.15, 0.17, 0.20), roughness=0.42, metallic=0.60)
     mat_bulb = make_simple_mat('Mat_LampBulb', (1.0, 0.84, 0.55), roughness=0.20, emissive=(1.0, 0.72, 0.38), em_str=2.2)
 
@@ -648,7 +648,7 @@ def add_v41_architectural_polish(detail_col):
     stair planters, plaza benches, gate electric sliding fence & court glass backboards (only 3 batched draw calls!)."""
     mat_concrete = make_simple_mat('Mat_ConcreteTrim', (0.82, 0.81, 0.78), roughness=0.72)
     mat_dark_metal = make_simple_mat('Mat_DarkSteel', (0.20, 0.22, 0.25), roughness=0.38, metallic=0.58)
-    mat_planter_green = make_simple_mat('Mat_PlanterShrub', (0.10, 0.48, 0.20), roughness=0.88)
+    mat_planter_green = make_simple_mat('Mat_PlanterShrub', (0.24, 0.42, 0.22), roughness=0.88)
     mat_roof_unit = make_simple_mat('Mat_RoofEquip', (0.68, 0.70, 0.72), roughness=0.55, metallic=0.25)
     mat_backboard = make_simple_mat('Mat_BackboardGlass', (0.78, 0.86, 0.92), roughness=0.12, metallic=0.25)
     mat_wood_bench = make_simple_mat('Mat_BenchWood', (0.58, 0.40, 0.26), roughness=0.66)

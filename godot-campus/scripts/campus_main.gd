@@ -462,8 +462,8 @@ func _load_campus_and_trees() -> void:
 		buckets[key].append([i, td])
 
 	var palette := [
-		Color(0.52, 0.92, 0.50), Color(0.40, 0.84, 0.46),
-		Color(0.66, 0.94, 0.42), Color(0.36, 0.78, 0.52),
+		Color(0.86, 0.92, 0.80), Color(0.78, 0.88, 0.74),
+		Color(0.92, 0.89, 0.74), Color(0.76, 0.85, 0.72),
 	]
 	var w_cyl := CylinderMesh.new()
 	w_cyl.top_radius = 0.18
@@ -656,8 +656,8 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 				# The custom wet-PBR ShaderMaterial replacement is the layer that
 				# rendered buildings invisible on the Mobile renderer; the apron
 				# (same shader, no textures/vertex-color) still uses it.
-				# v5.0.3: restyle that BaseMaterial3D into flat low-poly colour
-				# blocks instead (no shader swap, so the v5.0.1 fix holds).
+				# v5.0.3: keep model + textures, only dusk atmosphere tweaks
+				# (no shader swap, so the v5.0.1 Android fix holds).
 				_stylize_flat_material(bm, nm)
 				mat_cache[cache_key] = bm
 				continue
@@ -692,11 +692,10 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 		_upgrade_materials(child, is_tree)
 
 
-## v5.0.3 low-poly restyle for imported BaseMaterial3D (Android path):
-## drop photographic PBR maps, snap known surfaces to a saturated flat
-## palette, per-vertex lighting for faceted blocks, warm emissive windows,
-## and damp reflective ground. Signs/banners keep their textures (handled
-## earlier in _upgrade_materials and never reach here).
+## v5.0.3 dusk atmosphere on the EXISTING models/textures (user confirmed:
+## anime-style lighting over the current 3D models, no low-poly rebuild,
+## no texture removal). Only: culling safety, warm emissive windows/lamps,
+## and damp reflective ground surfaces.
 func _stylize_flat_material(bm: BaseMaterial3D, nm: String) -> void:
 	bm.cull_mode = BaseMaterial3D.CULL_DISABLED
 	bm.vertex_color_use_as_albedo = true
@@ -704,57 +703,21 @@ func _stylize_flat_material(bm: BaseMaterial3D, nm: String) -> void:
 	if bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA and bm.albedo_color.a >= 0.99:
 		bm.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 	var low := nm.to_lower()
-	var flat := Color(-1, -1, -1)
-	var rough := 0.92
-	var metal := 0.0
-	# Light plaster facades stay light (v5.0.2), tinted per building family.
-	if low.contains("brick"): flat = Color(0.96, 0.90, 0.84)
-	elif low.contains("warm"): flat = Color(0.97, 0.91, 0.82)
-	elif low.contains("peach"): flat = Color(0.98, 0.89, 0.80)
-	elif low.contains("rust"): flat = Color(0.94, 0.85, 0.78)
-	elif low.contains("wine"): flat = Color(0.93, 0.83, 0.80)
-	elif low.contains("pink"): flat = Color(0.97, 0.89, 0.86)
-	elif low.contains("rose"): flat = Color(0.96, 0.87, 0.84)
-	elif low.contains("lawn") or low.contains("pitch") or low.contains("stripe"): flat = Color(0.16, 0.55, 0.24)
-	elif low.contains("green") or low.contains("fern") or low.contains("hedge") or low.contains("planter"): flat = Color(0.10, 0.46, 0.20)
-	elif low.contains("road") or low.contains("soil"): flat = Color(0.30, 0.30, 0.42); rough = 0.22; metal = 0.35
-	elif low.contains("pave") or low.contains("terrace") or low.contains("slab"): flat = Color(0.52, 0.48, 0.60); rough = 0.28; metal = 0.30
-	elif low.contains("roof"): flat = Color(0.42, 0.38, 0.52); rough = 0.55; metal = 0.10
-	elif low.contains("track"): flat = Color(0.78, 0.30, 0.26)
-	elif low.contains("court"): flat = Color(0.82, 0.46, 0.30)
-	elif low.contains("surf"): flat = Color(0.20, 0.62, 0.66)
-	if flat.r >= 0.0:
-		bm.albedo_texture = null
-		bm.albedo_color = flat
-	else:
-		# Unknown surface: keep its colour, push saturation, drop detail maps.
-		var c := bm.albedo_color
-		var lum := (c.r + c.g + c.b) / 3.0
-		bm.albedo_color = Color(
-			clampf(lum + (c.r - lum) * 1.35, 0.0, 1.0),
-			clampf(lum + (c.g - lum) * 1.35, 0.0, 1.0),
-			clampf(lum + (c.b - lum) * 1.35, 0.0, 1.0), c.a)
-		# Unknown textured surfaces are image planes (signs/posters): keep
-		# their texture; only known architectural surfaces go flat above.
-	bm.normal_enabled = false
-	bm.roughness_texture = null
-	bm.metallic_texture = null
-	bm.roughness = rough
-	bm.metallic = metal
-	bm.specular_mode = BaseMaterial3D.SPECULAR_DISABLED if metal < 0.05 else BaseMaterial3D.SPECULAR_SCHLICK_GGX
-	bm.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+	# Damp ground: lower roughness + sky reflection for the pink sheen.
+	if low.contains("road") or low.contains("soil"):
+		bm.roughness = 0.24
+		bm.metallic = 0.32
+	elif low.contains("pave") or low.contains("terrace") or low.contains("slab"):
+		bm.roughness = 0.30
+		bm.metallic = 0.28
 	# Warm lit windows / lamps at dusk (energy driven by _apply_lighting).
 	if low.contains("glass") or low.contains("lampbulb") or low.contains("interiorlight") or low.contains("lantern"):
 		bm.emission_enabled = true
 		bm.emission = Color(1.0, 0.72, 0.38) if not low.contains("lantern") else Color(1.0, 0.30, 0.18)
 		bm.emission_energy_multiplier = 0.25
-		if low.contains("glass"):
-			bm.albedo_color = Color(0.16, 0.20, 0.34)
-			bm.roughness = 0.18
-			bm.metallic = 0.30
-			bm.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
 		glow_mats.append(bm)
 		glow_base.append(2.6 if low.contains("lampbulb") else 1.5)
+
 
 func _collect_meshes(node: Node, out_list: Array[Mesh]) -> void:
 	if node is MeshInstance3D and node.mesh != null:
@@ -1196,7 +1159,7 @@ func _apply_lighting(idx: int) -> void:
 		env_res.fog_light_color = Color(0.72, 0.48, 0.62)
 		env_res.fog_density = 0.00042
 		env_res.adjustment_contrast = 1.06
-		env_res.adjustment_saturation = 1.28
+		env_res.adjustment_saturation = 1.22
 		sun.light_color = Color(1.0, 0.62, 0.50)
 		sun.light_energy = 1.55
 		sun.rotation_degrees = Vector3(-13.0, -78.0, 0.0)

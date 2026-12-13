@@ -64,13 +64,11 @@ void fragment() {
 
 	float ao = mix(1.0, clamp(COLOR.r, 0.42, 1.0), ao_strength);
 	vec3 col = base.rgb * ao;
-	// v5.0.3 low-poly grade: flatten texture noise into posterized colour
-	// blocks and push saturation (strongest at dusk, mild by day).
+	// v5.0.3 anime dusk grade over the existing textures: gentle saturation
+	// lift only, texture detail untouched.
 	float dusk = clamp(campus_dusk, 0.0, 1.0);
 	float lum0 = dot(col, vec3(0.299, 0.587, 0.114));
-	col = clamp(mix(vec3(lum0), col, 1.0 + 0.38 * dusk + 0.12), 0.0, 1.2);
-	vec3 poster = floor(col * 7.0 + 0.5) / 7.0;
-	col = mix(col, poster, 0.45 + 0.30 * dusk);
+	col = clamp(mix(vec3(lum0), col, 1.0 + 0.22 * dusk + 0.06), 0.0, 1.2);
 	float met = metallic_val;
 
 	if (has_normal) {
