@@ -4,6 +4,8 @@
 
 **把富平县蓝光中学搬进浏览器、Windows 和安卓手机——能走、能飞、能开车。**
 
+![蓝光中学实拍与 3D 模型同机位对照](docs/social-preview.jpg)
+
 [![在线总览](https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E6%80%BB%E8%A7%88-GitHub%20Pages-2ea44f)](https://bailan766.github.io/languang-campus-3d/)
 [![第一/第三人称漫游](https://img.shields.io/badge/1P%2F3P%20%E6%BC%AB%E6%B8%B8-%2Fwalk%2F-blue)](https://bailan766.github.io/languang-campus-3d/walk/)
 [![最新版本](https://img.shields.io/github/v/release/Bailan766/languang-campus-3d?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC)](https://github.com/Bailan766/languang-campus-3d/releases/tag/v5.0.0)
