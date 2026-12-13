@@ -116,13 +116,14 @@ def build_realistic_material(mat):
     nt.links.new(bsdf.outputs['BSDF'], out.inputs['Surface'])
 
     pack_map = {
-        'brick':   ('brick',   0.68, 2.6),
-        'warm':    ('brick',   0.62, 2.6),
-        'peach':   ('brick',   0.58, 2.8),
-        'rust':    ('brick',   0.64, 2.6),
-        'wine':    ('brick',   0.66, 2.6),
-        'pink':    ('brick',   0.38, 3.2),
-        'rose':    ('brick',   0.38, 3.2),
+        # v5.0.2: light plaster facades (was red_brick_03 everywhere -> whole school red)
+        'brick':   ('plaster', 0.22, 3.4),
+        'warm':    ('plaster', 0.22, 3.4),
+        'peach':   ('plaster', 0.20, 3.6),
+        'rust':    ('plaster', 0.24, 3.4),
+        'wine':    ('plaster', 0.24, 3.4),
+        'pink':    ('plaster', 0.18, 3.8),
+        'rose':    ('plaster', 0.18, 3.8),
         'terrace': ('paving',  0.48, 2.2),
         'pave':    ('paving',  0.54, 1.9),
         'roof':    ('paving',  0.34, 4.0),
@@ -170,7 +171,7 @@ def build_realistic_material(mat):
         return tile_m
 
     if name in ('glass', 'blue', 'aqua'):
-        col_map = {'glass': (0.07, 0.13, 0.19, 1.0), 'blue': (0.09, 0.19, 0.31, 1.0), 'aqua': (0.18, 0.36, 0.46, 1.0)}
+        col_map = {'glass': (0.10, 0.17, 0.24, 1.0), 'blue': (0.12, 0.22, 0.34, 1.0), 'aqua': (0.20, 0.38, 0.48, 1.0)}
         bsdf.inputs['Base Color'].default_value = col_map[name]
         bsdf.inputs['Roughness'].default_value = 0.06
         bsdf.inputs['Metallic'].default_value = 0.52
@@ -784,48 +785,59 @@ def add_real_campus_details(detail_col):
             c.objects.unlink(obj)
         detail_col.objects.link(obj)
 
-    # Colorful bunting under skybridges & along Tree-lined Avenue
+    # Colorful bunting (v5.0.2: smaller flags on visible ropes, avenue + skybridges only)
     bunting_colors = [
         (0.84, 0.24, 0.26, 1.0), (0.90, 0.58, 0.32, 1.0), (0.90, 0.78, 0.34, 1.0),
         (0.20, 0.60, 0.52, 1.0), (0.18, 0.54, 0.72, 1.0), (0.86, 0.42, 0.56, 1.0),
     ]
     bunting_mats = [make_simple_mat(f'Mat_Bunting_{ci}', col[:3], roughness=0.72, double_sided=True)
                     for ci, col in enumerate(bunting_colors)]
-
+    rope_mat = make_simple_mat('Mat_BuntingRope', (0.25, 0.25, 0.27), roughness=0.8)
     mesh = bpy.data.meshes.new('Campus_Bunting')
     bm = bmesh.new()
 
-    def add_span(x0, x1, z0, z1, y_raw, rows, count, along_z=False):
-        for r in range(rows):
-            frac = (r + 0.5) / rows
-            a = px_to_blender(x0 + (x1 - x0) * frac if along_z else x0, y_raw, z0 if along_z else z0 + (z1 - z0) * frac)
-            b = px_to_blender(x0 + (x1 - x0) * frac if along_z else x1, y_raw, z1 if along_z else z0 + (z1 - z0) * frac)
-            d = b - a
-            if d.length < 1e-3:
-                continue
-            u = d.normalized()
-            for i in range(count):
-                t = (i + 0.5) / count
-                p = a.lerp(b, t)
-                p.z -= math.sin(t * math.pi) * 0.32
-                v0 = bm.verts.new(p - u * 0.22)
-                v1 = bm.verts.new(p + u * 0.22)
-                v2 = bm.verts.new(p + Vector((0, 0, -0.56)))
-                f = bm.faces.new((v0, v1, v2))
-                f.material_index = (r * 3 + i) % len(bunting_mats)
+    def add_span(x0, x1, z0, z1, y_raw, count, along_z=False):
+        a = px_to_blender(x0, y_raw, z0)
+        b = px_to_blender(x1, y_raw, z1)
+        d = b - a
+        if d.length < 1e-3:
+            return
+        u = d.normalized()
+        prev = None
+        for i in range(count + 1):
+            t = i / count
+            pp = a.lerp(b, t)
+            pp.z -= math.sin(t * math.pi) * 0.28
+            if prev is not None:
+                mid = (prev + pp) * 0.5
+                seg = pp - prev
+                diag = (0.018, max(seg.length, 0.02), 0.018, 1.0) if along_z else (max(seg.length, 0.02), 0.018, 0.018, 1.0)
+                res = bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation(mid) @ Matrix.Diagonal(diag))
+                for v in res['verts']:
+                    for f in v.link_faces:
+                        f.material_index = len(bunting_mats)
+            prev = pp
+        for i in range(count):
+            t = (i + 0.5) / count
+            pp = a.lerp(b, t)
+            pp.z -= math.sin(t * math.pi) * 0.28
+            v0 = bm.verts.new(pp - u * 0.14)
+            v1 = bm.verts.new(pp + u * 0.14)
+            v2 = bm.verts.new(pp + Vector((0, 0, -0.34)))
+            f = bm.faces.new((v0, v1, v2))
+            f.material_index = i % len(bunting_mats)
 
-    add_span(597, 638, 634, 646, 3.55, 5, 16, False)
-    add_span(925, 979, 634, 646, 3.55, 5, 16, False)
-    add_span(604, 634, 660, 718, 4.7, 5, 10, False)
-    add_span(930, 962, 660, 718, 4.7, 5, 10, False)
-    for xpx in range(840, 1420, 32):
-        add_span(xpx, xpx, 1076, 1136, 5.2, 1, 14, True)
+    add_span(597, 638, 640, 640, 4.6, 14, False)
+    add_span(925, 979, 640, 640, 4.6, 14, False)
+    for xpx in range(856, 1420, 64):
+        add_span(xpx, xpx, 1078, 1134, 6.4, 12, True)
 
     bm.to_mesh(mesh)
     bm.free()
     b_obj = bpy.data.objects.new('Campus_Bunting', mesh)
     for m in bunting_mats:
         b_obj.data.materials.append(m)
+    b_obj.data.materials.append(rope_mat)
     detail_col.objects.link(b_obj)
 
     # Batch AC outdoor units on Main Building facades
@@ -854,6 +866,70 @@ def add_real_campus_details(detail_col):
     add_v5_san_andreas_precision(detail_col)
     add_southeast_gate_and_lights(detail_col)
     add_walkable_rooms(detail_col)
+    add_v502_facade_details(detail_col)
+
+
+
+def add_v502_facade_details(detail_col):
+    """v5.0.2 batched facade infill: dark glass window bands + frames behind open corridor
+    bays (was see-through hollow), AC units on teaching wings, entrance steps/canopies,
+    extra roof equipment. Merged into one mesh for mobile draw-call budget."""
+    mat_glass = make_simple_mat('Mat_WindowGlass502', (0.10, 0.17, 0.24), roughness=0.08, metallic=0.45, double_sided=True)
+    mat_frame = make_simple_mat('Mat_Frame502', (0.88, 0.89, 0.90), roughness=0.45, metallic=0.30)
+    mat_ac = make_simple_mat('Mat_AC502', (0.84, 0.85, 0.84), roughness=0.58)
+    mat_conc = make_simple_mat('Mat_Step502', (0.78, 0.77, 0.74), roughness=0.8)
+    bm = bmesh.new()
+
+    def box(px_c, h_m, pz_c, sx, sy, sz, mat_idx):
+        pos = px_to_blender_m(px_c, h_m, pz_c)
+        res = bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation(pos) @ Matrix.Diagonal((sx, sy, sz, 1.0)))
+        for v in res['verts']:
+            for f in v.link_faces:
+                f.material_index = mat_idx
+
+    wings = [(382, 532, 789.2, 4), (1037, 1187, 800.2, 4), (500, 597, 754.2, 4), (977, 1075, 764.2, 4)]
+    for x0, x1, pz_f, floors in wings:
+        span_m = (x1 - x0) * M_PER_PX
+        cx = (x0 + x1) * 0.5
+        bays = max(6, int(span_m / 3.6))
+        for fl in range(floors):
+            y0 = fl * 3.65
+            box(cx, y0 + 1.95, pz_f - 3.4, span_m * 0.98, 0.10, 1.70, 0)
+            box(cx, y0 + 2.84, pz_f - 3.4, span_m * 0.98, 0.14, 0.10, 1)
+            box(cx, y0 + 1.06, pz_f - 3.4, span_m * 0.98, 0.14, 0.10, 1)
+            for bi in range(bays + 1):
+                bx = x0 + (x1 - x0) * bi / bays
+                box(bx, y0 + 1.95, pz_f - 3.35, 0.09, 0.12, 1.70, 1)
+            for bi in range(0, bays, 2):
+                bx = x0 + (x1 - x0) * (bi + 0.5) / bays
+                box(bx, y0 + 0.72, pz_f - 2.6, 0.82, 0.34, 0.56, 2)
+        for si in range(3):
+            box(cx, 0.09 + si * 0.16, pz_f + 2.2 - si * 0.9, 6.4 - si * 0.8, 1.1, 0.18, 3)
+        box(cx, 3.15, pz_f + 0.8, 7.2, 2.6, 0.16, 3)
+
+    for l_px, r_px in [(642, 734), (829, 921)]:
+        span_m = (r_px - l_px) * M_PER_PX
+        cx = (l_px + r_px) * 0.5
+        for fl in range(6):
+            y_base = (fl + 0.14) * (22.2 * FAC / 6.0)
+            box(cx, y_base + 0.85, 654.6, span_m * 0.97, 0.10, 1.45, 0)
+            for bi in range(9):
+                bx = l_px + (r_px - l_px) * bi / 8.0
+                box(bx, y_base + 0.85, 654.7, 0.09, 0.12, 1.45, 1)
+
+    for cx_r, cz_r in [(457, 772), (1112, 782), (548, 740), (1026, 750)]:
+        h_top = 15.4 * FAC
+        box(cx_r - 18, h_top + 0.8, cz_r, 2.2, 2.2, 1.6, 2)
+        box(cx_r + 18, h_top + 0.55, cz_r, 0.7, 0.7, 1.1, 1)
+        box(cx_r + 24, h_top + 0.55, cz_r, 0.7, 0.7, 1.1, 1)
+
+    mesh = bpy.data.meshes.new('Campus_V502_Facade')
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new('Campus_V502_Facade', mesh)
+    for m in (mat_glass, mat_frame, mat_ac, mat_conc):
+        obj.data.materials.append(m)
+    detail_col.objects.link(obj)
 
 
 def add_v5_san_andreas_precision(detail_col):

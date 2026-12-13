@@ -22,7 +22,7 @@ var active_enabled: bool = false
 var joy_finger_id: int = -1
 var look_finger_id: int = -1
 var joy_center := Vector2(180.0, 860.0)
-var joy_radius: float = 108.0
+var joy_radius: float = 124.0
 var joy_vec := Vector2.ZERO
 var look_delta_accum := Vector2.ZERO
 var jump_held: bool = false
@@ -100,37 +100,37 @@ func _ready() -> void:
 	speed_panel.add_child(speed_lbl)
 
 	# Right-bottom primary action buttons (circular GTA pills)
-	btn_interact = _make_btn("互动", font, Vector2(-175, -245), Vector2(108, 108), Color(0.14, 0.62, 0.92, 0.78), 20)
+	btn_interact = _make_btn("互动", font, Vector2(-205, -285), Vector2(140, 140), Color(0.14, 0.62, 0.92, 0.78), 26)
 	btn_interact.button_down.connect(func() -> void: interact_pressed.emit())
 
-	btn_jump = _make_btn("跳跃", font, Vector2(-305, -185), Vector2(96, 96), Color(0.16, 0.22, 0.34, 0.72), 18)
+	btn_jump = _make_btn("跳跃", font, Vector2(-365, -215), Vector2(128, 128), Color(0.16, 0.22, 0.34, 0.72), 24)
 	btn_jump.button_down.connect(func() -> void: jump_held = true)
 	btn_jump.button_up.connect(func() -> void: jump_held = false)
 
-	btn_horn = _make_btn("鸣笛", font, Vector2(-305, -305), Vector2(88, 72), Color(0.92, 0.64, 0.14, 0.78), 16)
+	btn_horn = _make_btn("鸣笛", font, Vector2(-365, -365), Vector2(118, 96), Color(0.92, 0.64, 0.14, 0.78), 22)
 	btn_horn.button_down.connect(func() -> void: horn_pressed.emit())
 
-	btn_nitro = _make_btn("氮气", font, Vector2(-175, -365), Vector2(98, 72), Color(0.14, 0.74, 0.96, 0.80), 18)
+	btn_nitro = _make_btn("氮气", font, Vector2(-205, -425), Vector2(130, 96), Color(0.14, 0.74, 0.96, 0.80), 24)
 	btn_nitro.button_down.connect(func() -> void: nitro_held = true)
 	btn_nitro.button_up.connect(func() -> void: nitro_held = false)
 
 	# Top-right GTA secondary toolbar positioned cleanly below top_bar & left of radar
-	var b_m := _make_top_btn("菜单", font, -692, Color(0.86, 0.56, 0.16, 0.82))
+	var b_m := _make_top_btn("菜单", font, -836, Color(0.86, 0.56, 0.16, 0.82))
 	b_m.pressed.connect(func() -> void: menu_pressed.emit())
-	var b_rd := _make_top_btn("电台", font, -616, Color(0.24, 0.64, 0.86, 0.80))
+	var b_rd := _make_top_btn("电台", font, -740, Color(0.24, 0.64, 0.86, 0.80))
 	b_rd.pressed.connect(func() -> void: radio_pressed.emit())
-	var b_u := _make_top_btn("换装", font, -540, Color(0.72, 0.34, 0.82, 0.78))
+	var b_u := _make_top_btn("换装", font, -644, Color(0.72, 0.34, 0.82, 0.78))
 	b_u.pressed.connect(func() -> void: outfit_pressed.emit())
-	var b_n := _make_top_btn("同伴", font, -464, Color(0.24, 0.68, 0.56, 0.78))
+	var b_n := _make_top_btn("同伴", font, -548, Color(0.24, 0.68, 0.56, 0.78))
 	b_n.pressed.connect(func() -> void: companion_pressed.emit())
-	var b_c := _make_top_btn("视角", font, -388, Color(0.22, 0.48, 0.78, 0.78))
+	var b_c := _make_top_btn("视角", font, -452, Color(0.22, 0.48, 0.78, 0.78))
 	b_c.pressed.connect(func() -> void: perspective_pressed.emit())
-	var b_j := _make_top_btn("任务", font, -312, Color(0.88, 0.42, 0.18, 0.82))
+	var b_j := _make_top_btn("任务", font, -356, Color(0.88, 0.42, 0.18, 0.82))
 	b_j.pressed.connect(func() -> void: mission_pressed.emit())
 
-	var b_t := _make_btn("时段", font, Vector2(-395, -170), Vector2(76, 52), Color(0.18, 0.24, 0.42, 0.74), 15)
+	var b_t := _make_btn("时段", font, Vector2(-495, -200), Vector2(104, 72), Color(0.18, 0.24, 0.42, 0.74), 20)
 	b_t.pressed.connect(func() -> void: lighting_pressed.emit())
-	var b_f := _make_btn("航拍", font, Vector2(-395, -236), Vector2(76, 52), Color(0.18, 0.34, 0.44, 0.74), 15)
+	var b_f := _make_btn("航拍", font, Vector2(-495, -292), Vector2(104, 72), Color(0.18, 0.34, 0.44, 0.74), 20)
 	b_f.pressed.connect(func() -> void: aerial_pressed.emit())
 
 	_sync_visibility()
@@ -172,9 +172,9 @@ func _make_top_btn(text: String, font: Font, x_off: float, bg_col: Color) -> But
 	b.anchor_top = 0.0
 	b.anchor_bottom = 0.0
 	b.offset_left = x_off
-	b.offset_right = x_off + 70
-	b.offset_top = 56
-	b.offset_bottom = 96
+	b.offset_right = x_off + 88
+	b.offset_top = 52
+	b.offset_bottom = 108
 	var st := StyleBoxFlat.new()
 	st.bg_color = bg_col
 	st.border_color = Color(1.0, 1.0, 1.0, 0.45)
@@ -184,7 +184,7 @@ func _make_top_btn(text: String, font: Font, x_off: float, bg_col: Color) -> But
 	b.add_theme_stylebox_override("hover", st)
 	b.add_theme_stylebox_override("pressed", st)
 	b.add_theme_font_override("font", font)
-	b.add_theme_font_size_override("font_size", 15)
+	b.add_theme_font_size_override("font_size", 19)
 	root_ctrl.add_child(b)
 	all_buttons.append(b)
 	return b

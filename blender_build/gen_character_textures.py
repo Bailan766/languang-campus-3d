@@ -64,7 +64,7 @@ def make_face_texture(path: Path, is_boy: bool = False) -> None:
     skin_b -= rim_warm * 24.0
 
     # Soft peach-rose cheek blush
-    blush_str = 0.16 if is_boy else 0.46
+    blush_str = 0.10 if is_boy else 0.26
     for cx in (0.31, 0.69):
         dist_blush = np.sqrt(((u - cx) / 0.115) ** 2 + ((v - 0.425) / 0.068) ** 2)
         blush = np.exp(-(dist_blush ** 2) * 2.1) * blush_str
@@ -88,7 +88,7 @@ def make_face_texture(path: Path, is_boy: bool = False) -> None:
     lip_dist = np.sqrt(lip_u ** 2 + lip_v ** 2)
     lip_mask = _clamp01((1.0 - lip_dist) * 3.8)
     mouth_line = np.exp(-(((v - 0.307) / 0.0036) ** 2)) * _clamp01((1.0 - np.abs(u - 0.50) / 0.050) * 2.2)
-    lip_blend = 0.30 if is_boy else 0.54
+    lip_blend = 0.24 if is_boy else 0.38
     skin_r = skin_r * (1.0 - lip_mask * lip_blend) + 232.0 * (lip_mask * lip_blend)
     skin_g = skin_g * (1.0 - lip_mask * lip_blend) + 124.0 * (lip_mask * lip_blend)
     skin_b = skin_b * (1.0 - lip_mask * lip_blend) + 124.0 * (lip_mask * lip_blend)
@@ -111,8 +111,8 @@ def make_face_texture(path: Path, is_boy: bool = False) -> None:
     for side in (-1, 1):
         eu = 0.50 + side * 0.145
         ev = 0.508
-        rx = 0.072 if is_boy else 0.096
-        ry = 0.044 if is_boy else 0.066
+        rx = 0.066 if is_boy else 0.078
+        ry = 0.038 if is_boy else 0.048
 
         # Sclera almond
         pts_sclera = []
@@ -134,8 +134,8 @@ def make_face_texture(path: Path, is_boy: bool = False) -> None:
         # Large luminous jewel-like iris
         iu = eu - side * 0.005
         iv = ev + 0.002
-        irx = 0.042 if is_boy else 0.058
-        iry = 0.042 if is_boy else 0.062
+        irx = 0.038 if is_boy else 0.046
+        iry = 0.038 if is_boy else 0.046
         x0, y0 = px(iu - irx, iv + iry)
         x1, y1 = px(iu + irx, iv - iry)
         draw.ellipse([x0, y0, x1, y1], fill=(34, 20, 17, 255))

@@ -218,7 +218,7 @@ func _ready() -> void:
 	perf = PerfMonitor.new()
 	add_child(perf)
 
-	_apply_lighting(0)
+	_apply_lighting(1)  # v5.0.2 default crisp daylight
 	_apply_quality(2 if is_mobile else 0)
 	_teleport_to(0)
 	_set_mouse_capture(not is_mobile)
@@ -342,7 +342,7 @@ func _setup_environment() -> void:
 	env_res.volumetric_fog_length = 380.0
 	env_res.fog_enabled = true
 	env_res.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env_res.fog_density = 0.00085
+	env_res.fog_density = 0.00035
 	env_res.adjustment_enabled = true
 
 	world_env.environment = env_res
@@ -744,9 +744,9 @@ func _apply_lighting(idx: int) -> void:
 		env_res.ambient_light_energy = 1.05
 		env_res.tonemap_exposure = 0.98
 		env_res.fog_light_color = Color(0.79, 0.81, 0.83)
-		env_res.fog_density = 0.00092
+		env_res.fog_density = 0.00040
 		env_res.adjustment_contrast = 1.06
-		env_res.adjustment_saturation = 0.88
+		env_res.adjustment_saturation = 0.94
 		sun.light_color = Color(1.0, 0.97, 0.93)
 		sun.light_energy = 1.25
 		sun.rotation_degrees = Vector3(-44.0, -35.0, 0.0)
@@ -761,27 +761,27 @@ func _apply_lighting(idx: int) -> void:
 		env_res.ambient_light_energy = 0.92
 		env_res.tonemap_exposure = 0.94
 		env_res.fog_light_color = Color(0.78, 0.85, 0.92)
-		env_res.fog_density = 0.00055
+		env_res.fog_density = 0.00028
 		env_res.adjustment_contrast = 1.12
 		env_res.adjustment_saturation = 0.96
-		sun.light_color = Color(1.0, 0.95, 0.86)
+		sun.light_color = Color(1.0, 0.98, 0.94)
 		sun.light_energy = 2.40
 		sun.rotation_degrees = Vector3(-46.0, -42.0, 0.0)
 	elif lighting_idx == 2:
 		# 2: Golden Hour Dusk
 		sky_mat.sky_top_color = Color(0.24, 0.34, 0.54)
-		sky_mat.sky_horizon_color = Color(0.92, 0.62, 0.42)
+		sky_mat.sky_horizon_color = Color(0.82, 0.66, 0.55)
 		sky_mat.ground_horizon_color = Color(0.58, 0.45, 0.38)
 		sky_mat.ground_bottom_color = Color(0.25, 0.22, 0.22)
 		sky_mat.sky_curve = 0.16
 		env_res.ambient_light_sky_contribution = 0.78
 		env_res.ambient_light_energy = 0.75
 		env_res.tonemap_exposure = 1.02
-		env_res.fog_light_color = Color(0.86, 0.65, 0.50)
-		env_res.fog_density = 0.00085
+		env_res.fog_light_color = Color(0.78, 0.68, 0.60)
+		env_res.fog_density = 0.00040
 		env_res.adjustment_contrast = 1.10
-		env_res.adjustment_saturation = 1.02
-		sun.light_color = Color(1.0, 0.72, 0.44)
+		env_res.adjustment_saturation = 0.94
+		sun.light_color = Color(1.0, 0.84, 0.68)
 		sun.light_energy = 2.10
 		sun.rotation_degrees = Vector3(-16.0, -78.0, 0.0)
 	else:
@@ -795,7 +795,7 @@ func _apply_lighting(idx: int) -> void:
 		env_res.ambient_light_energy = 0.28
 		env_res.tonemap_exposure = 1.08
 		env_res.fog_light_color = Color(0.07, 0.10, 0.18)
-		env_res.fog_density = 0.0011
+		env_res.fog_density = 0.00060
 		env_res.adjustment_contrast = 1.14
 		env_res.adjustment_saturation = 1.04
 		sun.light_color = Color(0.55, 0.68, 0.92)

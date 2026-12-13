@@ -187,7 +187,7 @@ def build_sculpted_head(col, parent_torso, loc_on_torso, mat_face, mat_skin, mat
     # 1. Organic Subsurf-2 anime-realistic oval face
     face_obj = new_mesh_obj("Head_Face", col, mat_face, parent=head, loc=(0.0, 0.0, 0.115))
     bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=48, v_segments=32, radius=0.112 if variant != "boy" else 0.106)
+    bmesh.ops.create_uvsphere(bm, u_segments=48, v_segments=32, radius=0.100 if variant != "boy" else 0.097)
     for v in bm.verts:
         x, y, z = v.co.x, v.co.y, v.co.z
         z *= 1.12
@@ -195,7 +195,7 @@ def build_sculpted_head(col, parent_torso, loc_on_torso, mat_face, mat_skin, mat
             x *= 1.03
         if z < 0.0:
             t = min(1.0, -z / 0.12)
-            x *= 1.0 - (0.28 if variant == "boy" else 0.30) * (t ** 1.35)
+            x *= 1.0 - (0.20 if variant == "boy" else 0.21) * (t ** 1.35)
             y *= 1.0 - 0.22 * (t ** 1.40)
             if y > 0.02 and t > 0.45:
                 y += 0.011 * (t - 0.45) * math.exp(-((x / 0.04) ** 2))
@@ -239,7 +239,7 @@ def build_sculpted_head(col, parent_torso, loc_on_torso, mat_face, mat_skin, mat
     # 2. Snug Hair Crown Dome wrapping skull smoothly (zero halo gap!)
     hair_cap = new_mesh_obj("Hair_Crown", col, mat_hair, parent=head, loc=(0.0, -0.004, 0.120))
     hbm = bmesh.new()
-    bmesh.ops.create_uvsphere(hbm, u_segments=42, v_segments=28, radius=0.117 if variant != "boy" else 0.111)
+    bmesh.ops.create_uvsphere(hbm, u_segments=42, v_segments=28, radius=0.105 if variant != "boy" else 0.102)
     to_del = []
     for v in hbm.verts:
         x, y, z = v.co.x, v.co.y, v.co.z
@@ -536,7 +536,7 @@ def build_languang_uniform_person(is_boy: bool = False) -> None:
     root = bpy.data.objects.new("HeroRoot", None)
     link_obj(root, col)
 
-    hip_h = 0.90 if is_boy else 0.86
+    hip_h = 0.92 if is_boy else 0.89
     torso = bpy.data.objects.new("Torso", None)
     link_obj(torso, col)
     torso.parent = root

@@ -293,14 +293,17 @@ def main():
 
     tinted = TEX_WORK / 'tinted'
     tinted.mkdir(exist_ok=True)
+    # v5.0.2: school facades are light plaster (not red brick) per 82 reference photos.
+    _facade_src = 'plaster_color' if 'plaster_color' in raw else 'brick_color'
+    _facade_sat = 0.35 if _facade_src == 'plaster_color' else 0.16
     tint_specs = [
-        ('brick',   'brick_color',   (0.88, 0.72, 0.64), 0.72, 1.15),
-        ('warm',    'brick_color',   (0.95, 0.78, 0.67), 0.72, 1.18),
-        ('peach',   'brick_color',   (0.98, 0.82, 0.70), 0.70, 1.22),
-        ('rust',    'brick_color',   (0.84, 0.56, 0.48), 0.76, 1.10),
-        ('wine',    'brick_color',   (0.76, 0.44, 0.42), 0.80, 1.05),
-        ('pink',    'brick_color',   (0.94, 0.68, 0.70), 0.68, 1.15),
-        ('rose',    'brick_color',   (0.84, 0.56, 0.60), 0.68, 1.12),
+        ('brick',   _facade_src,   (1.02, 0.99, 0.94), _facade_sat, 1.22),
+        ('warm',    _facade_src,   (1.04, 1.00, 0.94), _facade_sat, 1.24),
+        ('peach',   _facade_src,   (1.05, 1.01, 0.95), _facade_sat, 1.26),
+        ('rust',    _facade_src,   (0.98, 0.92, 0.86), _facade_sat, 1.16),
+        ('wine',    _facade_src,   (0.94, 0.88, 0.84), _facade_sat, 1.12),
+        ('pink',    _facade_src,   (1.03, 0.99, 0.96), _facade_sat, 1.24),
+        ('rose',    _facade_src,   (1.00, 0.95, 0.92), _facade_sat, 1.20),
         ('terrace', 'paving_color',  (0.94, 0.94, 0.92), 0.35, 1.18),
         ('pave',    'paving_color',  (0.86, 0.86, 0.85), 0.35, 1.12),
         ('roof',    'paving_color',  (0.74, 0.74, 0.72), 0.30, 1.04),
