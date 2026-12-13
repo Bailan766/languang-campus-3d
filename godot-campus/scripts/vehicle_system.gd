@@ -255,7 +255,7 @@ func _drop_skidmark(pos: Vector3, yaw_r: float) -> void:
 		return
 	var fwd := Vector3(-sin(yaw_r), 0.0, -cos(yaw_r))
 	var right := Vector3(cos(yaw_r), 0.0, -sin(yaw_r))
-	for sx in (-0.75, 0.75):
+	for sx in [-0.75, 0.75]:
 		var mi: MeshInstance3D = skid_pool[skid_cursor % skid_pool.size()]
 		skid_cursor += 1
 		mi.visible = true

@@ -409,7 +409,7 @@ func _setup_environment() -> void:
 	env_res.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env_res.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
-	env_res.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env_res.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env_res.ssao_enabled = not is_mobile
 	env_res.ssao_radius = 1.4
 	env_res.ssao_intensity = 1.55

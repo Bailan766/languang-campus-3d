@@ -217,7 +217,7 @@ func _build_pay_n_spray(px_to_world: Callable, ground_fn: Callable) -> void:
 	ring_m.albedo_color.a = 0.52
 
 	# Garage arch pillars + roof
-	for sx in (-3.2, 3.2):
+	for sx in [-3.2, 3.2]:
 		var p := MeshInstance3D.new()
 		var bm := BoxMesh.new()
 		bm.size = Vector3(0.65, 3.8, 5.8)
@@ -397,7 +397,7 @@ func _build_stunt_ramps(px_to_world: Callable, ground_fn: Callable) -> void:
 		deck.material_override = ramp_mat
 		root_nd.add_child(deck)
 
-		for sx in (-1.65, 1.65):
+		for sx in [-1.65, 1.65]:
 			var side_bar := MeshInstance3D.new()
 			var sbm := BoxMesh.new()
 			sbm.size = Vector3(0.14, 0.24, plank_len)
