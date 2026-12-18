@@ -58,7 +58,7 @@ void fragment() {
 	vec3 tex_col = has_albedo ? texture(albedo_tex, uv).rgb : vec3(1.0);
 	vec3 det = has_detail ? texture(detail_tex, wpos.xz * 0.055 + wpos.xy * 0.025).rgb : vec3(1.0);
 	float macro_mod = mix(1.0, det.r, detail_strength * 1.4);
-	vec3 base = tex_col * tint_color.rgb * macro_mod * mix(vec3(1.0), COLOR.rgb, 0.58);
+	vec3 base = tex_col * tint_color.rgb * macro_mod * mix(vec3(1.0), COLOR.rgb, 0.82);
 
 	if (campus_autumn > 0.01 && wet_susceptibility > 0.45) {
 		float f_up = smoothstep(0.65, 0.92, wnorm.y);

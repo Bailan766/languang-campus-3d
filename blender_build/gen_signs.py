@@ -347,12 +347,170 @@ def main():
     save_chalkboard_png(signs / 'classroom_chalkboard.png')
     save_banner_png(signs / 'classroom_slogan.png', '“懂、会做”    追求    “学精、用活、善成”',
                     bg=(184, 28, 26, 255), fg=(248, 224, 128, 255), border=(238, 198, 92, 255), w=1200, h=128, font_size=50)
+def save_leaf_cluster_rgba(path):
+    """512x512 lush botanical camphor/laurel leaf sprig with clean alpha mask."""
+    import math
+    import random
+    from PIL import Image, ImageDraw, ImageFilter
+
+    sz = 512
+    img = Image.new('RGBA', (sz, sz), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    rng = random.Random(4207)
+
+    draw.line([(256, 498), (252, 340), (260, 175), (255, 58)], fill=(72, 92, 46, 255), width=8)
+    branches = [
+        ((254, 410), (145, 325)),
+        ((254, 395), (370, 315)),
+        ((256, 300), (118, 200)),
+        ((258, 290), (398, 195)),
+        ((258, 195), (156, 108)),
+        ((256, 190), (360, 104)),
+    ]
+    for p0, p1 in branches:
+        draw.line([p0, p1], fill=(78, 104, 48, 255), width=5)
+
+    def draw_leaf(cx, cy, angle_deg, length, width, base_col):
+        ang = math.radians(angle_deg)
+        ca, sa = math.cos(ang), math.sin(ang)
+        pts = []
+        steps = 22
+        for i in range(steps):
+            t = i / (steps - 1)
+            lx = (t - 0.15) * length
+            profile = math.sin(math.pi * (t ** 0.72)) * width * 0.5
+            pts.append((cx + lx * ca - profile * sa, cy + lx * sa + profile * ca))
+        for i in range(steps - 1, -1, -1):
+            t = i / (steps - 1)
+            lx = (t - 0.15) * length
+            profile = -math.sin(math.pi * (t ** 0.72)) * width * 0.5
+            pts.append((cx + lx * ca - profile * sa, cy + lx * sa + profile * ca))
+        r, g, b = base_col
+        draw.polygon(pts, fill=(r, g, b, 255))
+        tip = (cx + 0.84 * length * ca, cy + 0.84 * length * sa)
+        stem = (cx - 0.12 * length * ca, cy - 0.12 * length * sa)
+        draw.line([stem, tip], fill=(min(255, r + 26), min(255, g + 30), min(255, b + 12), 255), width=2)
+
+    palette = [
+        (44, 96, 36),
+        (56, 118, 42),
+        (68, 134, 48),
+        (86, 146, 52),
+        (106, 152, 54),
+        (48, 108, 40),
+    ]
+    leaf_specs = [
+        (256, 420, -142, 138, 62), (256, 412, -38, 142, 64),
+        (195, 365, -155, 136, 58), (320, 358, -25, 138, 60),
+        (152, 322, -168, 128, 56), (366, 314, -12, 132, 58),
+        (255, 320, -125, 144, 64), (258, 315, -55, 144, 64),
+        (182, 248, -148, 142, 60), (332, 245, -32, 142, 60),
+        (122, 198, -162, 132, 54), (394, 192, -18, 132, 54),
+        (257, 232, -112, 140, 62), (258, 228, -68, 140, 62),
+        (196, 150, -135, 134, 56), (318, 146, -45, 134, 56),
+        (154, 108, -152, 118, 50), (362, 106, -28, 118, 50),
+        (256, 124, -104, 128, 56), (256, 122, -76, 128, 56),
+        (255, 76, -90, 120, 52),
+    ]
+    for idx, (cx, cy, ang, ln, wd) in enumerate(leaf_specs):
+        col = palette[idx % len(palette)]
+        jit_c = (
+            max(20, min(220, col[0] + rng.randint(-10, 12))),
+            max(40, min(230, col[1] + rng.randint(-12, 14))),
+            max(15, min(140, col[2] + rng.randint(-6, 10))),
+        )
+        draw_leaf(cx + rng.randint(-6, 6), cy + rng.randint(-6, 6), ang + rng.uniform(-7, 7), ln, wd, jit_c)
+
+    alpha = img.getchannel('A').filter(ImageFilter.GaussianBlur(radius=0.8))
+    img.putalpha(alpha)
+    img.save(path)
+
+
+def save_classroom_wall_charts(path):
+    """High-res class duty schedule & inspirational honor wall chart texture."""
+    from PIL import Image, ImageDraw
+
+    w, h = 1024, 512
+    img = Image.new('RGB', (w, h), (238, 240, 236))
+    draw = ImageDraw.Draw(img)
+    f_hdr = load_font(34)
+    f_sub = load_font(22)
+    f_body = load_font(18)
+
+    draw.rectangle([0, 0, w - 1, h - 1], outline=(112, 74, 42), width=14)
+    draw.rectangle([28, 28, 496, h - 28], fill=(248, 249, 246), outline=(52, 92, 152), width=4)
+    draw.rectangle([28, 28, 496, 86], fill=(32, 76, 142))
+    draw.text((135, 38), '高一(1)班 课程与值日表', font=f_hdr, fill=(255, 255, 255))
+    rows = [
+        '第一节 08:00  语文   |  值日: 第一组',
+        '第二节 08:55  数学   |  黑板: 李明',
+        '第三节 10:00  英语   |  讲台: 陈悦',
+        '第四节 10:55  物理   |  门窗: 张磊',
+        '第五节 14:20  化学   |  地面: 第三组',
+        '第六节 15:15  地理   |  班风: 勤学笃行',
+    ]
+    for i, line in enumerate(rows):
+        y = 114 + i * 56
+        draw.rectangle([48, y, 476, y + 44], fill=(235, 242, 250) if i % 2 == 0 else (248, 250, 252), outline=(196, 210, 226), width=1)
+        draw.text((62, y + 10), line, font=f_body, fill=(28, 42, 64))
+
+    draw.rectangle([528, 28, w - 28, h - 28], fill=(252, 247, 242), outline=(176, 46, 42), width=4)
+    draw.rectangle([528, 28, w - 28, 86], fill=(176, 42, 38))
+    draw.text((626, 38), '班级光荣榜 · 蓝光中学', font=f_hdr, fill=(255, 244, 210))
+    honors = [
+        '月度优秀学习小组：第三学习小组',
+        '数学学科标兵：王同学 · 林同学',
+        '英语口语之星：周同学 · 吴同学',
+        '校园文明卫生流动红旗：高一(1)班',
+        '每日目标：多读一页书，多解一道题',
+    ]
+    for i, line in enumerate(honors):
+        y = 116 + i * 64
+        draw.ellipse([552, y + 8, 574, y + 30], fill=(214, 158, 38))
+        draw.text((590, y + 8), line, font=f_sub, fill=(64, 34, 28))
+
+    img.save(path)
+
+
+def save_podium_screen(path):
+    """Smartboard / Teacher podium monitor crisp UI display texture."""
+    from PIL import Image, ImageDraw
+
+    w, h = 640, 384
+    img = Image.new('RGB', (w, h), (18, 34, 58))
+    draw = ImageDraw.Draw(img)
+    f_hdr = load_font(26)
+    f_txt = load_font(18)
+
+    draw.rectangle([0, 0, w, 46], fill=(26, 62, 108))
+    draw.text((18, 9), '蓝光中学智慧课堂 · 高中数学几何专题', font=f_hdr, fill=(235, 246, 255))
+    draw.rectangle([18, 60, 428, 336], fill=(244, 248, 252), outline=(92, 146, 212), width=2)
+    draw.text((34, 74), '空间立体几何：光线追踪与向量夹角', font=f_txt, fill=(20, 44, 82))
+    draw.polygon([(120, 290), (260, 290), (210, 145)], outline=(24, 96, 178), width=3)
+    draw.line([(210, 145), (345, 250), (260, 290)], fill=(198, 64, 48), width=3)
+    draw.line([(120, 290), (345, 250)], fill=(48, 142, 86), width=2)
+    draw.text((36, 304), 'cos(theta) = (n . L) / (|n| |L|)', font=f_txt, fill=(56, 72, 98))
+    draw.rectangle([442, 60, 622, 336], fill=(24, 46, 78), outline=(70, 118, 178), width=2)
+    for i, item in enumerate(['1. 课程讲义 PDF', '2. 3D几何演示', '3. 随堂测验 10题', '4. 投影已连接', '5. 教室照明 正常']):
+        draw.rectangle([454, 76 + i * 48, 610, 112 + i * 48], fill=(38, 72, 118) if i == 1 else (30, 56, 92))
+        draw.text((464, 83 + i * 48), item, font=f_txt, fill=(224, 238, 255))
+    draw.rectangle([0, 348, w, h], fill=(12, 24, 42))
+    draw.text((18, 355), 'HDMI-1 1080p  |  101室  |  Cycles Classroom System', font=f_txt, fill=(148, 192, 236))
+    img.save(path)
+
+
     save_interior_atlas_png(signs / 'interior_room_atlas.png')
     save_tuckshop_sign_png(signs / 'sign_tuckshop.png')
     save_bulletin_png(signs / 'sign_bulletin.png')
     save_vending_png(signs / 'sign_vending.png')
+    save_classroom_wall_charts(signs / 'classroom_wall_charts.png')
+    save_podium_screen(signs / 'podium_screen.png')
 
-    print('Prepared all v5.0 CC0 documentary PBR textures and signage PNGs in:', TEX_WORK)
+    tex_dir = TEX_WORK / 'tex'
+    tex_dir.mkdir(exist_ok=True)
+    save_leaf_cluster_rgba(tex_dir / 'leaf_cluster_rgba.png')
+
+    print('Prepared all v7.0 botanical, classroom, CC0 PBR textures and signage PNGs in:', TEX_WORK)
 
 
 if __name__ == '__main__':

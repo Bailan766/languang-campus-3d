@@ -162,19 +162,30 @@ def build_realistic_material(mat):
             tn.image = load_img(normal_p, non_color=True)
             tn.location = (-360, -240)
             nm = nt.nodes.new('ShaderNodeNormalMap')
-            nm.inputs['Strength'].default_value = norm_str
+            nm.inputs['Strength'].default_value = min(0.75, norm_str + (0.10 if pack == 'brick' else 0.0))
             nm.location = (-60, -240)
             nt.links.new(tn.outputs['Color'], nm.inputs['Color'])
             nt.links.new(nm.outputs['Normal'], bsdf.inputs['Normal'])
+
+        if 'Specular IOR Level' in bsdf.inputs:
+            bsdf.inputs['Specular IOR Level'].default_value = 0.56 if pack in ('paving', 'asphalt') else 0.44
+        if pack == 'paving' and 'Coat Weight' in bsdf.inputs:
+            bsdf.inputs['Coat Weight'].default_value = 0.14
+            bsdf.inputs['Coat Roughness'].default_value = 0.26
 
         bsdf.inputs['Metallic'].default_value = 0.0
         return tile_m
 
     if name in ('glass', 'blue', 'aqua'):
-        col_map = {'glass': (0.14, 0.20, 0.38, 1.0), 'blue': (0.14, 0.28, 0.52, 1.0), 'aqua': (0.18, 0.52, 0.62, 1.0)}
+        col_map = {'glass': (0.09, 0.14, 0.24, 1.0), 'blue': (0.12, 0.26, 0.48, 1.0), 'aqua': (0.16, 0.48, 0.58, 1.0)}
         bsdf.inputs['Base Color'].default_value = col_map[name]
-        bsdf.inputs['Roughness'].default_value = 0.06
-        bsdf.inputs['Metallic'].default_value = 0.52
+        bsdf.inputs['Roughness'].default_value = 0.045 if name == 'glass' else 0.07
+        bsdf.inputs['Metallic'].default_value = 0.66 if name == 'glass' else 0.48
+        if 'Coat Weight' in bsdf.inputs:
+            bsdf.inputs['Coat Weight'].default_value = 1.0 if name == 'glass' else 0.65
+            bsdf.inputs['Coat Roughness'].default_value = 0.02
+        if 'IOR' in bsdf.inputs:
+            bsdf.inputs['IOR'].default_value = 1.52
         return 3.0
 
     if name == 'dark':
@@ -307,19 +318,29 @@ def carve_opening_in_mesh(obj, bx0, bx1, by0, by1, bz0, bz1):
 
 
 def add_walkable_rooms(detail_col):
-    """Build walkable Main Building Ground-Floor Lobby & Douyin-authentic Standard Languang Classroom + pivotable doors."""
+    """Build walkable Main Building Ground-Floor Lobby & Photoreal Languang Classroom 101 + pivotable doors + Cycles interior lights."""
     signs = TEX_WORK / 'signs'
-    mat_floor = make_simple_mat('Mat_TerrazzoFloor', (0.72, 0.71, 0.68), roughness=0.44)
-    mat_wall = make_simple_mat('Mat_ClassroomWall', (0.88, 0.87, 0.84), roughness=0.84)
-    mat_wood = make_simple_mat('Mat_DeskWood', (0.70, 0.56, 0.40), roughness=0.58)
-    mat_desk_top = make_simple_mat('Mat_DeskTopLight', (0.82, 0.82, 0.80), roughness=0.62)
-    mat_metal = make_simple_mat('Mat_DarkFrame', (0.20, 0.22, 0.25), roughness=0.40, metallic=0.45)
-    mat_book_blue = make_simple_mat('Mat_BookBlue', (0.14, 0.36, 0.72), roughness=0.72)
-    mat_book_red = make_simple_mat('Mat_BookRed', (0.74, 0.16, 0.16), roughness=0.72)
-    mat_door = make_simple_mat('Mat_DoorWood', (0.48, 0.30, 0.20), roughness=0.48, metallic=0.10, double_sided=True)
-    mat_glass_door = make_simple_mat('Mat_DoorGlass', (0.22, 0.38, 0.48), roughness=0.08, metallic=0.45, double_sided=True)
-    mat_light = make_simple_mat('Mat_InteriorLight', (0.98, 0.99, 0.96), roughness=0.25,
-                                emissive=(0.98, 0.97, 0.92), em_str=2.2)
+    mat_floor = make_simple_mat('Mat_TerrazzoFloor', (0.76, 0.74, 0.70), roughness=0.22)
+    bsdf_fl = mat_floor.node_tree.nodes.get('Principled BSDF')
+    if bsdf_fl and 'Coat Weight' in bsdf_fl.inputs:
+        bsdf_fl.inputs['Coat Weight'].default_value = 0.35
+        bsdf_fl.inputs['Coat Roughness'].default_value = 0.14
+    mat_wall = make_simple_mat('Mat_ClassroomWall', (0.91, 0.90, 0.87), roughness=0.78)
+    mat_wainscot = make_simple_mat('Mat_Wainscot', (0.76, 0.81, 0.77), roughness=0.52)
+    mat_wood = make_simple_mat('Mat_DeskWood', (0.68, 0.52, 0.34), roughness=0.46)
+    mat_desk_top = make_simple_mat('Mat_DeskTopLight', (0.84, 0.83, 0.79), roughness=0.48)
+    mat_metal = make_simple_mat('Mat_DarkFrame', (0.18, 0.20, 0.23), roughness=0.34, metallic=0.55)
+    mat_book_blue = make_simple_mat('Mat_BookBlue', (0.14, 0.36, 0.72), roughness=0.66)
+    mat_book_red = make_simple_mat('Mat_BookRed', (0.74, 0.16, 0.16), roughness=0.66)
+    mat_door = make_simple_mat('Mat_DoorWood', (0.48, 0.30, 0.20), roughness=0.42, metallic=0.10, double_sided=True)
+    mat_glass_door = make_simple_mat('Mat_DoorGlass', (0.20, 0.36, 0.46), roughness=0.06, metallic=0.48, double_sided=True)
+    mat_light = make_simple_mat('Mat_InteriorLight', (0.99, 0.99, 0.96), roughness=0.20,
+                                emissive=(1.0, 0.98, 0.92), em_str=3.0)
+    mat_win_day = make_simple_mat('Mat_WindowDaylight', (0.82, 0.91, 0.99), roughness=0.05,
+                                  emissive=(0.86, 0.94, 1.0), em_str=2.2, double_sided=True)
+    mat_trophy = make_simple_mat('Mat_TrophyGold', (0.88, 0.70, 0.24), roughness=0.18, metallic=0.92)
+    mat_plant_pot = make_simple_mat('Mat_TerracottaPot', (0.62, 0.34, 0.22), roughness=0.72)
+    mat_plant_leaf = make_simple_mat('Mat_LobbyPlant', (0.18, 0.44, 0.18), roughness=0.55)
 
     def add_box_mesh(bm, px0, px1, z0_m, z1_m, pz0, pz1, mat_idx=0):
         a = px_to_blender_m(px0, z0_m, pz0)
@@ -332,10 +353,8 @@ def add_walkable_rooms(detail_col):
                 f.material_index = mat_idx
 
     # ---- 1. Carve openings in A (Main Building Lobby) & W (West Wing 101 Classroom) ----
-    # Main Lobby cavity: px 764..799, pz 638..658, height 1.15m..4.35m (top of main steps = 1.155m)
     lb_p0 = px_to_blender_m(764, 1.15, 658)
     lb_p1 = px_to_blender_m(799, 4.35, 638)
-    # West Wing Classroom 101 cavity: px 479..514, pz 759..792.5, height 0.08m..3.52m
     cr_p0 = px_to_blender_m(479, 0.08, 792.5)
     cr_p1 = px_to_blender_m(514, 3.52, 759)
 
@@ -352,69 +371,87 @@ def add_walkable_rooms(detail_col):
                                   min(cr_p0.y, cr_p1.y), max(cr_p0.y, cr_p1.y),
                                   min(cr_p0.z, cr_p1.z), max(cr_p0.z, cr_p1.z))
 
-    # ---- 2. Main Building Ground-Floor Lobby Architecture + Duty Desk ----
+    # ---- 2. Main Building Ground-Floor Lobby Architecture + Reception Desk + Trophy Cabinet + Plants ----
     bm = bmesh.new()
-    # Floor, ceiling, back/side walls, south doorway frame
-    add_box_mesh(bm, 763.5, 799.5, 1.06, 1.16, 637.5, 656.5, 0)  # Floor
+    add_box_mesh(bm, 763.5, 799.5, 1.06, 1.16, 637.5, 656.5, 0)  # Polished Terrazzo Floor
     add_box_mesh(bm, 763.5, 799.5, 4.25, 4.40, 637.5, 656.5, 1)  # Ceiling
     add_box_mesh(bm, 763.5, 799.5, 1.15, 4.30, 637.5, 638.3, 1)  # North back wall
     add_box_mesh(bm, 763.5, 764.3, 1.15, 4.30, 638.0, 656.2, 1)  # West wall
     add_box_mesh(bm, 798.7, 799.5, 1.15, 4.30, 638.0, 656.2, 1)  # East wall
-    # South wall flanking central doorway (doorway is px 777..786)
     add_box_mesh(bm, 764.0, 777.0, 1.15, 4.30, 655.3, 656.1, 1)
     add_box_mesh(bm, 786.0, 799.0, 1.15, 4.30, 655.3, 656.1, 1)
-    add_box_mesh(bm, 777.0, 786.0, 3.65, 4.30, 655.3, 656.1, 2)  # Transom above door
-    # Duty desk inside lobby (east side, px 791..796, pz 642..646)
-    add_box_mesh(bm, 790.5, 796.5, 1.16, 2.05, 642.0, 644.5, 3)
-    # Ceiling fluorescent lights
+    add_box_mesh(bm, 777.0, 786.0, 3.65, 4.30, 655.3, 656.1, 2)  # Transom
+    # Lobby reception counter + trim
+    add_box_mesh(bm, 790.2, 796.8, 1.16, 2.08, 641.8, 644.6, 3)
+    add_box_mesh(bm, 790.0, 797.0, 2.08, 2.15, 641.6, 644.8, 0)
+    # West wall Honor Trophy Cabinet + Gold Trophies
+    add_box_mesh(bm, 764.3, 765.8, 1.16, 3.05, 641.5, 649.5, 3)
+    add_box_mesh(bm, 764.4, 765.9, 1.98, 2.04, 641.6, 649.4, 2)
+    for tz in (643.0, 645.2, 647.5):
+        add_box_mesh(bm, 764.7, 765.3, 2.04, 2.48, tz - 0.35, tz + 0.35, 5)
+    # Two indoor planters flanking lobby entrance
+    for px_p in (774.2, 788.8):
+        add_box_mesh(bm, px_p - 0.85, px_p + 0.85, 1.16, 1.72, 652.8, 654.2, 6)
+        add_box_mesh(bm, px_p - 1.15, px_p + 1.15, 1.72, 2.45, 652.4, 654.6, 7)
     for lx in (772.0, 781.5, 791.0):
-        add_box_mesh(bm, lx - 2.0, lx + 2.0, 4.18, 4.24, 643.0, 650.0, 4)
+        add_box_mesh(bm, lx - 2.2, lx + 2.2, 4.18, 4.24, 643.0, 650.0, 4)
 
     lobby_mesh = bpy.data.meshes.new('Lobby_Interior')
     bm.to_mesh(lobby_mesh)
     bm.free()
     lobby_obj = bpy.data.objects.new('Lobby_Interior', lobby_mesh)
-    for m in (mat_floor, mat_wall, mat_metal, mat_wood, mat_light):
+    for m in (mat_floor, mat_wall, mat_metal, mat_wood, mat_light, mat_trophy, mat_plant_pot, mat_plant_leaf):
         lobby_obj.data.materials.append(m)
     detail_col.objects.link(lobby_obj)
     make_textured_plane('Lobby_EthosBack', signs / 'portico_ethos.png', 781.5, 3.10, 638.5, 8.8, 1.05, 0.0, detail_col, height_is_meters=True)
 
-    # ---- 3. Authentic Languang Standard Classroom (West Wing 101: px 480..512, pz 760..789) ----
-    # Doorway at south wall px 503..509, pz 788.6 (width ~1.92m, height 2.45m)
+    # ---- 3. Photorealistic Languang Standard Classroom 101 (Real Carved North Window Bays + Sunlit Props) ----
     bm = bmesh.new()
-    add_box_mesh(bm, 479.5, 512.5, -0.02, 0.08, 759.5, 789.2, 0)  # Floor
+    add_box_mesh(bm, 479.5, 512.5, -0.02, 0.08, 759.5, 789.2, 0)  # Glossy Terrazzo Floor
     add_box_mesh(bm, 479.5, 512.5, 3.38, 3.52, 759.5, 789.2, 1)  # Ceiling
-    add_box_mesh(bm, 479.5, 512.5, 0.08, 3.40, 759.5, 760.6, 1)  # North wall (clean plaster lining)
-    add_box_mesh(bm, 479.5, 480.6, 0.08, 3.40, 760.0, 789.0, 1)  # West podium/chalkboard wall
+    # North wall with TWO real open daylight window bays (px 486..495 & 498..507, y 1.05..2.75m)!
+    add_box_mesh(bm, 479.5, 512.5, 0.08, 1.05, 759.5, 760.6, 8)  # North lower dado wall
+    add_box_mesh(bm, 479.5, 512.5, 2.75, 3.40, 759.5, 760.6, 1)  # North upper lintel wall
+    add_box_mesh(bm, 479.5, 486.0, 1.05, 2.75, 759.5, 760.6, 1)  # North NW pier
+    add_box_mesh(bm, 495.0, 498.0, 1.05, 2.75, 759.5, 760.6, 1)  # North center pier
+    add_box_mesh(bm, 507.0, 512.5, 1.05, 2.75, 759.5, 760.6, 1)  # North NE pier
+    # Window sills + dark aluminum frames + mullions (hollow bays so Area sunbeams pour in!)
+    for wx0, wx1 in ((486.0, 495.0), (498.0, 507.0)):
+        add_box_mesh(bm, wx0 - 0.2, wx1 + 0.2, 0.98, 1.06, 759.4, 760.9, 4)  # Marble-like windowsill
+        add_box_mesh(bm, wx0, wx1, 2.70, 2.76, 759.6, 760.5, 2)              # Top frame
+        add_box_mesh(bm, (wx0 + wx1) * 0.5 - 0.2, (wx0 + wx1) * 0.5 + 0.2, 1.05, 2.72, 759.8, 760.3, 2)  # Vertical mullion
+        add_box_mesh(bm, wx0, wx1, 1.88, 1.94, 759.8, 760.3, 2)              # Horizontal transom bar
+
+    # West, East, South classroom walls + sage dado wainscoting
+    add_box_mesh(bm, 479.5, 480.6, 0.08, 3.40, 760.0, 789.0, 1)  # West chalkboard wall
     add_box_mesh(bm, 511.4, 512.5, 0.08, 3.40, 760.0, 789.0, 1)  # East rear wall
-    add_box_mesh(bm, 480.0, 503.0, 0.08, 3.40, 785.2, 787.0, 1)  # South drywall lining inside outer brick face
+    add_box_mesh(bm, 480.0, 503.0, 0.08, 3.40, 785.2, 787.0, 1)  # South wall left of door
     add_box_mesh(bm, 509.0, 512.0, 0.08, 3.40, 785.2, 787.0, 1)  # South wall right of door
     add_box_mesh(bm, 503.0, 509.0, 2.52, 3.40, 785.2, 787.0, 2)  # Transom above classroom door
-    # North-wall bright simulated daylight classroom window bay (px 488..506)
-    add_box_mesh(bm, 488.0, 506.0, 1.05, 2.65, 760.5, 760.8, 7)
-    add_box_mesh(bm, 487.8, 506.2, 0.98, 1.05, 760.4, 761.0, 2)  # Window sill
-    add_box_mesh(bm, 496.7, 497.3, 1.05, 2.65, 760.5, 760.9, 2)  # Window center mullion
-    # Teacher podium on west front (px 482.5..485.8, pz 772..777)
-    add_box_mesh(bm, 482.5, 485.8, 0.08, 0.24, 770.0, 779.0, 3)
-    add_box_mesh(bm, 484.2, 485.6, 0.24, 1.08, 773.2, 775.8, 3)  # Lectern
+    add_box_mesh(bm, 480.6, 480.85, 0.08, 1.06, 760.6, 785.2, 8) # West wainscot
+    add_box_mesh(bm, 511.15, 511.4, 0.08, 1.06, 760.6, 785.2, 8) # East wainscot
+    add_box_mesh(bm, 480.6, 503.0, 0.08, 1.06, 784.95, 785.2, 8) # South wainscot
+
+    # Teacher podium platform & desk + rear storage cabinet + ceiling projector
+    add_box_mesh(bm, 482.2, 485.8, 0.08, 0.24, 769.5, 779.5, 3)
+    add_box_mesh(bm, 484.0, 485.6, 0.24, 1.08, 772.8, 776.2, 3)  # Lectern desk
+    add_box_mesh(bm, 509.6, 511.1, 0.08, 2.05, 766.0, 781.0, 3)  # Rear wooden cabinet
+    add_box_mesh(bm, 491.5, 492.9, 2.75, 3.38, 774.1, 774.9, 2)  # Ceiling projector mount + body
+    add_box_mesh(bm, 480.7, 480.9, 2.95, 3.25, 774.0, 775.0, 2)  # Front clock housing
 
     # 3 columns x 4 rows of Languang student desks & chairs + stacked red/blue workbooks!
     for row in range(4):
         z_c = 764.5 + row * 5.6
         for col in range(3):
             x_c = 490.0 + col * 6.4
-            # Desk top & metal legs
             add_box_mesh(bm, x_c - 0.9, x_c + 0.9, 0.72, 0.77, z_c - 1.35, z_c + 1.35, 4)
             add_box_mesh(bm, x_c - 0.8, x_c + 0.8, 0.08, 0.72, z_c - 1.25, z_c - 1.12, 2)
             add_box_mesh(bm, x_c - 0.8, x_c + 0.8, 0.08, 0.72, z_c + 1.12, z_c + 1.25, 2)
-            # Chair seat + back
             add_box_mesh(bm, x_c + 1.1, x_c + 2.1, 0.42, 0.46, z_c - 0.95, z_c + 0.95, 3)
             add_box_mesh(bm, x_c + 1.95, x_c + 2.12, 0.46, 0.82, z_c - 0.95, z_c + 0.95, 3)
-            # Stacked red & blue workbooks
             add_box_mesh(bm, x_c - 0.4, x_c + 0.4, 0.77, 0.84, z_c - 0.55, z_c + 0.05, 5)
             add_box_mesh(bm, x_c - 0.3, x_c + 0.35, 0.84, 0.90, z_c - 0.45, z_c - 0.05, 6)
 
-    # Ceiling fluorescent tube fixtures (3 rows x 2 columns)
     for fx in (487.5, 496.5, 505.5):
         for fz in (767.5, 780.5):
             add_box_mesh(bm, fx - 1.8, fx + 1.8, 3.26, 3.34, fz - 0.5, fz + 0.5, 7)
@@ -423,18 +460,21 @@ def add_walkable_rooms(detail_col):
     bm.to_mesh(cr_mesh)
     bm.free()
     cr_obj = bpy.data.objects.new('Classroom101_Interior', cr_mesh)
-    for m in (mat_floor, mat_wall, mat_metal, mat_wood, mat_desk_top, mat_book_blue, mat_book_red, mat_light):
+    for m in (mat_floor, mat_wall, mat_metal, mat_wood, mat_desk_top, mat_book_blue, mat_book_red, mat_light, mat_wainscot):
         cr_obj.data.materials.append(m)
     detail_col.objects.link(cr_obj)
 
-    # Classroom Front Chalkboard & Red-Gold Slogan Banner (placed at px 480.88 strictly inside west drywall!)
     make_textured_plane('Classroom_Chalkboard', signs / 'classroom_chalkboard.png', 480.88, 1.58, 774.5, 4.4, 1.38, 90.0, detail_col, height_is_meters=True)
     make_textured_plane('Classroom_SloganBanner', signs / 'classroom_slogan.png', 480.90, 2.65, 774.5, 4.8, 0.56, 90.0, detail_col, height_is_meters=True)
+    if (signs / 'podium_screen.png').is_file():
+        make_textured_plane('Classroom_PodiumScreen', signs / 'podium_screen.png', 484.8, 1.36, 774.5, 0.72, 0.44, 90.0, detail_col, emissive=0.35, height_is_meters=True)
+    if (signs / 'classroom_wall_charts.png').is_file():
+        make_textured_plane('Classroom_WallCharts', signs / 'classroom_wall_charts.png', 493.5, 1.78, 784.85, 2.9, 1.45, 0.0, detail_col, height_is_meters=True)
 
-    # ---- 4. Pivotable Doors (Origin at Hinge Edge for Godot E-Key Animation!) ----
+    # ---- 4. Pivotable Doors + Cycles Interior Daylight Area Lights (export_lights=False keeps GLB clean!) ----
     def create_hinge_door(obj_name, hinge_px, h_bottom_m, hinge_pz, width_m, height_m, is_glass_door):
         bm_d = bmesh.new()
-        res = bmesh.ops.create_cube(
+        bmesh.ops.create_cube(
             bm_d, size=1.0,
             matrix=Matrix.Translation((width_m * 0.5, 0.0, height_m * 0.5)) @ Matrix.Diagonal((width_m, 0.07, height_m, 1.0))
         )
@@ -449,6 +489,28 @@ def add_walkable_rooms(detail_col):
 
     create_hinge_door('Door_MainLobby', 777.0, 1.15, 655.7, 2.85, 2.48, True)
     create_hinge_door('Door_Classroom1', 503.0, 0.08, 786.1, 1.90, 2.40, False)
+
+    def add_cycles_area(name, px, y_m, pz, size_x, size_y, energy, color, target_px, target_y_m, target_pz):
+        ldata = bpy.data.lights.new(name, type='AREA')
+        ldata.shape = 'RECTANGLE'
+        ldata.size = size_x
+        ldata.size_y = size_y
+        ldata.energy = energy
+        ldata.color = color
+        lobj = bpy.data.objects.new(name, ldata)
+        loc = px_to_blender_m(px, y_m, pz)
+        tgt = px_to_blender_m(target_px, target_y_m, target_pz)
+        lobj.location = loc
+        lobj.rotation_euler = (tgt - loc).to_track_quat('-Z', 'Y').to_euler()
+        detail_col.objects.link(lobj)
+
+    # North sky window daylight beams streaming onto Classroom 101 wooden desks!
+    add_cycles_area('Cycles_CR101_WinNorth1', 490.5, 1.95, 759.2, 2.6, 1.4, 2400.0, (0.88, 0.94, 1.0), 491.5, 0.72, 774.0)
+    add_cycles_area('Cycles_CR101_WinNorth2', 502.5, 1.95, 759.2, 2.6, 1.4, 2400.0, (0.88, 0.94, 1.0), 501.0, 0.72, 774.0)
+    add_cycles_area('Cycles_CR101_CeilingFill', 496.0, 3.18, 774.5, 6.2, 5.2, 550.0, (1.0, 0.97, 0.91), 495.5, 0.50, 774.5)
+    # Main Lobby doorway sky fill + warm ceiling fill
+    add_cycles_area('Cycles_Lobby_DoorSky', 781.5, 2.30, 655.0, 3.0, 2.1, 2200.0, (0.90, 0.95, 1.0), 781.5, 1.35, 643.0)
+    add_cycles_area('Cycles_Lobby_CeilingFill', 781.5, 4.10, 646.5, 8.0, 4.2, 780.0, (1.0, 0.96, 0.90), 781.5, 1.16, 646.5)
 
 
 def add_southeast_gate_and_lights(detail_col):
@@ -1186,6 +1248,149 @@ def bake_architectural_ao(scene):
     print(f'Baked ray-traced hemisphere AO into COLOR_0 for {baked_verts} architectural vertices.')
 
 
+def bake_cycles_gi_and_interiors(scene):
+    """Bake Blender Cycles path-traced COMBINED lightmaps into walkable hero interiors + RGB GI into outdoor COLOR_0."""
+    # Ensure UV layers are clean and scene runs under Cycles CPU
+    scene.render.engine = 'CYCLES'
+    scene.cycles.device = 'CPU'
+    scene.cycles.use_adaptive_sampling = True
+    scene.cycles.adaptive_threshold = 0.03
+    scene.cycles.use_denoising = True
+    scene.cycles.denoiser = 'OPENIMAGEDENOISE'
+
+    if bpy.context.object and bpy.context.object.mode != 'OBJECT':
+        bpy.ops.object.mode_set(mode='OBJECT')
+
+    # 1. Bake 1024x1024 Cycles COMBINED Lightmaps for Walkable Classroom 101 & Main Lobby
+    scene.cycles.samples = 36
+    scene.cycles.max_bounces = 5
+    scene.cycles.diffuse_bounces = 3
+    scene.cycles.glossy_bounces = 2
+    hero_specs = [
+        ('Classroom101_Interior', 'cycles_baked_classroom101.png', 'Classroom101'),
+        ('Lobby_Interior', 'cycles_baked_lobby.png', 'Lobby'),
+    ]
+    for obj_name, out_png, tag in hero_specs:
+        obj = scene.objects.get(obj_name)
+        if obj is None or obj.type != 'MESH' or not obj.data.polygons:
+            continue
+        try:
+            for o in scene.objects:
+                o.select_set(False)
+            obj.hide_viewport = False
+            obj.hide_render = False
+            obj.select_set(True)
+            bpy.context.view_layer.objects.active = obj
+
+            bake_uv = obj.data.uv_layers.get('CyclesBakeUV') or obj.data.uv_layers.new(name='CyclesBakeUV')
+            obj.data.uv_layers.active = bake_uv
+            bake_uv.active_render = True
+            bpy.ops.object.mode_set(mode='EDIT')
+            bpy.ops.mesh.select_all(action='SELECT')
+            bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.015)
+            bpy.ops.object.mode_set(mode='OBJECT')
+
+            bake_img = bpy.data.images.new(f'Tex_CyclesBaked_{tag}', width=1024, height=1024, alpha=False)
+            bake_img.colorspace_settings.name = 'sRGB'
+            for mat in obj.data.materials:
+                if not mat or not mat.use_nodes:
+                    continue
+                nt = mat.node_tree
+                for n in nt.nodes:
+                    n.select = False
+                tex_n = nt.nodes.new('ShaderNodeTexImage')
+                tex_n.image = bake_img
+                tex_n.location = (-520, -320)
+                tex_n.select = True
+                nt.nodes.active = tex_n
+
+            bpy.ops.object.bake(
+                type='COMBINED',
+                pass_filter={'DIRECT', 'INDIRECT', 'DIFFUSE', 'GLOSSY', 'TRANSMISSION', 'EMIT'},
+                margin=8,
+                use_clear=True,
+            )
+            bake_img.filepath_raw = str(OUT / out_png)
+            bake_img.file_format = 'PNG'
+            bake_img.save()
+            bake_img.pack()
+
+            # Replace interior material stack with single Cycles-baked Principled material + single CyclesBakeUV
+            baked_mat = bpy.data.materials.new(f'Mat_CyclesBaked_{tag}')
+            baked_mat.use_nodes = True
+            baked_mat.use_backface_culling = False
+            bnt = baked_mat.node_tree
+            bnt.nodes.clear()
+            bout = bnt.nodes.new('ShaderNodeOutputMaterial')
+            bbsdf = bnt.nodes.new('ShaderNodeBsdfPrincipled')
+            bbsdf.inputs['Roughness'].default_value = 0.88
+            bbsdf.inputs['Metallic'].default_value = 0.0
+            if 'Specular IOR Level' in bbsdf.inputs:
+                bbsdf.inputs['Specular IOR Level'].default_value = 0.14
+            btex = bnt.nodes.new('ShaderNodeTexImage')
+            btex.image = bake_img
+            bnt.links.new(btex.outputs['Color'], bbsdf.inputs['Base Color'])
+            bnt.links.new(bbsdf.outputs['BSDF'], bout.inputs['Surface'])
+
+            obj.data.materials.clear()
+            obj.data.materials.append(baked_mat)
+            for poly in obj.data.polygons:
+                poly.material_index = 0
+            for uv in list(obj.data.uv_layers):
+                if uv.name != 'CyclesBakeUV':
+                    obj.data.uv_layers.remove(uv)
+            obj.data.uv_layers.active = obj.data.uv_layers.get('CyclesBakeUV')
+            print(f'Baked 1024x1024 Cycles COMBINED lightmap for {obj_name} -> {out_png}')
+        except Exception as exc:
+            print(f'[WARN] Cycles interior bake skipped for {obj_name}: {exc}')
+
+    # 2. Bake Outdoor Cycles Full-RGB GI Irradiance into COLOR_0 ('Col') on major campus meshes
+    scene.cycles.samples = 12
+    scene.cycles.max_bounces = 3
+    scene.cycles.diffuse_bounces = 2
+    scene.cycles.glossy_bounces = 1
+    skip_outdoor = (
+        'Sign_', 'Banner_', 'Board_', 'Mural_', 'Lantern_', 'Campus_Bunting',
+        'Door_', 'Vending_Front_', 'Bulletin_Face_', 'Classroom', 'Lobby_',
+    )
+    gi_objs = 0
+    for ob in list(scene.objects):
+        if ob.type != 'MESH' or not ob.data.polygons or ob.name.startswith(skip_outdoor):
+            continue
+        if len(ob.data.loops) > 36000:
+            continue
+        col_attr = ob.data.color_attributes.get('Col') if hasattr(ob.data, 'color_attributes') else None
+        if col_attr is None:
+            continue
+        ob.data.color_attributes.active_color = col_attr
+        try:
+            for o in scene.objects:
+                o.select_set(False)
+            ob.hide_viewport = False
+            ob.hide_render = False
+            ob.select_set(True)
+            bpy.context.view_layer.objects.active = ob
+            bpy.ops.object.bake(
+                type='DIFFUSE',
+                pass_filter={'DIRECT', 'INDIRECT'},
+                target='VERTEX_COLORS',
+            )
+            data = col_attr.data
+            for i in range(len(data)):
+                c = data[i].color
+                data[i].color = (
+                    max(0.36, min(1.08, c[0] * 0.90 + 0.14)),
+                    max(0.36, min(1.08, c[1] * 0.90 + 0.14)),
+                    max(0.38, min(1.08, c[2] * 0.92 + 0.14)),
+                    1.0,
+                )
+            gi_objs += 1
+        except Exception as exc:
+            print(f'[WARN] Cycles RGB GI vertex bake fallback to AO on {ob.name}: {exc}')
+
+    print(f'Baked Cycles Full-RGB GI irradiance into COLOR_0 for {gi_objs} outdoor campus meshes.')
+
+
 def export_glb_safe(out_path):
     props = bpy.ops.export_scene.gltf.get_rna_type().properties
     kw = dict(
@@ -1221,23 +1426,34 @@ def build_tree_template_meshes():
         return []
     tree_lod_json = json.loads(tree_json_path.read_text(encoding='utf8'))
 
+    leaf_rgba_p = TEX_WORK / 'tex' / 'leaf_cluster_rgba.png'
+    leaf_tex_p = leaf_rgba_p if leaf_rgba_p.is_file() else (TEX_WORK / 'tex' / 'tree_leaves.png')
     mat_defs = [
-        ('Tree_Bark', TEX_WORK / 'tex' / 'tree_trunk.png', False),
-        ('Tree_Leaves', TEX_WORK / 'tex' / 'tree_leaves.png', True),
-        ('Tree_Branches', TEX_WORK / 'tex' / 'tree_branches.png', False),
+        ('Tree_Bark', TEX_WORK / 'tex' / 'tree_trunk.png', False, False),
+        ('Tree_Leaves', leaf_tex_p, True, leaf_rgba_p.is_file()),
+        ('Tree_Branches', TEX_WORK / 'tex' / 'tree_branches.png', False, False),
     ]
     mats = []
-    for name, path, double_sided in mat_defs:
+    for name, path, double_sided, has_alpha in mat_defs:
         m = bpy.data.materials.new(name)
         m.use_nodes = True
         m.use_backface_culling = not double_sided
         nt = m.node_tree
         bsdf = nt.nodes.get('Principled BSDF')
-        bsdf.inputs['Roughness'].default_value = 0.86
+        bsdf.inputs['Roughness'].default_value = 0.62 if has_alpha else 0.86
+        if has_alpha and 'Subsurface Weight' in bsdf.inputs:
+            bsdf.inputs['Subsurface Weight'].default_value = 0.25
+        if has_alpha:
+            if hasattr(m, 'blend_method'):
+                m.blend_method = 'CLIP'
+            if hasattr(m, 'alpha_threshold'):
+                m.alpha_threshold = 0.45
         if path.is_file():
             t = nt.nodes.new('ShaderNodeTexImage')
             t.image = load_img(path, non_color=False)
             nt.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
+            if has_alpha:
+                nt.links.new(t.outputs['Alpha'], bsdf.inputs['Alpha'])
         mats.append(m)
 
     lod = tree_lod_json['lods'][0]
@@ -1255,25 +1471,46 @@ def build_tree_template_meshes():
         pts = np.stack([pos[:, 0] * sx, -pos[:, 2] * sz, pos[:, 1] * sy], axis=1)
 
         if part['material'] == 1:
-            # Keep 25% of intact leaf cards (~3,750 cards) scaled 1.86x -> +25% FPS while looking fuller!
-            keep = indices[::4]
+            # v7.0: Lush botanical crossed-quad leaf cluster sprigs mapped to leaf_cluster_rgba.png!
+            keep = indices[::5]
             tri_pts = pts[keep]
-            tri_uvs = uvs[keep]
-            centroids = tri_pts.mean(axis=1, keepdims=True)
-            tri_pts = centroids + (tri_pts - centroids) * 1.86
-            n_tri = len(keep)
-            flat_pts = tri_pts.reshape(-1, 3)
-            flat_uvs = tri_uvs.reshape(-1, 2)
-            verts = [tuple(map(float, p)) for p in flat_pts]
-            faces = [(i * 3, i * 3 + 1, i * 3 + 2) for i in range(n_tri)]
-            mesh = bpy.data.meshes.new(f'TreePart_{idx}_Lush')
+            centroids = tri_pts.mean(axis=1)
+            radii = np.linalg.norm(tri_pts - centroids[:, None, :], axis=2).mean(axis=1)
+            verts = []
+            faces = []
+            quad_uvs = []
+            golden_a = 2.39996323
+            for i, c in enumerate(centroids):
+                hw = float(np.clip(radii[i] * 1.75, 0.048, 0.098))
+                hh = hw * 1.12
+                cx, cy, cz = float(c[0]), float(c[1]), float(c[2])
+                ang = i * golden_a
+                tilt = ((i % 7) - 3) * 0.11
+                ca, sa = math.cos(ang), math.sin(ang)
+                ct, st = math.cos(tilt), math.sin(tilt)
+                for q in range(2):
+                    # Crossed pair: second quad rotated 90 deg + slight alternate pitch
+                    ca_q = ca if q == 0 else -sa
+                    sa_q = sa if q == 0 else ca
+                    ux, uy, uz = ca_q * hw, sa_q * hw, st * hw * 0.35
+                    vx, vy, vz = -sa_q * st * hh * 0.45, ca_q * st * hh * 0.45, ct * hh
+                    b_vi = len(verts)
+                    verts.extend([
+                        (cx - ux - vx, cy - uy - vy, cz - uz - vz),
+                        (cx + ux - vx, cy + uy - vy, cz + uz - vz),
+                        (cx + ux + vx, cy + uy + vy, cz + uz + vz),
+                        (cx - ux + vx, cy - uy + vy, cz - uz + vz),
+                    ])
+                    faces.append((b_vi, b_vi + 1, b_vi + 2, b_vi + 3))
+                    quad_uvs.extend([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)])
+            mesh = bpy.data.meshes.new(f'TreePart_{idx}_Botanical')
             mesh.from_pydata(verts, [], faces)
             mesh.uv_layers.new(name='UVMap')
             uv_data = mesh.uv_layers.active.data
             for poly in mesh.polygons:
                 for li in poly.loop_indices:
                     vi = mesh.loops[li].vertex_index
-                    uv_data[li].uv = (float(flat_uvs[vi][0]), float(1.0 - flat_uvs[vi][1]))
+                    uv_data[li].uv = quad_uvs[vi]
             mesh.update()
             mesh.materials.append(mats[part['material']])
         else:
@@ -1358,7 +1595,9 @@ def populate_campus_trees_in_cycles(scene, tree_meshes):
 def setup_overcast_cycles_world(scene):
     scene.render.engine = 'CYCLES'
     scene.cycles.device = 'CPU'
-    scene.cycles.samples = 32
+    scene.cycles.samples = 24
+    scene.cycles.use_adaptive_sampling = True
+    scene.cycles.adaptive_threshold = 0.03
     scene.cycles.use_denoising = True
     scene.cycles.denoiser = 'OPENIMAGEDENOISE'
     scene.cycles.max_bounces = 6
@@ -1367,7 +1606,11 @@ def setup_overcast_cycles_world(scene):
 
     vts = [i.identifier for i in scene.view_settings.bl_rna.properties['view_transform'].enum_items]
     scene.view_settings.view_transform = 'AgX' if 'AgX' in vts else 'Filmic'
-    scene.view_settings.exposure = -0.15
+    if 'AgX' in vts:
+        looks = [i.identifier for i in scene.view_settings.bl_rna.properties['look'].enum_items]
+        if 'AgX - Medium High Contrast' in looks:
+            scene.view_settings.look = 'AgX - Medium High Contrast'
+    scene.view_settings.exposure = -0.10
 
     world = bpy.data.worlds.new('Languang_Overcast_Sky')
     scene.world = world
@@ -1507,33 +1750,88 @@ def render_verification_stills_and_mp4(scene, sun, world_bg):
             bsdf.inputs['Emission Strength'].default_value = old_s
             bsdf.inputs['Emission Color'].default_value = old_c
 
-    # 7: 32-frame V3 shot 20 Cycles highlight sequence (640x360 @ 8 samples + OIDN -> CI encodes smooth 8s 720p MP4)
+    # 7: Four Flagship 4K (3840x2160) Photorealistic Blender Cycles Architectural & Interior Wallpapers
+    scene.render.resolution_x = 3840
+    scene.render.resolution_y = 2160
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = 'JPEG'
+    scene.render.image_settings.quality = 94
+    scene.cycles.samples = 24
+    scene.cycles.use_adaptive_sampling = True
+    scene.cycles.adaptive_threshold = 0.03
+    scene.cycles.max_bounces = 6
+    scene.cycles.diffuse_bounces = 3
+    cam_obj.rotation_mode = 'XYZ'
+
+    wallpapers_4k = [
+        ('cycles_4k_classroom_101.jpg', px_to_blender_m(508.2, 1.62, 782.8), px_to_blender_m(483.5, 1.35, 770.5), 19.0),
+        ('cycles_4k_classroom_desk_pov.jpg', px_to_blender_m(497.6, 1.24, 770.5), px_to_blender_m(481.2, 1.48, 774.5), 24.0),
+        ('cycles_4k_main_lobby.jpg', px_to_blender_m(779.5, 1.80, 653.5), px_to_blender_m(781.5, 2.05, 640.5), 19.0),
+        ('cycles_4k_plaza_daylight.jpg', px_to_blender_m(756.0, 1.75, 868.0), px_to_blender_m(782.0, 11.2, 645.0), 24.0),
+    ]
+    for fname, c_eye, c_tgt, c_lens in wallpapers_4k:
+        cam_obj.location = c_eye
+        cam_obj.rotation_euler = (c_tgt - c_eye).to_track_quat('-Z', 'Y').to_euler()
+        cam_data.lens = c_lens
+        scene.render.filepath = str(OUT / fname)
+        bpy.ops.render.render(write_still=True)
+        print(f'Rendered 4K Cycles wallpaper: {fname}')
+
+    # 8: 48-frame 3-Shot Cinema MP4 Sequence (960x540 @ 10 samples + OIDN -> CI Lanczos 1080p 24fps MP4)
+    mp4_dir = OUT / 'mp4_frames'
+    mp4_dir.mkdir(exist_ok=True)
+    scene.render.resolution_x = 960
+    scene.render.resolution_y = 540
+    scene.cycles.samples = 10
+    scene.cycles.max_bounces = 4
+    scene.cycles.diffuse_bounces = 2
+    scene.render.image_settings.file_format = 'PNG'
+    fi_out = 0
+
+    # Shot 1 (16 frames): Courtyard slow architectural dolly push toward Main Building
+    cam_obj.rotation_mode = 'XYZ'
+    cam_data.lens = 26.0
+    for k in range(16):
+        u = k / 15.0
+        c_eye = px_to_blender_m(760.0 + 18.0 * u, 2.2 - 0.35 * u, 885.0 - 90.0 * u)
+        c_tgt = px_to_blender_m(781.5, 9.5 + 1.5 * u, 645.0)
+        cam_obj.location = c_eye
+        cam_obj.rotation_euler = (c_tgt - c_eye).to_track_quat('-Z', 'Y').to_euler()
+        scene.render.filepath = str(mp4_dir / f'frame_{fi_out:04d}.png')
+        bpy.ops.render.render(write_still=True)
+        fi_out += 1
+
+    # Shot 2 (16 frames): Sunlit Classroom 101 slow interior track across desks to chalkboard & smartboard
+    cam_data.lens = 20.0
+    for k in range(16):
+        u = k / 15.0
+        c_eye = px_to_blender_m(507.5 - 10.5 * u, 1.56 - 0.14 * u, 782.2 - 9.0 * u)
+        c_tgt = px_to_blender_m(481.2, 1.48, 774.2 - 2.0 * u)
+        cam_obj.location = c_eye
+        cam_obj.rotation_euler = (c_tgt - c_eye).to_track_quat('-Z', 'Y').to_euler()
+        scene.render.filepath = str(mp4_dir / f'frame_{fi_out:04d}.png')
+        bpy.ops.render.render(write_still=True)
+        fi_out += 1
+
+    # Shot 3 (16 frames): V3 shot 20 drone aerial pull-back over full campus + botanical forest
     tracks_path = DATA_R2 / '航拍相机.json'
     if tracks_path.is_file():
         seq = json.loads(tracks_path.read_text(encoding='utf8'))
-        sh = seq[-1][-1]  # V3 shot 20: 主楼至全校长拉远 (838 poses)
+        sh = seq[-1][-1]  # V3 shot 20
         poses = sh['pose']
-        mp4_dir = OUT / 'mp4_frames'
-        mp4_dir.mkdir(exist_ok=True)
-        scene.render.resolution_x = 640
-        scene.render.resolution_y = 360
-        scene.cycles.samples = 8
-        scene.cycles.max_bounces = 3
-        scene.cycles.diffuse_bounces = 2
-        scene.render.image_settings.file_format = 'PNG'
         cam_obj.rotation_mode = 'QUATERNION'
-        n_frames = 32
-        idxs = [int(round(i * (len(poses) - 1) / (n_frames - 1))) for i in range(n_frames)]
-        for fi, pi in enumerate(idxs):
+        idxs = [int(round(i * (len(poses) - 1) / 15.0)) for i in range(16)]
+        for pi in idxs:
             q = poses[pi]
             w = Vector(q[:3])
             R = Matrix.Identity(3) if w.length < 1e-8 else Matrix.Rotation(w.length, 3, w.normalized())
             cam_obj.location = C @ (-FAC * (R.transposed() @ Vector(q[3:6])))
             cam_obj.rotation_quaternion = (C @ R.transposed() @ D).to_quaternion()
             cam_data.lens = q[6] * 36.0 / 800.0
-            scene.render.filepath = str(mp4_dir / f'frame_{fi:04d}.png')
+            scene.render.filepath = str(mp4_dir / f'frame_{fi_out:04d}.png')
             bpy.ops.render.render(write_still=True)
-        print(f'Rendered {n_frames} Cycles frames for 8s aerial MP4 showcase.')
+            fi_out += 1
+    print(f'Rendered {fi_out} Cycles frames for 3-shot 1080p cinema MP4 showcase.')
 
 
 def add_aerial_cameras_to_blend(scene):
@@ -1652,23 +1950,27 @@ def main():
             tile = mat_tile.get(obj.data.materials[0].name, 2.6)
         apply_metric_box_uv(obj, tile_m=tile)
 
-    # Bake real ray-traced hemisphere vertex AO before exporting GLB
+    # Configure Cycles Sky HDRI + Sun + AgX BEFORE baking so GLB gets authentic Cycles GI & lightmaps!
+    sun, world_bg = setup_overcast_cycles_world(scene)
+
+    # Bake ray-traced hemisphere AO baseline + Cycles Full-RGB GI + 1024x1024 Interior COMBINED lightmaps
     bake_architectural_ao(scene)
+    bake_cycles_gi_and_interiors(scene)
 
     out_glb = OUT / 'campus_hq.glb'
     export_glb_safe(out_glb)
-    print(f'Exported campus-only v4 HQ GLB: {out_glb} ({out_glb.stat().st_size / 1024 / 1024:.2f} MB)')
+    print(f'Exported campus-only v7 HQ GLB: {out_glb} ({out_glb.stat().st_size / 1024 / 1024:.2f} MB)')
 
-    # Copy interior parallax atlas + v6.0.0 sky panoramas & detail_noise for Godot consumption
+    # Copy interior parallax atlas + v6/v7 sky panoramas, detail_noise & botanical leaf alpha texture
     atlas_src = TEX_WORK / 'signs' / 'interior_room_atlas.png'
     if atlas_src.is_file():
         (OUT / 'interior_room_atlas.png').write_bytes(atlas_src.read_bytes())
-    for extra_asset in ('sky_day_2k.jpg', 'sky_sunset_2k.jpg', 'sky_night_2k.jpg', 'detail_noise.png'):
+    for extra_asset in ('sky_day_2k.jpg', 'sky_sunset_2k.jpg', 'sky_night_2k.jpg', 'detail_noise.png', 'tex/leaf_cluster_rgba.png'):
         ep = TEX_WORK / extra_asset
         if ep.is_file():
-            (OUT / extra_asset).write_bytes(ep.read_bytes())
+            (OUT / ep.name).write_bytes(ep.read_bytes())
 
-    # Populate all 698 lush 3D scanned trees + subtle distant horizon apron for Cycles verification
+    # Populate all 698 lush botanical 3D trees + subtle distant horizon apron for Cycles verification
     tree_meshes = build_tree_template_meshes()
     populate_campus_trees_in_cycles(scene, tree_meshes)
 
@@ -1677,8 +1979,10 @@ def main():
     apron.name = 'Horizon_Ground_Apron'
     apron.data.materials.append(make_simple_mat('Mat_HorizonApron', (0.36, 0.39, 0.34), roughness=0.96))
 
-    # Render all 6 verification stills + 80-frame MP4 sequence BEFORE attaching timeline camera markers
-    sun, world_bg = setup_overcast_cycles_world(scene)
+    # Restore render settings and render all 7 verification stills + 4x 4K wallpapers + 48 cinema MP4 frames
+    scene.cycles.samples = 24
+    scene.cycles.max_bounces = 6
+    scene.cycles.diffuse_bounces = 3
     render_verification_stills_and_mp4(scene, sun, world_bg)
 
     add_aerial_cameras_to_blend(scene)

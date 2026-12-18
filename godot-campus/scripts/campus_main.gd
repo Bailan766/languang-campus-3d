@@ -694,12 +694,21 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 				var fm := ShaderMaterial.new()
 				fm.shader = foliage_shader
 				fm.set_shader_parameter("is_foliage", nm.contains("Leaves") or nm.contains("Branches"))
+				fm.set_shader_parameter("alpha_cutout", nm.contains("Leaves"))
 				fm.set_shader_parameter("has_albedo", bm.albedo_texture != null)
 				if bm.albedo_texture: fm.set_shader_parameter("albedo_tex", bm.albedo_texture)
 				fm.set_shader_parameter("albedo_tint", bm.albedo_color)
 				fm.set_shader_parameter("sway_amp", 0.08 if nm.contains("Leaves") else 0.03)
 				mat_cache[cache_key] = fm
 				mesh.surface_set_material(s, fm)
+				continue
+
+			if bm.resource_name.begins_with("Mat_CyclesBaked_"):
+				bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+				bm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+				bm.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+				mat_cache[cache_key] = bm
 				continue
 
 			if nm.contains("Bunting") and foliage_shader:
@@ -1322,6 +1331,12 @@ func _handle_quick_action(aid: String) -> void:
 				hud.show_toast("拍照模式 [滚轮调焦 | [/]景深 | Z/X倾角 | F12无UI截图]")
 		"aerial": _toggle_aerial()
 		"edit_layout": _open_touch_layout_editor()
+		"tp_classroom":
+			_teleport_to(3)
+			hud.show_toast("已传送至西翼 101 Cycles光追教室")
+		"tp_lobby":
+			_teleport_to(0)
+			hud.show_toast("已传送至主楼大厅与广场")
 		"flip_car":
 			vehicles.flip_active_vehicle(Callable(self, "_analytic_ground"))
 			hud.show_toast("车辆已回正防卡死")

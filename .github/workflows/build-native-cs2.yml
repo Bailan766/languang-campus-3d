@@ -1,4 +1,4 @@
-name: Build Photoreal Vice City Campus v6.0 (Blender 4.2 Cycles + Godot 4.3 Win64 & Multi-SoC Android APK)
+name: Build Cycles Photoreal Campus v7.0 (Blender 4.2 Cycles GI + 4K Media + Godot 4.3 Win64 & Android APK)
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
       release_tag:
         description: "GitHub Release tag to publish"
         required: true
-        default: "v6.0.0"
+        default: "v7.0.0"
       reuse_blender_run_id:
         description: "Optional Run ID to reuse full blender-hq-assets-v5 artifact"
         required: false
@@ -85,24 +85,27 @@ jobs:
           ./blender-4.2.3-linux-x64/blender --background --python-exit-code 1 \
             --python blender_build/build_gta_assets.py -- tex_work blender_out
 
-      - name: Encode 8s 720p/24fps Cycles Aerial Showcase MP4 & cleanup raw frames
+      - name: Encode 12s 1080p/24fps 3-Shot Cycles Cinema MP4 & cleanup raw frames
         if: ${{ inputs.reuse_campus_run_id == '' }}
         run: |
           ffmpeg -y -framerate 4 -i blender_out/mp4_frames/frame_%04d.png \
-            -vf "framerate=fps=24,scale=1280:720:flags=lanczos" \
-            -c:v libx264 -pix_fmt yuv420p -crf 20 -preset medium -movflags +faststart \
-            blender_out/cycles_aerial_showcase_v4.mp4
+            -vf "framerate=fps=24,scale=1920:1080:flags=lanczos" \
+            -c:v libx264 -pix_fmt yuv420p -crf 19 -preset medium -movflags +faststart \
+            blender_out/cycles_cinema_1080p_v7.mp4
+          cp blender_out/cycles_cinema_1080p_v7.mp4 blender_out/cycles_aerial_showcase_v4.mp4
           rm -rf blender_out/mp4_frames
 
-      - name: Verify all v6.0.0 Blender assets & Cycles verification renders exist
+      - name: Verify all v7.0.0 Blender assets, 4K stills & 1080p Cycles Cinema MP4 exist
         run: |
           for f in campus_hq.glb campus_tree_hq.glb interior_room_atlas.png \
-                   sky_day_2k.jpg sky_sunset_2k.jpg sky_night_2k.jpg detail_noise.png \
+                   sky_day_2k.jpg sky_sunset_2k.jpg sky_night_2k.jpg detail_noise.png leaf_cluster_rgba.png \
                    hero_languang_girl.glb hero_jk_girl.glb hero_boy_uniform.glb hero_vice_tommy.glb campus_vehicles.glb \
                    cycles_characters_showcase.jpg cycles_character_closeup.jpg cycles_vehicles_showcase.jpg \
                    cycles_ground_plaza.jpg cycles_campus_sa_plaza.jpg cycles_classroom.jpg cycles_night_study.jpg \
+                   cycles_4k_classroom_101.jpg cycles_4k_classroom_desk_pov.jpg \
+                   cycles_4k_main_lobby.jpg cycles_4k_plaza_daylight.jpg \
                    cycles_v1_aligned.jpg cycles_v2_aligned.jpg cycles_v3_aligned.jpg \
-                   cycles_aerial_showcase_v4.mp4; do
+                   cycles_cinema_1080p_v7.mp4 cycles_aerial_showcase_v4.mp4; do
             test -s "blender_out/$f" || { echo "Missing or empty: $f"; exit 1; }
           done
           ls -lh blender_out blender_out/audio
@@ -433,20 +436,21 @@ jobs:
           cp dist_artifacts/godot-android-apk-v5/LanguangCampus-GTA-${TAG}.apk release_files/
           cp dist_artifacts/blender-hq-assets-v5/*.glb release_files/
           cp dist_artifacts/blender-hq-assets-v5/cycles_*.jpg release_files/
+          cp dist_artifacts/blender-hq-assets-v5/cycles_cinema_1080p_v7.mp4 release_files/
           cp dist_artifacts/blender-hq-assets-v5/cycles_aerial_showcase_v4.mp4 release_files/
           ls -lh release_files
 
           cat > release_notes.md <<'EOF'
-          ## 蓝光中学 · 写实画质飞跃 × Veloce 驾控 × GTA 罪恶都市双端旗舰版 (`v6.0.0`)
+          ## 蓝光中学 · Cycles 光追烘焙全写实 × 罪恶都市双端旗舰版 (`v7.0.0`)
 
-          融合 **Poly Haven 3套2K全景实景天空 + AgX 电影级渲染 + Veloce 拟真驾控（烧胎/画甜甜圈/弹射起步/双踏板/环校计时赛）+ GTA 罪恶都市（Pay 'n' Spray 喷漆改色车库 / 4大可购产业 / 6座慢动作特技跳台 / 汤米花衬衫 / Infernus & Cheetah）+ 高通骁龙/联发科天玑/华为麒麟三芯片专优锁60帧 + 极简4区大键位UI与自定义拖拽改键**，100% 纯云端编译交付！
+          全面接入 **Blender 4.2 Cycles 路径追踪全校漫反射 GI 烘焙 + 101光追教室与主楼大厅 `1024px COMBINED` 光照贴图 + 3840×2160 四张 4K 实景壁纸 + 1080p/24fps 三镜头 Cycles 电影级宣传短片 + `512px RGBA` 交叉叶簇树冠（零尖刺三角形）+ 建筑清漆高反真实玻璃与红砖石材**，在 **Windows 独显版 & 安卓骁龙/天玑/麒麟三芯片 APK** 中完整保留 Veloce 拟真驾控、罪恶都市玩法与极简 4 区 60 帧稳态架构！
           EOF
 
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" release_files/* --clobber
-            gh release edit "${TAG}" --title "蓝光中学 · 写实罪恶都市双端旗舰版 (${TAG})" --notes-file release_notes.md
+            gh release edit "${TAG}" --title "蓝光中学 · Cycles光追全写实双端旗舰版 (${TAG})" --notes-file release_notes.md
           else
             gh release create "${TAG}" release_files/* \
-              --title "蓝光中学 · 写实罪恶都市双端旗舰版 (${TAG})" \
+              --title "蓝光中学 · Cycles光追全写实双端旗舰版 (${TAG})" \
               --notes-file release_notes.md
           fi

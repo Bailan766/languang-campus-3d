@@ -4,9 +4,9 @@ render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 global uniform float campus_autumn;
 global uniform float campus_wind;
 global uniform float campus_wetness;
-global uniform float campus_dusk;
 
 uniform bool has_albedo = false;
+uniform bool alpha_cutout = false;
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic;
 uniform vec4 albedo_tint : source_color = vec4(1.0);
 uniform float roughness_val : hint_range(0.05, 1.0) = 0.82;
@@ -45,6 +45,10 @@ void fragment() {
 	if (has_albedo) {
 		tex *= texture(albedo_tex, UV);
 	}
+	if (alpha_cutout && has_albedo) {
+		ALPHA = tex.a;
+		ALPHA_SCISSOR_THRESHOLD = 0.45;
+	}
 	vec3 col = tex.rgb * COLOR.rgb;
 	if (is_foliage && campus_autumn > 0.01) {
 		// Douyin real autumn ginkgo / amber foliage tint
@@ -53,14 +57,10 @@ void fragment() {
 		float lum = dot(col, vec3(0.299, 0.587, 0.114));
 		col = mix(col, gold_leaf * (0.68 + lum * 0.75), campus_autumn * 0.86);
 	}
-	// v5.0.3: gentle saturation lift for canopy against the dusk sky;
-	// leaf texture detail untouched.
-	float dusk = clamp(campus_dusk, 0.0, 1.0);
-	if (is_foliage) {
-		float lum1 = dot(col, vec3(0.299, 0.587, 0.114));
-		col = clamp(mix(vec3(lum1), col, 1.0 + 0.25 * dusk), 0.0, 1.15);
-	}
 	ALBEDO = col * mix(1.0, 0.82, clamp(campus_wetness, 0.0, 1.0) * 0.5);
+	if (is_foliage) {
+		BACKLIGHT = vec3(0.24, 0.36, 0.12);
+	}
 	ROUGHNESS = mix(roughness_val, 0.36, clamp(campus_wetness, 0.0, 1.0) * 0.7);
 	METALLIC = 0.0;
 }

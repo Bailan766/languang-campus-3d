@@ -350,8 +350,8 @@ func _build_quick_drawer(glass_sb: StyleBoxFlat) -> void:
 	quick_drawer.set_anchors_preset(Control.PRESET_CENTER)
 	quick_drawer.offset_left = -280
 	quick_drawer.offset_right = 280
-	quick_drawer.offset_top = -170
-	quick_drawer.offset_bottom = 170
+	quick_drawer.offset_top = -205
+	quick_drawer.offset_bottom = 205
 	add_child(quick_drawer)
 
 	var vb := VBoxContainer.new()
@@ -384,6 +384,9 @@ func _build_quick_drawer(glass_sb: StyleBoxFlat) -> void:
 		["photo",       "专业拍照模式"],
 		["aerial",      "5143帧航拍卷帘"],
 		["edit_layout", "拖拽自定义键位"],
+		["tp_classroom", "直达101光追教室"],
+		["tp_lobby",    "直达主楼光追大厅"],
+		["flip_car",    "车辆回正防卡死"],
 	]
 	for it in items:
 		var aid: String = str(it[0])
