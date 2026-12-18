@@ -1,4 +1,4 @@
-# 蓝光中学 3D 数字孪生与写实罪恶都市双端开放世界 — 开发者完整交接文档 (`v6.0.0`)
+# 蓝光中学 3D 数字孪生与 Cycles 光追罪恶都市双端开放世界 — 开发者完整交接文档 (`v7.0.0`)
 
 > 本文档面向接手本项目的二次开发人员，覆盖 **仓库/目录地图、像素-三维-航拍相机数学坐标系、云端 Blender 4.2 建模/烘焙/音频管线、Godot 4.3 Forward+ 模块化原生引擎、WebGL 版结构、GitHub Actions 纯云端 CI/CD、骁龙/天玑/麒麟芯片级稳 60 帧与显卡驱动优化手册、极简 4 区 HUD 与拖拽改键架构，以及避坑清单**。
 
@@ -20,7 +20,8 @@
 | `v4.0.0` | 模块化 Godot + Shader | 抖音张拉膜校门/校名墙、可进门厅与 101 教室、Ray-AO、晚自习夜景、声景/投篮/雷达/拍照/卷帘 | Release `v4.0.0` |
 | **`v4.1.0`** | **全修 + 稳帧 + 监控版** | **修 4 项 Bug、3D 窗台/屋顶/门柱/篮架精雕、动态 FSR 稳 60+ FPS、实时 GPU/CPU/1%低帧监控** | **Release `v4.1.0`** |
 | `v5.0.0–v5.0.3` | 双端 GTA 圣安地列斯版 | Poly Haven CC0 高清 PBR、5x 精雕双女主+男生 GLB、6 台载具、Android `BaseMaterial3D` 可见性修复、音量设置 | Release `v5.0.0` / `v5.0.3` |
-| **`v6.0.0`** | **写实画质 × Veloce × 罪恶都市全芯片 60 帧版** | **3 套 2K 全景实景天空 + 风化细节图、Veloce 烧胎/甜甜圈/弹射/双踏板/计时赛、Pay 'n' Spray 喷漆消星、4 大产业收租、6 座慢镜特技跳台、汤米花衬衫 + Infernus & Cheetah（共 8 车）、骁龙/天玑/麒麟三芯片专优、极简 4 区 UI + 常驻 FPS 胶囊 + 拖拽/PC 自定义改键** | **Release `v6.0.0`（当前最新主线）** |
+| **`v6.0.0`** | **写实画质 × Veloce × 罪恶都市全芯片 60 帧版** | **3 套 2K 全景实景天空 + 风化细节图、Veloce 烧胎/甜甜圈/弹射/双踏板/计时赛、Pay 'n' Spray 喷漆消星、4 大产业收租、6 座慢镜特技跳台、汤米花衬衫 + Infernus & Cheetah（共 8 车）、骁龙/天玑/麒麟三芯片专优、极简 4 区 UI + 常驻 FPS 胶囊 + 拖拽/PC 自定义改键** | **Release `v6.0.0`** |
+| **`v7.0.0`** | **Blender Cycles 光追全烘焙 + 4K/1080p 媒体旗舰版** | **1024px `Classroom101_Interior` / `Lobby_Interior` `COMBINED` 光追光照贴图 + 全校室外 RGB GI `COLOR_0` 烘焙、`Mat_CyclesBaked_*` 双端兼容加载、`512px RGBA` 交叉叶簇树冠（零尖刺三角）、`AgX` 4 张 `4K (3840×2160)` 实景壁纸 + `1080p/24fps` 三镜头电影短片、`⚡ 快捷轮盘` 直达教室/大厅传送** | **Release `v7.0.0`（当前最新主线）** |
 
 - **原始素材与本地工程目录 (`D:\蓝光3d\`)**：
   - `D:\蓝光3d\照片实拍\`：82 张校园地面与建筑实拍照片（校门、主楼字牌、连廊、`三字经`、`每天四问`文化牌、校服、广场等）。
@@ -221,3 +222,10 @@
 ## 10. `v5.0.0` 双端 GTA 新增模块速查（Win64 + Android Snapdragon）
 - **云端资产脚本 (`blender_build/`)**：`fetch_cc0_pbr.py`（Poly Haven CC0 砖墙/石板/沥青/草地/木纹 + 2K 天空 HDRI）、`gen_character_textures.py`（2048px 精细眼眸与双红杠 JK 贴图/车牌）、`build_gta_assets.py`（3 位高精雕塑角色 + 6 台倒角 GTA 载具 + 3 张 Cycles 校验图）。
 - **核心玩法脚本 (`godot-campus/scripts/`)**：`character_visual.gd`（4 款角色切换与发丝飘动）、`vehicle_system.gd`（6 载具驾驶/氮气/飘移烟雾/空投召唤）、`campus_npcs.gd`（全校巡逻学生）、`gta_rpg_system.gd`（金钱/生命/体能/5星通缉/警灯巡逻车/20枚黄金校徽与 `user://languang_sa_save.json` 存档）、`gta_missions.gd`（8 大 GTA 任务 + 3D 头顶 GPS 箭头）、`gta_radio.gd`（4 套 FM 校园电台）、`gta_menu_overlay.gd`（`F1`/`I` 控制中心：全校交互地图 GPS/刷车库/作弊码/骁龙画质）、`mobile_touch_hud.gd`（多指虚拟摇杆与触控按键，Android 自动激活，`F4` 键 PC 可预览）。
+
+---
+
+## 11. `v7.0.0` Blender Cycles 全光追烘焙与 4K 媒体管线补充
+- **`Mat_CyclesBaked_*` 光照贴图机制**：`build_campus_hq.py` 中的 `bake_cycles_gi_and_interiors()` 在 `export_glb_safe()` 前会为 `Classroom101_Interior` 与 `Lobby_Interior` 生成 `CyclesBakeUV` + `1024×1024 COMBINED` 路径追踪光照贴图并打包为单材质 `Mat_CyclesBaked_*`，随后立即恢复原始高反 PBR 材质用于渲染 4 张 `3840×2160` 4K 壁纸与 `48` 帧电影序列；Godot 的 `_upgrade_materials()` 对 `Mat_CyclesBaked_*` 统一保持原生 `BaseMaterial3D (SHADING_MODE_UNSHADED)`，确保桌面端与安卓端呈现完全一致的 Cycles 光影而不重复叠光。
+- **交叉 RGBA 叶簇树冠**：`gen_signs.py` 生成 `tex/leaf_cluster_rgba.png`，`build_tree_template_meshes()` 构造黄金角交叉双四边面替代三角片（带 `CLIP 0.45` 与 `Subsurface Weight = 0.25`；注意 `698` 棵树开启 `Subsurface` 时 CPU Cycles 全校渲染耗时约 `1.5h`）；`foliage_wind.gdshader` 通过 `alpha_cutout` (`ALPHA_SCISSOR_THRESHOLD = 0.45`) 与 `BACKLIGHT` 实现零透贴毛边风动树冠。
+- **已知微调项（后续 `v7.1.0` 可选）**：`Classroom_WallCharts`（`pz=784.85`）目前 `yaw=0°` 面向室内北侧看时呈水平镜像，改为 `yaw=180.0` 即可正显；若希望室内水磨石地面暖调更沉稳，可将室内 `AREA` 区域光能量由 `2400W` 下调至 `900–1200W`。
