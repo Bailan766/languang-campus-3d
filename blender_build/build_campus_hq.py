@@ -1266,6 +1266,8 @@ def bake_cycles_gi_and_interiors(scene):
     scene.cycles.max_bounces = 5
     scene.cycles.diffuse_bounces = 3
     scene.cycles.glossy_bounces = 2
+    scene.render.bake.target = 'IMAGE_TEXTURES'
+    restore_interiors = []
     hero_specs = [
         ('Classroom101_Interior', 'cycles_baked_classroom101.png', 'Classroom101'),
         ('Lobby_Interior', 'cycles_baked_lobby.png', 'Lobby'),
@@ -1275,6 +1277,9 @@ def bake_cycles_gi_and_interiors(scene):
         if obj is None or obj.type != 'MESH' or not obj.data.polygons:
             continue
         try:
+            orig_mats = list(obj.data.materials)
+            orig_poly_mats = [p.material_index for p in obj.data.polygons]
+
             for o in scene.objects:
                 o.select_set(False)
             obj.hide_viewport = False
@@ -1292,6 +1297,7 @@ def bake_cycles_gi_and_interiors(scene):
 
             bake_img = bpy.data.images.new(f'Tex_CyclesBaked_{tag}', width=1024, height=1024, alpha=False)
             bake_img.colorspace_settings.name = 'sRGB'
+            added_tex_nodes = []
             for mat in obj.data.materials:
                 if not mat or not mat.use_nodes:
                     continue
@@ -1303,6 +1309,7 @@ def bake_cycles_gi_and_interiors(scene):
                 tex_n.location = (-520, -320)
                 tex_n.select = True
                 nt.nodes.active = tex_n
+                added_tex_nodes.append((nt, tex_n))
 
             bpy.ops.object.bake(
                 type='COMBINED',
@@ -1314,6 +1321,12 @@ def bake_cycles_gi_and_interiors(scene):
             bake_img.file_format = 'PNG'
             bake_img.save()
             bake_img.pack()
+
+            for nt, tex_n in added_tex_nodes:
+                nt.nodes.remove(tex_n)
+
+            # Save original PBR material stack so 4K Cycles renders can restore glossy un-baked shaders after GLB export!
+            restore_interiors.append((obj, orig_mats, orig_poly_mats))
 
             # Replace interior material stack with single Cycles-baked Principled material + single CyclesBakeUV
             baked_mat = bpy.data.materials.new(f'Mat_CyclesBaked_{tag}')
@@ -1349,6 +1362,7 @@ def bake_cycles_gi_and_interiors(scene):
     scene.cycles.max_bounces = 3
     scene.cycles.diffuse_bounces = 2
     scene.cycles.glossy_bounces = 1
+    scene.render.bake.target = 'VERTEX_COLORS'
     skip_outdoor = (
         'Sign_', 'Banner_', 'Board_', 'Mural_', 'Lantern_', 'Campus_Bunting',
         'Door_', 'Vending_Front_', 'Bulletin_Face_', 'Classroom', 'Lobby_',
@@ -1388,7 +1402,9 @@ def bake_cycles_gi_and_interiors(scene):
         except Exception as exc:
             print(f'[WARN] Cycles RGB GI vertex bake fallback to AO on {ob.name}: {exc}')
 
+    scene.render.bake.target = 'IMAGE_TEXTURES'
     print(f'Baked Cycles Full-RGB GI irradiance into COLOR_0 for {gi_objs} outdoor campus meshes.')
+    return restore_interiors
 
 
 def export_glb_safe(out_path):
@@ -1941,7 +1957,7 @@ def main():
     for obj in list(scene.objects):
         if obj.type != 'MESH':
             continue
-        if obj.name.startswith(('Sign_', 'Banner_', 'Board_', 'Mural_', 'Classroom_Chalkboard', 'Classroom_Slogan', 'Lobby_Ethos', 'Gate_')):
+        if obj.name.startswith(('Sign_', 'Banner_', 'Board_', 'Mural_', 'Classroom_Chalkboard', 'Classroom_Slogan', 'Classroom_PodiumScreen', 'Classroom_WallCharts', 'Lobby_Ethos', 'Gate_')):
             if obj.name == 'Gate_MonumentWall' or obj.name == 'Gate_MonumentHedge' or obj.name == 'Gate_TensileCanopy' or obj.name == 'Gate_TrussColumns':
                 apply_metric_box_uv(obj, tile_m=2.4)
             continue
@@ -1955,11 +1971,23 @@ def main():
 
     # Bake ray-traced hemisphere AO baseline + Cycles Full-RGB GI + 1024x1024 Interior COMBINED lightmaps
     bake_architectural_ao(scene)
-    bake_cycles_gi_and_interiors(scene)
+    restore_interiors = bake_cycles_gi_and_interiors(scene)
 
     out_glb = OUT / 'campus_hq.glb'
     export_glb_safe(out_glb)
     print(f'Exported campus-only v7 HQ GLB: {out_glb} ({out_glb.stat().st_size / 1024 / 1024:.2f} MB)')
+
+    # Restore original glossy PBR materials for un-baked pure Cycles 4K renders & Cinema MP4
+    for ob, orig_mats, orig_poly_mats in restore_interiors:
+        ob.data.materials.clear()
+        for m in orig_mats:
+            ob.data.materials.append(m)
+        for poly, mi in zip(ob.data.polygons, orig_poly_mats):
+            poly.material_index = mi
+        for uv in list(ob.data.uv_layers):
+            if uv.name == 'CyclesBakeUV':
+                ob.data.uv_layers.remove(uv)
+        apply_metric_box_uv(ob, tile_m=2.6)
 
     # Copy interior parallax atlas + v6/v7 sky panoramas, detail_noise & botanical leaf alpha texture
     atlas_src = TEX_WORK / 'signs' / 'interior_room_atlas.png'

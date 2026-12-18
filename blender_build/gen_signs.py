@@ -267,86 +267,6 @@ def save_vending_png(path):
     im.save(path)
 
 
-def main():
-    walk_zip = PAYLOAD / 'walk-assets-v2.1.0.zip'
-    raw = {}
-    tex_dir = TEX_WORK / 'tex'
-    tex_dir.mkdir(parents=True, exist_ok=True)
-    for png in tex_dir.glob('*.png'):
-        raw[png.stem] = png
-    with zipfile.ZipFile(walk_zip) as z:
-        for info in z.infolist():
-            dst = TEX_WORK / info.filename
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            if info.filename.startswith('tex/') and info.filename.endswith('.webp'):
-                png_path = dst.with_suffix('.png')
-                if not png_path.is_file():
-                    dst.write_bytes(z.read(info.filename))
-                    Image.open(dst).save(png_path)
-                    raw[dst.stem] = png_path
-            else:
-                dst.write_bytes(z.read(info.filename))
-                if info.filename == 'sky.hdr.gz':
-                    (TEX_WORK / 'sky.hdr').write_bytes(gzip.decompress(dst.read_bytes()))
-                elif info.filename == 'tree-lod.json.gz':
-                    (TEX_WORK / 'tree_lod.json').write_bytes(gzip.decompress(dst.read_bytes()))
-
-    tinted = TEX_WORK / 'tinted'
-    tinted.mkdir(exist_ok=True)
-    # v6.0.0: Documentary photorealistic facade calibration (rich warm stone/plaster + real terracotta brick contrast, natural dark asphalt).
-    _plaster_src = 'plaster_color' if 'plaster_color' in raw else 'brick_color'
-    _brick_src = 'brick_color' if 'brick_color' in raw else _plaster_src
-    tint_specs = [
-        ('brick',   _brick_src,    (0.92, 0.80, 0.72), 0.72, 0.98),
-        ('warm',    _plaster_src,  (0.96, 0.90, 0.80), 0.48, 1.04),
-        ('peach',   _plaster_src,  (0.98, 0.88, 0.78), 0.50, 1.04),
-        ('rust',    _brick_src,    (0.88, 0.68, 0.58), 0.75, 0.94),
-        ('wine',    _brick_src,    (0.82, 0.62, 0.58), 0.70, 0.90),
-        ('pink',    _plaster_src,  (0.95, 0.88, 0.84), 0.44, 1.02),
-        ('rose',    _plaster_src,  (0.92, 0.80, 0.76), 0.52, 0.98),
-        ('terrace', 'paving_color',  (0.88, 0.87, 0.84), 0.45, 0.98),
-        ('pave',    'paving_color',  (0.78, 0.78, 0.76), 0.42, 0.94),
-        ('roof',    'paving_color',  (0.64, 0.65, 0.64), 0.35, 0.88),
-        ('slab',    'paving_color',  (0.62, 0.64, 0.63), 0.35, 0.90),
-        ('road',    'asphalt_color', (0.72, 0.73, 0.74), 0.30, 0.92),
-        ('soil',    'asphalt_color', (0.74, 0.70, 0.64), 0.45, 0.92),
-        ('lawn',    'grass_color',   (0.72, 0.80, 0.64), 0.78, 0.98),
-        ('green',   'grass_color',   (0.62, 0.72, 0.54), 0.80, 0.94),
-        ('fern',    'grass_color',   (0.54, 0.66, 0.46), 0.82, 0.90),
-        ('pitch',   'grass_color',   (0.56, 0.76, 0.56), 0.84, 0.98),
-        ('stripe',  'grass_color',   (0.62, 0.82, 0.62), 0.84, 1.02),
-    ]
-    for name, src_key, rgb, sat, br in tint_specs:
-        tint_image(raw[src_key], tinted / f'{name}.png', rgb, sat, br)
-
-    if 'tree_leaves' in raw:
-        tint_image(raw['tree_leaves'], raw['tree_leaves'], (0.86, 1.04, 0.78), sat=1.12, bright=1.08)
-
-    signs = TEX_WORK / 'signs'
-    signs.mkdir(exist_ok=True)
-    save_text_png(signs / 'sign_main_motto.png', '为学生终身发展和幸福人生奠基', 1400, 150, font_size=84)
-    save_text_png(signs / 'sign_main_west.png', '文化塑造思想', 960, 140, font_size=88)
-    save_text_png(signs / 'sign_main_east.png', '教育改变命运', 960, 140, font_size=88)
-    save_banner_png(signs / 'sign_main_led.png', '全面关爱学子成长 · 抓实日清提质量 · 名师示范展风采',
-                    bg=(20, 10, 12, 255), fg=(255, 58, 44, 255), border=(56, 36, 38, 255), font_size=38)
-    save_text_png(signs / 'sign_west_roof.png', '建国际学校', 1000, 180, font_size=116)
-    save_text_png(signs / 'sign_east_roof.png', '创中国名校', 1000, 180, font_size=116)
-    save_text_png(signs / 'sign_lg1.png', '蓝光第一', 640, 150, fill=(76, 146, 198, 255), stroke=(24, 58, 86, 255), font_size=102)
-    save_text_png(signs / 'sign_wm1.png', '我们第一', 640, 150, fill=(76, 146, 198, 255), stroke=(24, 58, 86, 255), font_size=102)
-    save_sanzijing_png(signs / 'sign_sanzijing.png')
-    save_blue_board_png(signs / 'board_0.png', '中国梦战略思想', ['国家富强 · 民族振兴 · 人民幸福', '人民有信仰  国家有力量'])
-    save_blue_board_png(signs / 'board_1.png', '社会主义核心价值观', ['富强 民主 文明 和谐 · 自由 平等 公正 法治', '爱国 敬业 诚信 友善'])
-    save_blue_board_png(signs / 'board_2.png', '坚持党的教育方针', ['立德树人 · 全面发展 · 办人民满意教育', '成功是奋斗出来的'])
-    save_blue_board_png(signs / 'board_3.png', '争做“四有”好老师', ['有理想信念 · 有道德情操 · 有扎实学识', '为学生终身发展奠基'])
-    save_banner_png(signs / 'banner_avenue.png', '树文明新风   育时代新人   建文明校园')
-
-    # v4.0.0 Douyin real-world visual additions
-    save_gate_monument_png(signs / 'gate_monument.png')
-    save_banner_png(signs / 'portico_ethos.png', '严谨   ·   求实   ·   勤奋   ·   创新',
-                    bg=(28, 30, 36, 255), fg=(232, 192, 102, 255), border=(162, 130, 68, 255), w=1200, h=140, font_size=54)
-    save_chalkboard_png(signs / 'classroom_chalkboard.png')
-    save_banner_png(signs / 'classroom_slogan.png', '“懂、会做”    追求    “学精、用活、善成”',
-                    bg=(184, 28, 26, 255), fg=(248, 224, 128, 255), border=(238, 198, 92, 255), w=1200, h=128, font_size=50)
 def save_leaf_cluster_rgba(path):
     """512x512 lush botanical camphor/laurel leaf sprig with clean alpha mask."""
     import math
@@ -499,6 +419,86 @@ def save_podium_screen(path):
     img.save(path)
 
 
+def main():
+    walk_zip = PAYLOAD / 'walk-assets-v2.1.0.zip'
+    raw = {}
+    tex_dir = TEX_WORK / 'tex'
+    tex_dir.mkdir(parents=True, exist_ok=True)
+    for png in tex_dir.glob('*.png'):
+        raw[png.stem] = png
+    with zipfile.ZipFile(walk_zip) as z:
+        for info in z.infolist():
+            dst = TEX_WORK / info.filename
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if info.filename.startswith('tex/') and info.filename.endswith('.webp'):
+                png_path = dst.with_suffix('.png')
+                if not png_path.is_file():
+                    dst.write_bytes(z.read(info.filename))
+                    Image.open(dst).save(png_path)
+                    raw[dst.stem] = png_path
+            else:
+                dst.write_bytes(z.read(info.filename))
+                if info.filename == 'sky.hdr.gz':
+                    (TEX_WORK / 'sky.hdr').write_bytes(gzip.decompress(dst.read_bytes()))
+                elif info.filename == 'tree-lod.json.gz':
+                    (TEX_WORK / 'tree_lod.json').write_bytes(gzip.decompress(dst.read_bytes()))
+
+    tinted = TEX_WORK / 'tinted'
+    tinted.mkdir(exist_ok=True)
+    # v6.0.0: Documentary photorealistic facade calibration (rich warm stone/plaster + real terracotta brick contrast, natural dark asphalt).
+    _plaster_src = 'plaster_color' if 'plaster_color' in raw else 'brick_color'
+    _brick_src = 'brick_color' if 'brick_color' in raw else _plaster_src
+    tint_specs = [
+        ('brick',   _brick_src,    (0.92, 0.80, 0.72), 0.72, 0.98),
+        ('warm',    _plaster_src,  (0.96, 0.90, 0.80), 0.48, 1.04),
+        ('peach',   _plaster_src,  (0.98, 0.88, 0.78), 0.50, 1.04),
+        ('rust',    _brick_src,    (0.88, 0.68, 0.58), 0.75, 0.94),
+        ('wine',    _brick_src,    (0.82, 0.62, 0.58), 0.70, 0.90),
+        ('pink',    _plaster_src,  (0.95, 0.88, 0.84), 0.44, 1.02),
+        ('rose',    _plaster_src,  (0.92, 0.80, 0.76), 0.52, 0.98),
+        ('terrace', 'paving_color',  (0.88, 0.87, 0.84), 0.45, 0.98),
+        ('pave',    'paving_color',  (0.78, 0.78, 0.76), 0.42, 0.94),
+        ('roof',    'paving_color',  (0.64, 0.65, 0.64), 0.35, 0.88),
+        ('slab',    'paving_color',  (0.62, 0.64, 0.63), 0.35, 0.90),
+        ('road',    'asphalt_color', (0.72, 0.73, 0.74), 0.30, 0.92),
+        ('soil',    'asphalt_color', (0.74, 0.70, 0.64), 0.45, 0.92),
+        ('lawn',    'grass_color',   (0.72, 0.80, 0.64), 0.78, 0.98),
+        ('green',   'grass_color',   (0.62, 0.72, 0.54), 0.80, 0.94),
+        ('fern',    'grass_color',   (0.54, 0.66, 0.46), 0.82, 0.90),
+        ('pitch',   'grass_color',   (0.56, 0.76, 0.56), 0.84, 0.98),
+        ('stripe',  'grass_color',   (0.62, 0.82, 0.62), 0.84, 1.02),
+    ]
+    for name, src_key, rgb, sat, br in tint_specs:
+        tint_image(raw[src_key], tinted / f'{name}.png', rgb, sat, br)
+
+    if 'tree_leaves' in raw:
+        tint_image(raw['tree_leaves'], raw['tree_leaves'], (0.86, 1.04, 0.78), sat=1.12, bright=1.08)
+
+    signs = TEX_WORK / 'signs'
+    signs.mkdir(exist_ok=True)
+    save_text_png(signs / 'sign_main_motto.png', '为学生终身发展和幸福人生奠基', 1400, 150, font_size=84)
+    save_text_png(signs / 'sign_main_west.png', '文化塑造思想', 960, 140, font_size=88)
+    save_text_png(signs / 'sign_main_east.png', '教育改变命运', 960, 140, font_size=88)
+    save_banner_png(signs / 'sign_main_led.png', '全面关爱学子成长 · 抓实日清提质量 · 名师示范展风采',
+                    bg=(20, 10, 12, 255), fg=(255, 58, 44, 255), border=(56, 36, 38, 255), font_size=38)
+    save_text_png(signs / 'sign_west_roof.png', '建国际学校', 1000, 180, font_size=116)
+    save_text_png(signs / 'sign_east_roof.png', '创中国名校', 1000, 180, font_size=116)
+    save_text_png(signs / 'sign_lg1.png', '蓝光第一', 640, 150, fill=(76, 146, 198, 255), stroke=(24, 58, 86, 255), font_size=102)
+    save_text_png(signs / 'sign_wm1.png', '我们第一', 640, 150, fill=(76, 146, 198, 255), stroke=(24, 58, 86, 255), font_size=102)
+    save_sanzijing_png(signs / 'sign_sanzijing.png')
+    save_blue_board_png(signs / 'board_0.png', '中国梦战略思想', ['国家富强 · 民族振兴 · 人民幸福', '人民有信仰  国家有力量'])
+    save_blue_board_png(signs / 'board_1.png', '社会主义核心价值观', ['富强 民主 文明 和谐 · 自由 平等 公正 法治', '爱国 敬业 诚信 友善'])
+    save_blue_board_png(signs / 'board_2.png', '坚持党的教育方针', ['立德树人 · 全面发展 · 办人民满意教育', '成功是奋斗出来的'])
+    save_blue_board_png(signs / 'board_3.png', '争做“四有”好老师', ['有理想信念 · 有道德情操 · 有扎实学识', '为学生终身发展奠基'])
+    save_banner_png(signs / 'banner_avenue.png', '树文明新风   育时代新人   建文明校园')
+
+    # v4.0.0 Douyin real-world visual additions
+    save_gate_monument_png(signs / 'gate_monument.png')
+    save_banner_png(signs / 'portico_ethos.png', '严谨   ·   求实   ·   勤奋   ·   创新',
+                    bg=(28, 30, 36, 255), fg=(232, 192, 102, 255), border=(162, 130, 68, 255), w=1200, h=140, font_size=54)
+    save_chalkboard_png(signs / 'classroom_chalkboard.png')
+    save_banner_png(signs / 'classroom_slogan.png', '“懂、会做”    追求    “学精、用活、善成”',
+                    bg=(184, 28, 26, 255), fg=(248, 224, 128, 255), border=(238, 198, 92, 255), w=1200, h=128, font_size=50)
     save_interior_atlas_png(signs / 'interior_room_atlas.png')
     save_tuckshop_sign_png(signs / 'sign_tuckshop.png')
     save_bulletin_png(signs / 'sign_bulletin.png')
