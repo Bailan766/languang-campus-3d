@@ -187,6 +187,51 @@ export class R2GtaVHud {
       });
     }
 
+    // Populate Garage (8 Vehicles) inside phone
+    const garageList = $('phone-garage-list');
+    if (garageList && this.hooks.getVehicles) {
+      for (const v of this.hooks.getVehicles()) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'phone-action-btn';
+        btn.textContent = `🚗 空投召唤：${v.name} (极速 ${v.maxSpd}m/s)`;
+        btn.addEventListener('click', () => {
+          this.hooks.onAirdropVehicle?.(v.id);
+          this.setPhoneOpen(false);
+        });
+        garageList.appendChild(btn);
+      }
+    }
+
+    // Populate 8 Campus Missions inside phone
+    const missionList = $('phone-mission-list');
+    if (missionList && this.hooks.getMissions) {
+      for (const m of this.hooks.getMissions()) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'phone-action-btn';
+        btn.textContent = m.reward > 0 ? `🎯 ${m.name} (+¥${m.reward})` : `🕊️ ${m.name}`;
+        btn.addEventListener('click', () => {
+          this.hooks.onStartMission?.(m.id);
+          this.setPhoneOpen(false);
+        });
+        missionList.appendChild(btn);
+      }
+    }
+
+    // Aerial 5,143-frame Replay & Splitscreen + HUD Layout Editor
+    $('replay-toggle-btn')?.addEventListener('click', () => this.hooks.onToggleReplay?.());
+    $('replay-next-shot-btn')?.addEventListener('click', () => this.hooks.onNextReplayShot?.());
+    $('toggle-splitscreen')?.addEventListener('change', (e) => this.hooks.onToggleSplitScreen?.(e.target.checked));
+    $('layout-edit-btn')?.addEventListener('click', () => {
+      this.hooks.onToggleLayoutEditor?.();
+      this.setPhoneOpen(false);
+    });
+    $('touch-vehicle')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.hooks.onVehicleToggle?.();
+    });
+
     // Populate radio list inside phone
     const radioList = $('phone-radio-list');
     if (radioList) {
@@ -209,7 +254,7 @@ export class R2GtaVHud {
   setInputDevice(device) {
     if (!this.elInputBadge) return;
     const labels = {
-      kbd: '键鼠 [Alt]轮盘 [Z]地图 [I]手机',
+      kbd: '键鼠 [Alt]轮盘 [F]驾车 [Z]地图 [I]手机',
       gamepad: '手柄 [Y]视角 [十字键]手机/轮盘',
       touch: '触屏 左摇杆/右滑视角',
     };
@@ -223,6 +268,19 @@ export class R2GtaVHud {
     this.showToast(`发现校园地标：${zoneName}（${this.discoveredZones.size}/12）`);
   }
 
+  renderProgression(cash, goldenBadgeCount, wantedStars = 0, policeLoS = false) {
+    this.wantedStars = wantedStars;
+    const cashEl = document.getElementById('phone-cash-summary');
+    if (cashEl) {
+      cashEl.textContent = `校园资金：¥${cash} · 黄金校徽：${goldenBadgeCount}/20 · 通缉星级：${'★'.repeat(wantedStars)}${'☆'.repeat(Math.max(0, 5 - wantedStars))}`;
+    }
+    const topBadge = document.getElementById('gta-badge-count');
+    if (topBadge) {
+      const starStr = wantedStars > 0 ? ` · ${policeLoS ? '🔴🔵' : '⚪'}${'★'.repeat(wantedStars)}` : '';
+      topBadge.textContent = `校徽 ${goldenBadgeCount}/20 · ¥${cash}${starStr}`;
+    }
+  }
+
   renderBadges() {
     const el = document.getElementById('phone-badges-summary');
     if (el) {
@@ -230,7 +288,7 @@ export class R2GtaVHud {
       el.textContent = `已探索区域 (${this.discoveredZones.size}/12)：${list}`;
     }
     const topBadge = document.getElementById('gta-badge-count');
-    if (topBadge) topBadge.textContent = `校徽 ${this.discoveredZones.size}/12`;
+    if (topBadge) topBadge.textContent = `地标 ${this.discoveredZones.size}/12`;
   }
 
   renderVitals() {
@@ -272,10 +330,13 @@ export class R2GtaVHud {
       home: 'iFruit · 蓝光校园',
       gps: '校园 GPS 导航',
       chars: '角色切换',
+      garage: '载具车库 (8款)',
+      missions: '校园任务 (8项)',
       weather: '时段与天气',
       camera: '快拍相机',
       radio: '校园 FM 电台',
-      badges: '地标图鉴',
+      badges: '校徽与地标',
+      replay: '5143帧 航拍回放',
       settings: '适配与布局',
     };
     if (title) title.textContent = names[appId] || names.home;

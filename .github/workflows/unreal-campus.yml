@@ -76,9 +76,18 @@ jobs:
 
           print(f"R2 validated: {len(shots)} shots, 5143 poses, {len(tree_data)} trees")
 
-      - name: Run Unreal C++20 core tests and R2 verification
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Python test dependencies
+        run: python3 -m pip install --quiet pillow
+
+      - name: Run Unreal C++20, WebGL runtime, and R2/cf40620 verification
         run: |
           python3 -I unreal-campus/Tests/verify_r2.py
+          python3 -I unreal-campus/Tests/verify_cf40620_details.py
+          node unreal-campus/Tests/verify_walk_src.mjs
           for test_src in unreal-campus/Tests/*Tests.cpp; do
             echo "Compiling and running $test_src"
             g++ -std=c++20 -Wall -Wextra -pedantic -Iunreal-campus/Source/LanguangCampus/Public "$test_src" -o /tmp/unreal_core_test

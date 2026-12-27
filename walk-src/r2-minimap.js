@@ -13,6 +13,8 @@ export class R2Minimap {
     this.w = 1610;
     this.h = 1260;
     this.waypoint = null; // { id, name, x, z, posPx }
+    this.policeCones = []; // [{ px, pz, yaw, radiusPx }]
+    this.badgeMarkers = []; // [[px, pz], ...]
 
     this.baseCanvas = document.createElement('canvas');
     this.baseCanvas.width = 644;
@@ -153,10 +155,39 @@ export class R2Minimap {
     this.waypoint = spawnObj || null;
   }
 
+  setPoliceCones(cones) {
+    this.policeCones = Array.isArray(cones) ? cones : [];
+  }
+
+  setBadgeMarkers(markers) {
+    this.badgeMarkers = Array.isArray(markers) ? markers : [];
+  }
+
   getGpsInfo(worldX, worldZ) {
     if (!this.waypoint) return null;
     const dist = Math.hypot(this.waypoint.x - worldX, this.waypoint.z - worldZ);
     return { label: this.waypoint.name, distMeters: dist };
+  }
+
+  _drawOverlayMarkers(ctx, sx, sy) {
+    for (const [bx, bz] of this.badgeMarkers) {
+      ctx.beginPath();
+      ctx.arc(bx * sx, bz * sy, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fill();
+    }
+    const pulseBlue = (Math.floor(performance.now() / 220) % 2) === 0;
+    for (const c of this.policeCones) {
+      const cx = c.px * sx;
+      const cy = c.pz * sy;
+      const r = (c.radiusPx || 45) * sx;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, r, c.yaw - 0.55, c.yaw + 0.55);
+      ctx.closePath();
+      ctx.fillStyle = pulseBlue ? 'rgba(59, 130, 246, 0.34)' : 'rgba(239, 68, 68, 0.34)';
+      ctx.fill();
+    }
   }
 
   draw(worldX, worldZ, yaw, speedMps = 0) {
@@ -176,6 +207,7 @@ export class R2Minimap {
       ctx.drawImage(this.baseCanvas, 0, 0, cw, ch);
       const csx = cw / this.w;
       const csy = ch / this.h;
+      this._drawOverlayMarkers(ctx, csx, csy);
 
       for (const s of this.meta.spawns) {
         const mx = s.posPx[0] * csx;
@@ -214,6 +246,7 @@ export class R2Minimap {
     ctx.scale(zoomScale, zoomScale);
     ctx.translate(-pxOnBase, -pyOnBase);
     ctx.drawImage(this.baseCanvas, 0, 0);
+    this._drawOverlayMarkers(ctx, sx, sy);
 
     if (this.waypoint) {
       this._drawGpsRoute(ctx, pxOnBase, pyOnBase, this.waypoint.posPx[0] * sx, this.waypoint.posPx[1] * sy);

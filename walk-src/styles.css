@@ -796,3 +796,32 @@ body.hud-idle .zone-card {
     height: 50px;
   }
 }
+
+.splitscreen-bar {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 3px;
+  background: linear-gradient(180deg, #ecc274, #38bdf8);
+  z-index: 33;
+  display: none;
+  pointer-events: none;
+}
+.splitscreen-bar.open { display: block; }
+.splitscreen-bar span {
+  position: absolute;
+  top: 70px;
+  left: 8px;
+  background: rgba(11, 24, 34, 0.88);
+  color: var(--gold);
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+body.hud-layout-editing #radar-panel,
+body.hud-layout-editing #phone-toggle-btn {
+  outline: 2px dashed var(--gold);
+  cursor: move;
+}

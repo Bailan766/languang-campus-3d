@@ -106,10 +106,13 @@
           <div class="phone-grid">
             <button type="button" data-phone-app="gps">🧭 GPS 导航</button>
             <button type="button" data-phone-app="chars">🧑‍🎓 角色切换</button>
+            <button type="button" data-phone-app="garage">🏎️ 载具车库</button>
+            <button type="button" data-phone-app="missions">🎯 校园任务</button>
             <button type="button" data-phone-app="weather">🌤️ 时段天气</button>
             <button type="button" data-phone-app="camera">📷 快拍相机</button>
             <button type="button" data-phone-app="radio">📻 校园电台</button>
-            <button type="button" data-phone-app="badges">🏅 地标图鉴</button>
+            <button type="button" data-phone-app="badges">🏅 校徽地标</button>
+            <button type="button" data-phone-app="replay">🎬 航拍回放</button>
             <button type="button" data-phone-app="settings">⚙️ 适配设置</button>
             <button type="button" id="phone-quicksave-btn">💾 快速存档</button>
           </div>
@@ -119,6 +122,12 @@
         </div>
         <div class="phone-screen" data-screen="chars">
           <div id="phone-char-list" class="phone-scroll"></div>
+        </div>
+        <div class="phone-screen" data-screen="garage">
+          <div id="phone-garage-list" class="phone-scroll"></div>
+        </div>
+        <div class="phone-screen" data-screen="missions">
+          <div id="phone-mission-list" class="phone-scroll"></div>
         </div>
         <div class="phone-screen" data-screen="weather">
           <div class="phone-scroll">
@@ -140,6 +149,15 @@
         </div>
         <div class="phone-screen" data-screen="badges">
           <p id="phone-badges-summary" class="phone-note"></p>
+          <p id="phone-cash-summary" class="phone-note"></p>
+        </div>
+        <div class="phone-screen" data-screen="replay">
+          <div class="phone-scroll">
+            <p id="replay-frame-readout" class="phone-note">5,143 帧航拍回放就绪（21 镜头）</p>
+            <button type="button" id="replay-toggle-btn" class="phone-action-btn">▶ 播放 / 暂停航拍回放</button>
+            <button type="button" id="replay-next-shot-btn" class="phone-action-btn">⏭ 下一航拍机位</button>
+            <label class="phone-check"><input type="checkbox" id="toggle-splitscreen"> 开启实景对比分屏线</label>
+          </div>
         </div>
         <div class="phone-screen" data-screen="settings">
           <div class="phone-scroll">
@@ -147,17 +165,20 @@
               <input id="hud-scale-slider" type="range" min="0.75" max="1.35" step="0.05" value="1">
             </label>
             <label class="phone-check"><input type="checkbox" id="toggle-autofade" checked> 5秒静止自动沉浸淡出</label>
+            <button type="button" id="layout-edit-btn" class="phone-action-btn">📐 拖拽调整 HUD 布局</button>
           </div>
         </div>
       </div>
     </div>
   </aside>
 
+  <div id="splitscreen-bar" class="splitscreen-bar" aria-hidden="true"><span>实拍分屏对比</span></div>
   <div id="gta-toast" class="gta-toast" role="status" aria-live="polite"></div>
 
   <div class="touch-controls hud-el">
     <div id="joystick" aria-label="移动摇杆"></div>
     <div class="touch-actions">
+      <button type="button" id="touch-vehicle" aria-label="上下车">驾车</button>
       <button type="button" id="touch-phone" aria-label="打开手机">手机</button>
       <button type="button" id="touch-wheel" aria-label="打开角色轮盘">轮盘</button>
       <button type="button" id="touch-view" aria-label="切换视角">3P</button>

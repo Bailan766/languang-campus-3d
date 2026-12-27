@@ -86,6 +86,18 @@ export class R2Controls {
         this.callbacks.onRadioWheelStart?.();
         return;
       }
+      if (e.code === 'KeyX' && !e.repeat) {
+        this.callbacks.onRadioWheelStart?.();
+        return;
+      }
+      if (e.code === 'KeyF' && !e.repeat) {
+        this.callbacks.onVehicleToggle?.();
+        return;
+      }
+      if (e.code === 'KeyJ' && !e.repeat) {
+        this.callbacks.onCycleMission?.();
+        return;
+      }
       if (e.code === 'Tab') {
         e.preventDefault();
         if (!e.repeat) this.callbacks.onCycleSpeed?.();
@@ -114,7 +126,7 @@ export class R2Controls {
       if (e.code === 'AltLeft' || e.code === 'KeyG') {
         this.callbacks.onCharWheelEnd?.();
       }
-      if (e.code === 'KeyR') {
+      if (e.code === 'KeyR' || e.code === 'KeyX') {
         this.callbacks.onRadioWheelEnd?.();
       }
     });

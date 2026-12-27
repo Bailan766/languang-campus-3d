@@ -1070,6 +1070,28 @@ def add_v5_san_andreas_precision(detail_col):
         o_rm.data.materials.append(m)
     detail_col.objects.link(o_rm)
 
+    # 1b. Campus_Cf40620_RealDetails (rooftop truss, exit signs, horn speakers, water kiosks, stone picnic benches, paired AC units, beige outer apartments)
+    bm_cf = bmesh.new()
+    for rx, rz in ((1112.0, 797.8), (457.0, 786.8)):
+        for dx in range(-9, 10, 3):
+            box(bm_cf, rx + dx / M_PER_PX, 17.0, rz, 0.14, 0.14, 3.2, 0)
+    for px_e, h_e, pz_e in ((605, 3.15, 712), (958, 3.15, 712), (762, 3.45, 656), (503, 2.72, 785.8)):
+        box(bm_cf, px_e, h_e, pz_e, 0.46, 0.08, 0.22, 1)
+    for px_k, pz_k in ((644, 725), (918, 725), (712, 818), (852, 818)):
+        box(bm_cf, px_k, 0.85, pz_k, 1.15, 0.72, 1.55, 2)
+    for px_p, pz_p in ((662, 744), (902, 744), (696, 842), (866, 842)):
+        box(bm_cf, px_p, 0.78, pz_p, 1.24, 1.24, 0.08, 2)
+    for px_a, pz_a in ((420, -48), (680, -48), (940, -48), (1220, -48), (1615, 290)):
+        box(bm_cf, px_a, 11.0, pz_a, 28.0, 13.0, 22.0, 2)
+
+    m_cf = bpy.data.meshes.new('Campus_Cf40620_RealDetails')
+    bm_cf.to_mesh(m_cf)
+    bm_cf.free()
+    o_cf = bpy.data.objects.new('Campus_Cf40620_RealDetails', m_cf)
+    for m in (mat_steel, mat_bin_green, mat_concrete):
+        o_cf.data.materials.append(m)
+    detail_col.objects.link(o_cf)
+
     # 2. Campus_SportsPrecision
     bm_sp = bmesh.new()
     # North & South Football Pitch Steel Goals (center px 1353, pz 225 & pz 655)
