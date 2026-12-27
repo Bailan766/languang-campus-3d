@@ -229,3 +229,35 @@
 - **`Mat_CyclesBaked_*` 光照贴图机制**：`build_campus_hq.py` 中的 `bake_cycles_gi_and_interiors()` 在 `export_glb_safe()` 前会为 `Classroom101_Interior` 与 `Lobby_Interior` 生成 `CyclesBakeUV` + `1024×1024 COMBINED` 路径追踪光照贴图并打包为单材质 `Mat_CyclesBaked_*`，随后立即恢复原始高反 PBR 材质用于渲染 4 张 `3840×2160` 4K 壁纸与 `48` 帧电影序列；Godot 的 `_upgrade_materials()` 对 `Mat_CyclesBaked_*` 统一保持原生 `BaseMaterial3D (SHADING_MODE_UNSHADED)`，确保桌面端与安卓端呈现完全一致的 Cycles 光影而不重复叠光。
 - **交叉 RGBA 叶簇树冠**：`gen_signs.py` 生成 `tex/leaf_cluster_rgba.png`，`build_tree_template_meshes()` 构造黄金角交叉双四边面替代三角片（带 `CLIP 0.45` 与 `Subsurface Weight = 0.25`；注意 `698` 棵树开启 `Subsurface` 时 CPU Cycles 全校渲染耗时约 `1.5h`）；`foliage_wind.gdshader` 通过 `alpha_cutout` (`ALPHA_SCISSOR_THRESHOLD = 0.45`) 与 `BACKLIGHT` 实现零透贴毛边风动树冠。
 - **已知微调项（后续 `v7.1.0` 可选）**：`Classroom_WallCharts`（`pz=784.85`）目前 `yaw=0°` 面向室内北侧看时呈水平镜像，改为 `yaw=180.0` 即可正显；若希望室内水磨石地面暖调更沉稳，可将室内 `AREA` 区域光能量由 `2400W` 下调至 `900–1200W`。
+
+---
+
+## Turn 2 supervisor handoff
+
+### 1. Session objective
+
+Run the next implementation session on the Unreal-capable environment and extend the current vertical slice toward a 1:1 GTA V-style presentation. The main scope is the full HUD, vitals, wanted stars, weapon wheels, iFruit phone, radio, input bindings, platform adaptation, Web HUD upgrades, and real campus details sourced from the newly pulled asset and reference directories.
+
+### 2. Completed in this turn
+
+- Corrected R2 pixel/glTF to Unreal Z-up centimeter mapping and aerial pose/FOV conversion.
+- Added `UR2TruthDataSubsystem` for layout, registration, 21 shots, 5,143 poses, and 698 trees.
+- Added `UCampusGtaVStateSubsystem` backed by the UE-independent `CampusCoreMath.h` state core.
+- Fixed `ToCoreQuickAction` to return `LanguangCampus::Core::PhoneQuickAction` and removed the unnecessary namespace import.
+- Added deterministic C++20 and Python verification under `unreal-campus/Tests/`.
+
+### 3. Verification status
+
+Passing commands are `node tools/run-python.js -I unreal-campus/Tests/verify_r2.py`, the `g++ -std=c++20 -Wall -Wextra -pedantic` build and execution of `CampusCoreMathTests`, and `git diff --check`. The R2 result is 21 shots, 5,143 poses, and 698 trees. Native UBT was unavailable in the current environment. The existing `npm run check` still requires the repository's absent `dist/` output.
+
+### 4. Next-session implementation plan
+
+1. Inspect the newly pulled assets and references before choosing Unreal or Web import paths.
+2. Build the 1:1 GTA-style HUD layout with three vitals bars, five wanted stars, grey-star cooldown feedback, character switch slots, weapon wheel, phone, radio, GPS waypoint, interaction prompts, and input rebinding.
+3. Connect every visual state to `UCampusGtaVStateSubsystem` and keep input/state transitions shared and deterministic.
+4. Add desktop/mobile adaptation for Unreal and the corresponding Web HUD upgrade without changing R2 truth data.
+5. Integrate real campus signs, doors, trees, vehicles, character details, and reference imagery only after checking source, license, and asset hashes.
+
+### 5. Guardrails and handoff inputs
+
+Keep `lab/R2/` immutable, preserve the existing Web and Godot pipelines, avoid credentials and tokens, and introduce no GPL, AGPL, or LGPL code. Do not claim Unreal packaging until UBT, Cook, and target-platform checks run on the Unreal-capable environment. Record the exact newly pulled asset paths, licenses, hashes, import decisions, test commands, and remaining blockers in the next handoff.
