@@ -1,5 +1,6 @@
-// Lightweight 2D vector radar minimap matching R2 rectified layout.json & registration.json.
-// Supports click-to-teleport on landmark markers when expanded.
+// GTA V-style dynamic GPS minimap matching R2 rectified layout.json & registration.json.
+// Supports 3 zoom modes (Compact rotating, Expanded rotating, FullCampus north-up),
+// speed-based scale/tilt, live GPS route projection, and click-to-teleport/waypoint.
 
 export class R2Minimap {
   constructor(canvas, worldMeta, onTeleport) {
@@ -8,10 +9,11 @@ export class R2Minimap {
     this.meta = worldMeta;
     this.onTeleport = onTeleport;
     this.expanded = false;
+    this.zoomMode = 0; // 0 = Compact (heading-up), 1 = Expanded (heading-up), 2 = FullCampus (north-up)
     this.w = 1610;
     this.h = 1260;
+    this.waypoint = null; // { id, name, x, z, posPx }
 
-    // Pre-render static campus vector plan onto an offscreen canvas for 60fps blitting
     this.baseCanvas = document.createElement('canvas');
     this.baseCanvas.width = 644;
     this.baseCanvas.height = 504;
@@ -26,10 +28,9 @@ export class R2Minimap {
     const sx = c.width / this.w;
     const sy = c.height / this.h;
 
-    ctx.fillStyle = '#e7f0f3';
+    ctx.fillStyle = '#0e222d';
     ctx.fillRect(0, 0, c.width, c.height);
 
-    // Campus outer polygon
     const poly = (this.meta.registration.map_to_image || []).slice(0, 12);
     if (poly.length >= 3) {
       ctx.beginPath();
@@ -38,15 +39,15 @@ export class R2Minimap {
         else ctx.lineTo(px * sx, pz * sy);
       });
       ctx.closePath();
-      ctx.fillStyle = '#dce9de';
+      ctx.fillStyle = '#1b3b49';
       ctx.fill();
-      ctx.strokeStyle = '#2d6d68';
+      ctx.strokeStyle = '#3fb5a8';
       ctx.lineWidth = 2;
       ctx.stroke();
     }
 
     // Main roads & plaza
-    ctx.fillStyle = '#f8faf8';
+    ctx.fillStyle = '#2d5162';
     const roads = [
       [344, 100, 22, 1000], [602, 105, 30, 1000], [930, 100, 32, 1000],
       [370, 434, 830, 18], [60, 1087, 1480, 38], [654, 658, 261, 396],
@@ -57,13 +58,13 @@ export class R2Minimap {
     }
 
     // Running track & pitch
-    this._roundRect(ctx, 1194 * sx, 141 * sy, 321 * sx, 617 * sy, 64 * sx, '#c97260');
-    this._roundRect(ctx, 1222 * sx, 170 * sy, 265 * sx, 558 * sy, 52 * sx, '#8db689');
-    ctx.fillStyle = '#73a576';
+    this._roundRect(ctx, 1194 * sx, 141 * sy, 321 * sx, 617 * sy, 64 * sx, '#9e4e41');
+    this._roundRect(ctx, 1222 * sx, 170 * sy, 265 * sx, 558 * sy, 52 * sx, '#356a52');
+    ctx.fillStyle = '#2b5944';
     ctx.fillRect(1240 * sx, 264 * sy, 226 * sx, 351 * sy);
 
     // Courts (north 9 & south 4)
-    ctx.fillStyle = '#d88860';
+    ctx.fillStyle = '#b4623e';
     for (let i = 0; i < 3; i++) {
       for (let j = 0; j < 3; j++) {
         ctx.fillRect((1011 + i * 60) * sx, (140 + j * 103) * sy, 55 * sx, 97 * sy);
@@ -73,28 +74,27 @@ export class R2Minimap {
       ctx.fillRect((1240 + i * 68) * sx, 760 * sy, 63 * sx, 94 * sy);
     }
 
-    // All building blocks
+    // Building footprints
     for (const blk of Object.values(this.meta.layout.blocks)) {
       const [l, r, t, b] = blk.rect;
-      ctx.fillStyle = blk.group === 'L' ? '#d16549' : blk.group === 'A' ? '#14445a' : '#356679';
+      ctx.fillStyle = blk.group === 'L' ? '#d16549' : blk.group === 'A' ? '#6cb8d8' : '#4a8ea8';
       ctx.fillRect(l * sx, t * sy, (r - l) * sx, (b - t) * sy);
     }
 
-    // Compact Chinese labels
     ctx.font = '600 13px "Microsoft YaHei", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const labels = [
       [782, 632, '主楼', '#fff'],
-      [782, 855, '广场', '#163c4f'],
-      [485, 705, '西翼', '#163c4f'],
-      [1082, 710, '东翼', '#163c4f'],
+      [782, 855, '广场', '#d6f2ff'],
+      [485, 705, '西翼', '#d6f2ff'],
+      [1082, 710, '东翼', '#d6f2ff'],
       [505, 260, '食府', '#fff'],
       [490, 474, '红楼', '#fff'],
       [1355, 438, '田径场', '#fff'],
-      [225, 530, '西侧楼群', '#163c4f'],
-      [785, 245, '后园', '#163c4f'],
-      [1470, 1106, '校门', '#163c4f'],
+      [225, 530, '西侧楼群', '#d6f2ff'],
+      [785, 245, '后园', '#d6f2ff'],
+      [1470, 1106, '校门', '#d6f2ff'],
     ];
     for (const [x, y, txt, color] of labels) {
       ctx.fillStyle = color;
@@ -117,13 +117,12 @@ export class R2Minimap {
     const pz = ny * this.h;
 
     if (!this.expanded) {
-      this.setExpanded(true);
+      this.cycleZoom();
       return;
     }
 
-    // Find nearest spawn point within click radius
     let best = null;
-    let bestD = 120;
+    let bestD = 135;
     for (const s of this.meta.spawns) {
       const d = Math.hypot(s.posPx[0] - px, s.posPx[1] - pz);
       if (d < bestD) {
@@ -137,63 +136,142 @@ export class R2Minimap {
     }
   }
 
+  cycleZoom() {
+    this.zoomMode = (this.zoomMode + 1) % 3;
+    this.setExpanded(this.zoomMode === 2);
+    return this.zoomMode;
+  }
+
   setExpanded(flag) {
     this.expanded = flag;
+    if (flag) this.zoomMode = 2;
+    else if (this.zoomMode === 2) this.zoomMode = 0;
     this.canvas.parentElement?.classList.toggle('expanded', flag);
   }
 
-  draw(worldX, worldZ, yaw) {
+  setWaypoint(spawnObj) {
+    this.waypoint = spawnObj || null;
+  }
+
+  getGpsInfo(worldX, worldZ) {
+    if (!this.waypoint) return null;
+    const dist = Math.hypot(this.waypoint.x - worldX, this.waypoint.z - worldZ);
+    return { label: this.waypoint.name, distMeters: dist };
+  }
+
+  draw(worldX, worldZ, yaw, speedMps = 0) {
     const ctx = this.ctx;
     const cw = this.canvas.width;
     const ch = this.canvas.height;
     ctx.clearRect(0, 0, cw, ch);
-    ctx.drawImage(this.baseCanvas, 0, 0, cw, ch);
 
-    const sx = cw / this.w;
-    const sy = ch / this.h;
+    const bw = this.baseCanvas.width;
+    const bh = this.baseCanvas.height;
+    const sx = bw / this.w;
+    const sy = bh / this.h;
+    const [ppx, ppz] = this.meta.worldToPx(worldX, worldZ);
 
-    // Draw clickable landmark dots when expanded
-    if (this.expanded) {
+    const isFull = this.expanded || this.zoomMode === 2;
+    if (isFull) {
+      ctx.drawImage(this.baseCanvas, 0, 0, cw, ch);
+      const csx = cw / this.w;
+      const csy = ch / this.h;
+
       for (const s of this.meta.spawns) {
-        const mx = s.posPx[0] * sx;
-        const my = s.posPx[1] * sy;
+        const mx = s.posPx[0] * csx;
+        const my = s.posPx[1] * csy;
         ctx.beginPath();
         ctx.arc(mx, my, 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = '#0c5c75';
+        ctx.fillStyle = this.waypoint?.id === s.id ? '#a855f7' : '#22d3ee';
         ctx.fill();
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 1.6;
         ctx.stroke();
       }
+
+      const x = Math.max(6, Math.min(cw - 6, ppx * csx));
+      const y = Math.max(6, Math.min(ch - 6, ppz * csy));
+      if (this.waypoint) {
+        this._drawGpsRoute(ctx, x, y, this.waypoint.posPx[0] * csx, this.waypoint.posPx[1] * csy);
+      }
+      this._drawPlayerCone(ctx, x, y, Math.atan2(-Math.cos(yaw), -Math.sin(yaw)), 28);
+      return;
     }
 
-    // Player position & heading cone
-    const [ppx, ppz] = this.meta.worldToPx(worldX, worldZ);
-    const x = Math.max(6, Math.min(cw - 6, ppx * sx));
-    const y = Math.max(6, Math.min(ch - 6, ppz * sy));
+    // GTA V rotating heading-up local radar camera
+    const speedZoom = Math.min(0.45, speedMps / 45);
+    const zoomScale = (this.zoomMode === 1 ? 1.55 : 2.35) - speedZoom;
+    const pxOnBase = ppx * sx;
+    const pyOnBase = ppz * sy;
 
-    // Forward vector in world XZ is (-sin(yaw), -cos(yaw)), which maps directly to canvas (+x right, +y down)
-    const dirAngle = Math.atan2(-Math.cos(yaw), -Math.sin(yaw));
+    ctx.save();
+    ctx.fillStyle = '#0e222d';
+    ctx.fillRect(0, 0, cw, ch);
+    ctx.translate(cw * 0.5, ch * 0.62);
+    // Rotate so camera forward points straight up (-Y on canvas)
+    const forwardCanvasAngle = Math.atan2(-Math.cos(yaw), -Math.sin(yaw));
+    ctx.rotate(-Math.PI * 0.5 - forwardCanvasAngle);
+    ctx.scale(zoomScale, zoomScale);
+    ctx.translate(-pxOnBase, -pyOnBase);
+    ctx.drawImage(this.baseCanvas, 0, 0);
+
+    if (this.waypoint) {
+      this._drawGpsRoute(ctx, pxOnBase, pyOnBase, this.waypoint.posPx[0] * sx, this.waypoint.posPx[1] * sy);
+    }
+    ctx.restore();
+
+    // Subtle speed-based 3D tilt visual feedback via CSS perspective
+    const tilt = Math.min(18, speedMps * 0.9);
+    this.canvas.style.transform = `perspective(520px) rotateX(${tilt.toFixed(1)}deg)`;
+
+    // Player arrow fixed near lower-center pointing up
+    this._drawPlayerCone(ctx, cw * 0.5, ch * 0.62, -Math.PI * 0.5, 22);
+  }
+
+  _drawGpsRoute(ctx, x1, y1, x2, y2) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.setLineDash([7, 5]);
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.strokeStyle = '#c084fc';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(x2, y2, 6, 0, Math.PI * 2);
+    ctx.fillStyle = '#a855f7';
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  _drawPlayerCone(ctx, x, y, dirAngle, radius) {
     ctx.save();
     ctx.translate(x, y);
-
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.arc(0, 0, this.expanded ? 28 : 24, dirAngle - 0.52, dirAngle + 0.52);
+    ctx.arc(0, 0, radius, dirAngle - 0.5, dirAngle + 0.5);
     ctx.closePath();
-    const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, 28);
-    grad.addColorStop(0, 'rgba(208, 66, 44, 0.52)');
-    grad.addColorStop(1, 'rgba(208, 66, 44, 0.04)');
+    const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, radius);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.52)');
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0.04)');
     ctx.fillStyle = grad;
     ctx.fill();
 
-    // Player dot
+    ctx.rotate(dirAngle);
     ctx.beginPath();
-    ctx.arc(0, 0, 5.2, 0, Math.PI * 2);
-    ctx.fillStyle = '#d43f2a';
+    ctx.moveTo(8, 0);
+    ctx.lineTo(-5, -5);
+    ctx.lineTo(-2.5, 0);
+    ctx.lineTo(-5, 5);
+    ctx.closePath();
+    ctx.fillStyle = '#ffffff';
     ctx.fill();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.restore();
   }

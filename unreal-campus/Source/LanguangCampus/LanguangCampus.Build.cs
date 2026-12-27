@@ -14,7 +14,10 @@ public class LanguangCampus : ModuleRules
             "InputCore",
             "Json",
             "JsonUtilities",
-            "Niagara"
+            "Niagara",
+            "UMG",
+            "Slate",
+            "SlateCore"
         });
     }
 }

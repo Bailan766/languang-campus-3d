@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="campus-version" content="v2.1.0">
   <link rel="icon" href="data:,">
   <title>蓝光中学 · 全校第一/第三人称漫游 R2</title>
@@ -27,6 +27,7 @@
       <span id="compass-deg">000°</span>
       <span id="zone-name">主楼广场</span>
       <span id="altitude-tag">海拔 0.11m</span>
+      <span id="gta-badge-count" style="font-size:11px;color:#ecc274;">校徽 0/12</span>
       <span id="gpu-tag" style="font-size:11px;color:#7cf2a6;">GPU</span>
       <span id="fps-tag" style="font-size:11px;color:#8ee6a8;font-variant-numeric:tabular-nums;">-- FPS</span>
     </div>
@@ -59,6 +60,7 @@
           <label><input type="checkbox" id="toggle-bob" checked> 行走步态晃动</label>
         </div>
       </div>
+      <button type="button" id="phone-toggle-btn" title="按 I 或 F1 打开校园 iFruit 手机">手机</button>
       <button type="button" id="shot-btn">截图</button>
       <button type="button" id="fullscreen-btn">全屏</button>
       <button type="button" id="pause-btn" title="Esc 打开菜单">菜单</button>
@@ -67,23 +69,100 @@
 
   <aside class="zone-card glass-bar hud-el">
     <div id="zone-note">正对主楼中段玻璃门厅、顶部金球与升旗台，向前可直达主楼六级台阶。</div>
-    <div id="lock-tip">拖动或双击锁定视角 · C 切换1P/3P · 滚轮缩放 · Esc 暂停</div>
+    <div id="lock-tip">拖动或双击锁定视角 · C 切换1P/3P · Alt 角色轮盘 · I 手机</div>
+    <div id="input-device-badge" class="input-device-badge">键鼠 [Alt]轮盘 [Z]地图 [I]手机</div>
   </aside>
 
-  <section class="minimap-box glass-bar hud-el" aria-label="校园平面小地图">
+  <section class="minimap-box gtav-minimap glass-bar hud-el" aria-label="GTA V 校园 GPS 小地图">
     <div class="minimap-head">
-      <span>校园小地图（点击放大/传送）</span>
+      <span id="gps-readout">GPS 未设定（按 I 打开手机设定路线）</span>
       <button type="button" id="map-close">收起</button>
     </div>
     <canvas id="minimap-canvas" width="420" height="328"></canvas>
+    <div class="vitals-bars" aria-label="角色三色状态条">
+      <div class="vital-track"><div id="vital-health" class="vital-fill health"></div></div>
+      <div class="vital-track"><div id="vital-armor" class="vital-fill armor"></div></div>
+      <div class="vital-track"><div id="vital-special" class="vital-fill special"></div></div>
+    </div>
   </section>
+
+  <!-- Hold-to-open GTA V Radial Wheel -->
+  <div id="radial-wheel" class="radial-wheel" role="dialog" aria-label="快捷切换轮盘">
+    <div id="radial-title" class="radial-title">角色切换轮盘</div>
+    <div id="radial-items" class="radial-items"></div>
+    <div id="radial-center" class="radial-center">选择</div>
+  </div>
+
+  <!-- iFruit Campus Smartphone -->
+  <aside id="ifruit-phone" class="ifruit-phone" aria-hidden="true" aria-label="iFruit 校园手机">
+    <div class="phone-bezel">
+      <div class="phone-topbar">
+        <button type="button" id="phone-back-btn" aria-label="返回手机主页">←</button>
+        <span id="phone-app-title">iFruit · 蓝光校园</span>
+        <button type="button" id="phone-close-btn" aria-label="关闭手机">✕</button>
+      </div>
+      <div class="phone-body">
+        <div class="phone-screen active" data-screen="home">
+          <div class="phone-grid">
+            <button type="button" data-phone-app="gps">🧭 GPS 导航</button>
+            <button type="button" data-phone-app="chars">🧑‍🎓 角色切换</button>
+            <button type="button" data-phone-app="weather">🌤️ 时段天气</button>
+            <button type="button" data-phone-app="camera">📷 快拍相机</button>
+            <button type="button" data-phone-app="radio">📻 校园电台</button>
+            <button type="button" data-phone-app="badges">🏅 地标图鉴</button>
+            <button type="button" data-phone-app="settings">⚙️ 适配设置</button>
+            <button type="button" id="phone-quicksave-btn">💾 快速存档</button>
+          </div>
+        </div>
+        <div class="phone-screen" data-screen="gps">
+          <div id="phone-gps-list" class="phone-scroll"></div>
+        </div>
+        <div class="phone-screen" data-screen="chars">
+          <div id="phone-char-list" class="phone-scroll"></div>
+        </div>
+        <div class="phone-screen" data-screen="weather">
+          <div class="phone-scroll">
+            <button type="button" class="phone-action-btn" data-phone-time="morning">上午晴空</button>
+            <button type="button" class="phone-action-btn" data-phone-time="noon">正午明朗</button>
+            <button type="button" class="phone-action-btn" data-phone-time="dusk">金色黄昏</button>
+          </div>
+        </div>
+        <div class="phone-screen" data-screen="camera">
+          <div class="phone-scroll">
+            <label class="phone-field">焦距：<span id="snap-focal-val">38mm</span>
+              <input id="snap-focal-slider" type="range" min="18" max="135" value="38">
+            </label>
+            <button type="button" id="snap-capture-btn" class="phone-action-btn">📸 去 HUD 实拍截图</button>
+          </div>
+        </div>
+        <div class="phone-screen" data-screen="radio">
+          <div id="phone-radio-list" class="phone-scroll"></div>
+        </div>
+        <div class="phone-screen" data-screen="badges">
+          <p id="phone-badges-summary" class="phone-note"></p>
+        </div>
+        <div class="phone-screen" data-screen="settings">
+          <div class="phone-scroll">
+            <label class="phone-field">HUD 缩放
+              <input id="hud-scale-slider" type="range" min="0.75" max="1.35" step="0.05" value="1">
+            </label>
+            <label class="phone-check"><input type="checkbox" id="toggle-autofade" checked> 5秒静止自动沉浸淡出</label>
+          </div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <div id="gta-toast" class="gta-toast" role="status" aria-live="polite"></div>
 
   <div class="touch-controls hud-el">
     <div id="joystick" aria-label="移动摇杆"></div>
     <div class="touch-actions">
-      <button type="button" id="touch-view">3P</button>
-      <button type="button" id="touch-fly">飞行</button>
-      <button type="button" id="touch-jump">跳跃</button>
+      <button type="button" id="touch-phone" aria-label="打开手机">手机</button>
+      <button type="button" id="touch-wheel" aria-label="打开角色轮盘">轮盘</button>
+      <button type="button" id="touch-view" aria-label="切换视角">3P</button>
+      <button type="button" id="touch-fly" aria-label="切换飞行">飞行</button>
+      <button type="button" id="touch-jump" aria-label="跳跃">跳跃</button>
     </div>
   </div>
 
@@ -99,7 +178,7 @@
         </svg>
         <div>
           <h1>蓝光中学 · 全校第一 / 第三人称漫游</h1>
-          <p>R2 航拍校正模型 · 82 张实拍细节还原 · 独显高精渲染（v2.1.0）</p>
+          <p>R2 航拍校正模型 · 实拍细节还原 · GTA V 级交互 HUD（v2.1.0）</p>
         </div>
       </div>
 
@@ -113,12 +192,12 @@
       <div id="quick-spawns"></div>
 
       <div class="keys-grid">
-        <div><b>WASD / 方向键</b>：前后左右行走</div>
-        <div><b>鼠标 / 滚轮</b>：环顾四周 / 3P 拉近拉远</div>
-        <div><b>C</b>：第一人称 ↔ 第三人称无缝切换</div>
-        <div><b>V</b>：地面行走 ↔ 自由飞行切换</div>
-        <div><b>Shift / Tab</b>：奔跑 / 切换步速</div>
-        <div><b>Space / M / H / Esc</b>：跳跃 / 小地图 / 隐藏 / 菜单</div>
+        <div><b>WASD / 手柄左摇杆</b>：前后左右行走</div>
+        <div><b>鼠标 / 滚轮 / 右摇杆</b>：环顾四周 / 3P 缩放</div>
+        <div><b>Alt / G（按住）</b>：角色切换轮盘</div>
+        <div><b>I / F1 / 十字键上</b>：iFruit 校园手机</div>
+        <div><b>C / V / Z / R</b>：1P-3P / 飞行 / 小地图缩放 / 电台</div>
+        <div><b>Space / Shift / H / Esc</b>：跳跃 / 冲刺 / 隐HUD / 菜单</div>
       </div>
     </div>
   </div>

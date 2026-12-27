@@ -5,6 +5,7 @@ import { R2Physics } from './r2-physics.js';
 import { R2Controls } from './r2-controls.js';
 import { R2Environment } from './r2-environment.js';
 import { R2Minimap } from './r2-minimap.js';
+import { R2GtaVHud } from './r2-gta5-hud.js';
 import { applyR2Realism, detectGpuProfile } from './r2-realism.js';
 import { buildR2CampusDetails } from './r2-details.js';
 import { R2StudentAvatar } from './r2-character.js';
@@ -154,10 +155,71 @@ async function boot() {
     showOutside: true,
     lastZoneKey: '',
     currentSpawnId: 'plaza',
+    timeScale: 1.0,
+    skySwitchTimer: 0,
   };
 
   const minimap = new R2Minimap($('minimap-canvas'), worldMeta, (spawnId) => {
     teleport(spawnId);
+  });
+
+  const gtaHud = new R2GtaVHud({
+    getSpawns: () => worldMeta.spawns,
+    onTeleport: (spawnId) => {
+      teleport(spawnId);
+      enterWalk();
+    },
+    onSetWaypoint: (spawnId) => {
+      const target = worldMeta.spawns.find((s) => s.id === spawnId);
+      minimap.setWaypoint(target || null);
+      minimap.draw(state.pos.x, state.pos.z, state.yaw, state.moveSpeed);
+    },
+    onSetTimePreset: (t) => {
+      $('time-select').value = t;
+      env.setTimePreset(t);
+      details.setTimePreset(t);
+      env.updateForFocus(state.pos, state.mode === 'fly', true);
+    },
+    onFocalChange: (mm) => {
+      // Convert 35mm full-frame focal length (18..135mm) to vertical FOV
+      const vfov = (2 * Math.atan(12 / Math.max(18, mm)) * 180) / Math.PI;
+      camera.fov = THREE.MathUtils.clamp(vfov, 14, 82);
+      camera.updateProjectionMatrix();
+    },
+    onCaptureCleanPhoto: () => {
+      const wasHidden = state.hudHidden;
+      setHudHidden(true);
+      renderer.render(scene, camera);
+      const link = document.createElement('a');
+      link.download = `蓝光中学_Snapmatic_${state.currentSpawnId}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+      setHudHidden(wasHidden);
+    },
+    onTimeScaleChange: (scale) => {
+      state.timeScale = scale;
+    },
+    onCharacterSelected: (ch, idx) => {
+      // 3-stage sky-arc switch feel when changing characters
+      state.skySwitchTimer = 0.75;
+      if (ch.id === 'aerial_drone') {
+        setMode('fly');
+      } else {
+        setMode('walk');
+        setPerspective('3p');
+      }
+      state.speedTier = Math.min(SPEED_TIERS.length - 1, idx % SPEED_TIERS.length);
+      $('speed-btn').textContent = `速度：${SPEED_TIERS[state.speedTier].label}`;
+    },
+    onExitPointerLock: () => controls.exitLock(),
+    getSaveSnapshot: () => ({
+      spawn: state.currentSpawnId,
+      perspective: state.perspective,
+      mode: state.mode,
+      x: Number(state.pos.x.toFixed(2)),
+      y: Number(state.pos.y.toFixed(2)),
+      z: Number(state.pos.z.toFixed(2)),
+    }),
   });
 
   const spawnSelect = $('spawn-select');
@@ -182,6 +244,7 @@ async function boot() {
     state.lastZoneKey = z.key;
     $('zone-name').textContent = z.name;
     $('zone-note').textContent = z.note;
+    gtaHud.recordZone(z.key, z.name);
   }
 
   const camTarget = new THREE.Vector3();
@@ -212,7 +275,8 @@ async function boot() {
     const cx = camTarget.x + dirX * clearDist;
     const cz = camTarget.z + dirZ * clearDist;
     const minGroundY = physics.analyticGround(cx, cz) + 0.38;
-    const cy = Math.max(minGroundY, camTarget.y + dirY * clearDist);
+    const skyLift = state.skySwitchTimer > 0 ? Math.sin((state.skySwitchTimer / 0.75) * Math.PI) * 28.0 : 0.0;
+    const cy = Math.max(minGroundY, camTarget.y + dirY * clearDist) + skyLift;
 
     camera.position.set(cx, cy, cz);
     camera.lookAt(camTarget.x, camTarget.y + 0.08, camTarget.z);
@@ -335,6 +399,14 @@ async function boot() {
 
   const controls = new R2Controls(canvas, {
     onPause: () => {
+      if (gtaHud.phoneOpen) {
+        gtaHud.setPhoneOpen(false);
+        return;
+      }
+      if (gtaHud.wheelKind) {
+        gtaHud.closeWheel(false);
+        return;
+      }
       if (minimap.expanded) {
         minimap.setExpanded(false);
         return;
@@ -345,6 +417,26 @@ async function boot() {
     onToggleFly: () => setMode(state.mode === 'walk' ? 'fly' : 'walk'),
     onToggleHud: () => setHudHidden(!state.hudHidden),
     onToggleMap: () => minimap.setExpanded(!minimap.expanded),
+    onZoomMinimap: () => {
+      minimap.cycleZoom();
+      minimap.draw(state.pos.x, state.pos.z, state.yaw, state.moveSpeed);
+    },
+    onTogglePhone: () => gtaHud.togglePhone(),
+    onCharWheelStart: () => {
+      if (controls.active) {
+        controls.exitLock();
+        gtaHud.openWheel('character');
+      }
+    },
+    onCharWheelEnd: () => gtaHud.closeWheel(true),
+    onRadioWheelStart: () => {
+      if (controls.active) {
+        controls.exitLock();
+        gtaHud.openWheel('radio');
+      }
+    },
+    onRadioWheelEnd: () => gtaHud.closeWheel(true),
+    onDeviceChange: (dev) => gtaHud.setInputDevice(dev),
     onCycleSpeed: () => cycleSpeed(),
     onZoom: (dir) => {
       if (state.perspective === '3p') {
@@ -353,8 +445,8 @@ async function boot() {
     },
     onPointerLockChange: (locked) => {
       $('lock-tip').textContent = locked
-        ? '鼠标已锁定 · C 切换第一/第三人称 · Esc 暂停'
-        : (controls.isCoarse ? '左摇杆移动 · 右屏拖动环顾' : '拖动或双击锁定视角 · C 切换1P/3P · 滚轮缩放');
+        ? '鼠标已锁定 · C 切换1P/3P · Alt 角色轮盘 · I 手机 · Esc 暂停'
+        : (controls.isCoarse ? '左摇杆移动 · 右屏拖动环顾' : '拖动或双击锁定视角 · C 切换1P/3P · Z 小地图缩放');
     },
   });
 
@@ -482,8 +574,14 @@ async function boot() {
   let lastZoneCheck = 0;
 
   function stepSimulation(dt, overrideInput = null) {
-    const safeDt = Math.min(0.05, Math.max(0.001, dt));
+    if (state.skySwitchTimer > 0) {
+      state.skySwitchTimer = Math.max(0, state.skySwitchTimer - dt);
+    }
+    const safeDt = Math.min(0.05, Math.max(0.001, dt)) * state.timeScale;
     const look = overrideInput?.look ?? controls.consumeLook();
+    if (gtaHud.wheelKind && (Math.abs(look.x) > 0.5 || Math.abs(look.y) > 0.5)) {
+      gtaHud.updateWheelVector(look.x / 40, look.y / 40);
+    }
     const keyTurn = overrideInput?.keyTurn ?? controls.keyTurnYaw;
 
     const sens = 0.0023;
@@ -596,8 +694,10 @@ async function boot() {
       lastMapX = state.pos.x;
       lastMapZ = state.pos.z;
       lastMapYaw = state.yaw;
-      minimap.draw(state.pos.x, state.pos.z, state.yaw);
+      minimap.draw(state.pos.x, state.pos.z, state.yaw, actualSpd);
     }
+
+    gtaHud.tick(safeDt, minimap.getGpsInfo(state.pos.x, state.pos.z), moveMag > 0.05);
 
     const now = performance.now();
     if (now - lastZoneCheck > 320) {
@@ -616,6 +716,7 @@ async function boot() {
     requestAnimationFrame(animate);
     const dt = (now - prevTime) / 1000;
     prevTime = now;
+    controls.pollGamepad(Math.min(0.05, dt));
     if (controls.active) {
       stepSimulation(dt);
     } else if (state.perspective === '3p') {

@@ -516,3 +516,283 @@ body.hud-hidden .hud-el {
     grid-template-columns: 1fr;
   }
 }
+
+/* === GTA V HUD, SafeZone, Radial Wheel, iFruit Smartphone & Accessibility Upgrades === */
+:root {
+  --hud-scale: 1;
+  --target-size: 24px;
+}
+@media (pointer: coarse) {
+  :root { --target-size: 44px; }
+}
+:where(button, select, input, a):focus-visible {
+  outline: 3px solid #ecc274;
+  outline-offset: 2px;
+}
+.hud-top {
+  top: max(12px, env(safe-area-inset-top, 0px));
+  left: max(12px, env(safe-area-inset-left, 0px));
+  right: max(12px, env(safe-area-inset-right, 0px));
+}
+body.hud-idle .hud-top,
+body.hud-idle .zone-card {
+  opacity: 0.28;
+}
+.zone-card {
+  left: auto;
+  right: max(14px, env(safe-area-inset-right, 0px));
+  bottom: max(14px, env(safe-area-inset-bottom, 0px));
+  max-width: min(360px, calc(100vw - 260px));
+}
+.input-device-badge {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #8ee6a8;
+}
+.gtav-minimap {
+  left: max(14px, env(safe-area-inset-left, 0px));
+  right: auto;
+  bottom: max(14px, env(safe-area-inset-bottom, 0px));
+  width: calc(236px * var(--hud-scale));
+  border-radius: 8px;
+  border: 2px solid rgba(255, 255, 255, 0.26);
+  background: rgba(10, 22, 30, 0.84);
+}
+.gtav-minimap.expanded {
+  width: min(520px, calc(100vw - 28px));
+}
+.vitals-bars {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 4px;
+  margin-top: 5px;
+}
+.vital-track {
+  height: 7px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+.vital-fill {
+  height: 100%;
+  width: 100%;
+  transition: width 0.18s ease;
+}
+.vital-fill.health { background: #4ade80; }
+.vital-fill.armor { background: #38bdf8; }
+.vital-fill.special { background: #facc15; }
+
+.radial-wheel {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 268px;
+  height: 268px;
+  transform: translate(-50%, -50%) scale(0.92);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(10, 25, 36, 0.72) 28%, rgba(16, 46, 62, 0.92) 70%);
+  border: 2px solid rgba(236, 194, 116, 0.65);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+  z-index: 36;
+  opacity: 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .radial-wheel { transition: opacity 0.14s ease, transform 0.14s ease; }
+}
+.radial-wheel.open {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, -50%) scale(1);
+}
+.radial-title {
+  position: absolute;
+  top: -34px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(10, 25, 36, 0.88);
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--gold);
+  white-space: nowrap;
+}
+.radial-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 96px;
+  height: 96px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: rgba(8, 19, 28, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 8px;
+  font-size: 11px;
+  color: #e2f1f8;
+}
+.wheel-sector {
+  position: absolute;
+  min-width: 78px;
+  min-height: var(--target-size);
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(16, 44, 60, 0.85);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wheel-sector.active {
+  background: #ecc274;
+  color: #0e222d;
+  border-color: #fff;
+}
+.wheel-sector.s-0 { left: 50%; top: 14px; transform: translateX(-50%); }
+.wheel-sector.s-1 { right: 10px; top: 50%; transform: translateY(-50%); }
+.wheel-sector.s-2 { left: 50%; bottom: 14px; transform: translateX(-50%); }
+.wheel-sector.s-3 { left: 10px; top: 50%; transform: translateY(-50%); }
+
+.ifruit-phone {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right, 0px));
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  width: 274px;
+  z-index: 38;
+  opacity: 0;
+  transform: translateY(24px);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ifruit-phone { transition: opacity 0.2s ease, transform 0.2s ease; }
+}
+.ifruit-phone.open {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+.phone-bezel {
+  background: rgba(11, 24, 34, 0.94);
+  border: 2px solid rgba(255, 255, 255, 0.24);
+  border-radius: 24px;
+  padding: 10px;
+  box-shadow: 0 20px 55px rgba(0, 0, 0, 0.55);
+}
+.phone-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--gold);
+}
+.phone-topbar button {
+  min-width: var(--target-size);
+  min-height: var(--target-size);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.phone-body {
+  height: 296px;
+  overflow-y: auto;
+  padding-top: 8px;
+}
+.phone-screen { display: none; }
+.phone-screen.active { display: block; }
+.phone-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.phone-grid button, .phone-action-btn {
+  min-height: 48px;
+  background: rgba(28, 66, 86, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #fff;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 8px;
+  cursor: pointer;
+  text-align: center;
+}
+.phone-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.phone-list-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 5px 7px;
+  border-radius: 8px;
+}
+.phone-list-row span { flex: 1; }
+.phone-list-row button {
+  min-height: var(--target-size);
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 0;
+  background: #156c78;
+  color: #fff;
+  cursor: pointer;
+  font-size: 11px;
+}
+.phone-field, .phone-check {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  color: #dbeaf0;
+  padding: 6px 4px;
+}
+.phone-check { flex-direction: row; align-items: center; }
+.phone-note { font-size: 12.5px; line-height: 1.5; color: #dbeaf0; margin: 4px; }
+
+.gta-toast {
+  position: fixed;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(11, 24, 34, 0.92);
+  border: 1px solid var(--gold);
+  color: #fff;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  z-index: 39;
+  opacity: 0;
+  pointer-events: none;
+}
+.gta-toast.show { opacity: 1; }
+
+@media (max-width: 760px) {
+  .gtav-minimap {
+    left: max(8px, env(safe-area-inset-left, 0px));
+    bottom: max(142px, calc(130px + env(safe-area-inset-bottom, 0px)));
+    width: 152px;
+  }
+  .touch-actions {
+    right: max(14px, env(safe-area-inset-right, 0px));
+    bottom: max(20px, env(safe-area-inset-bottom, 0px));
+  }
+  .touch-actions button {
+    min-width: 48px;
+    min-height: 48px;
+    width: 50px;
+    height: 50px;
+  }
+}

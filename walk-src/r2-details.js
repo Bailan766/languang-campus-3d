@@ -1220,6 +1220,141 @@ export function buildR2CampusDetails(scene, worldMeta) {
     group.add(box, arm);
   }
 
+  // =========================================================================
+  // 12. cf40620 实景照片细节（屋顶钢架/走廊出口牌与喇叭/直饮水亭/石桌凳/成对空调外机/101室吊扇灯条后墙标语桶装水）
+  // =========================================================================
+  // 12a. Rooftop steel truss backing behind East/West golden 创中国名校 signs (Photo 80)
+  const trussPostGeo = new THREE.BoxGeometry(0.14, 3.4, 0.14);
+  const trussCoords = [];
+  for (const [rx, rz] of [[1112, 797.8], [457, 786.8]]) {
+    for (let dx = -10.5; dx <= 10.5; dx += 3.5) {
+      trussCoords.push([rx + dx / worldMeta.mPerPx, 17.0, rz]);
+    }
+  }
+  const trussInst = new THREE.InstancedMesh(trussPostGeo, steelMat, trussCoords.length);
+  trussCoords.forEach(([px, h, pz], i) => {
+    bDummy.position.copy(p3(px, h, pz));
+    bDummy.rotation.set(0, 0, 0);
+    bDummy.scale.set(1, 1, 1);
+    bDummy.updateMatrix();
+    trussInst.setMatrixAt(i, bDummy.matrix);
+  });
+  group.add(trussInst);
+
+  // 12b. Corridor green exit signs (安全出口) & corner horn speakers (Photo 80)
+  const exitMat = new THREE.MeshStandardMaterial({
+    color: '#199e4b',
+    emissive: '#14b855',
+    emissiveIntensity: 0.95,
+    roughness: 0.3,
+  });
+  const exitGeo = new THREE.BoxGeometry(0.46, 0.20, 0.06);
+  const speakerGeo = new THREE.ConeGeometry(0.16, 0.26, 8);
+  const corridorNodes = [
+    [605, 3.15, 712], [605, 3.15, 788], [958, 3.15, 712], [958, 3.15, 788],
+    [762, 3.45, 656], [801, 3.45, 656], [503, 2.72, 785.8], [1055, 2.72, 785.8],
+  ];
+  const exitInst = new THREE.InstancedMesh(exitGeo, exitMat, corridorNodes.length);
+  const speakerInst = new THREE.InstancedMesh(speakerGeo, ppWhiteMat, corridorNodes.length);
+  corridorNodes.forEach(([px, h, pz], i) => {
+    bDummy.position.copy(p3(px, h, pz));
+    bDummy.rotation.set(0, 0, 0);
+    bDummy.scale.set(1, 1, 1);
+    bDummy.updateMatrix();
+    exitInst.setMatrixAt(i, bDummy.matrix);
+    bDummy.position.copy(p3(px + 2.2, h + 0.15, pz));
+    bDummy.rotation.set(Math.PI * 0.38, 0, 0);
+    bDummy.updateMatrix();
+    speakerInst.setMatrixAt(i, bDummy.matrix);
+  });
+  group.add(exitInst, speakerInst);
+
+  // 12c. Blue-white drinking-water kiosks & stone picnic table/bench sets (Photos 53, 54, 84)
+  const kioskBlueMat = new THREE.MeshStandardMaterial({ color: '#1b6dc4', roughness: 0.42, metalness: 0.22 });
+  const stoneMat = new THREE.MeshStandardMaterial({ color: '#c4c2bc', roughness: 0.85 });
+  const kioskSpots = [[644, 725], [918, 725], [712, 818], [852, 818], [1165, 742]];
+  const kioskBodyInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.15, 1.55, 0.72), ppWhiteMat, kioskSpots.length);
+  const kioskRoofInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.32, 0.16, 0.88), kioskBlueMat, kioskSpots.length);
+  kioskSpots.forEach(([px, pz], i) => {
+    bDummy.rotation.set(0, 0, 0);
+    bDummy.scale.set(1, 1, 1);
+    bDummy.position.copy(p3(px, 0.86, pz)); bDummy.updateMatrix(); kioskBodyInst.setMatrixAt(i, bDummy.matrix);
+    bDummy.position.copy(p3(px, 1.70, pz)); bDummy.updateMatrix(); kioskRoofInst.setMatrixAt(i, bDummy.matrix);
+  });
+  const picnicSpots = [[662, 744], [662, 774], [902, 744], [902, 774], [696, 842], [866, 842]];
+  const picnicTopInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.62, 0.62, 0.08, 14), stoneMat, picnicSpots.length);
+  const picnicBaseInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.24, 0.72, 10), stoneMat, picnicSpots.length);
+  const stoolInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.20, 0.20, 0.42, 10), stoneMat, picnicSpots.length * 4);
+  picnicSpots.forEach(([px, pz], i) => {
+    bDummy.rotation.set(0, 0, 0);
+    bDummy.scale.set(1, 1, 1);
+    bDummy.position.copy(p3(px, 0.78, pz)); bDummy.updateMatrix(); picnicTopInst.setMatrixAt(i, bDummy.matrix);
+    bDummy.position.copy(p3(px, 0.40, pz)); bDummy.updateMatrix(); picnicBaseInst.setMatrixAt(i, bDummy.matrix);
+    for (let k = 0; k < 4; k++) {
+      const ang = k * Math.PI * 0.5;
+      bDummy.position.copy(p3(px + Math.cos(ang) * 3.1, 0.26, pz + Math.sin(ang) * 3.1));
+      bDummy.updateMatrix();
+      stoolInst.setMatrixAt(i * 4 + k, bDummy.matrix);
+    }
+  });
+  group.add(kioskBodyInst, kioskRoofInst, picnicTopInst, picnicBaseInst, stoolInst);
+
+  // 12d. Paired stacked outdoor AC units & Classroom 101 interior props (Photos 53, 54, 60, 71)
+  const acBoxGeo = new THREE.BoxGeometry(0.84, 0.56, 0.34);
+  const acCoords = [];
+  for (const ax of [520, 560, 600, 960, 1000, 1040]) {
+    for (const ay of [2.4, 5.8, 9.2]) acCoords.push([ax, ay, 756.5]);
+  }
+  const acInst = new THREE.InstancedMesh(acBoxGeo, ppWhiteMat, acCoords.length);
+  acCoords.forEach(([px, h, pz], i) => {
+    bDummy.position.copy(p3(px, h, pz));
+    bDummy.rotation.set(0, 0, 0);
+    bDummy.scale.set(1, 1, 1);
+    bDummy.updateMatrix();
+    acInst.setMatrixAt(i, bDummy.matrix);
+  });
+  group.add(acInst);
+
+  // Classroom 101 ceiling fans, LED panels, rear coastal banner & stacked 18.9L water jugs (Photo 71)
+  const crFanHubGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.18, 10);
+  const crFanBladeGeo = new THREE.BoxGeometry(1.15, 0.02, 0.14);
+  const crFans = [[491, 770], [491, 779], [502, 770], [502, 779]];
+  const crFanGroup = new THREE.Group();
+  crFans.forEach(([px, pz]) => {
+    const fg = new THREE.Group();
+    fg.position.copy(p3(px, 2.95, pz));
+    fg.add(new THREE.Mesh(crFanHubGeo, ppWhiteMat));
+    for (let b = 0; b < 3; b++) {
+      const blade = new THREE.Mesh(crFanBladeGeo, ppWhiteMat);
+      blade.rotation.y = (b * Math.PI * 2) / 3;
+      blade.position.set(Math.cos(blade.rotation.y) * 0.35, -0.02, -Math.sin(blade.rotation.y) * 0.35);
+      fg.add(blade);
+    }
+    crFanGroup.add(fg);
+  });
+  group.add(crFanGroup);
+
+  const jugMat = new THREE.MeshStandardMaterial({ color: '#2b82d4', roughness: 0.25, metalness: 0.08 });
+  const jugGeo = new THREE.CylinderGeometry(0.135, 0.135, 0.44, 10);
+  const jugInst = new THREE.InstancedMesh(jugGeo, jugMat, 4);
+  [[510.0, 0.30, 763.5], [510.9, 0.30, 763.5], [510.4, 0.74, 763.5], [510.2, 0.30, 764.5]].forEach(([px, h, pz], i) => {
+    bDummy.position.copy(p3(px, h, pz));
+    bDummy.rotation.set(0, 0, 0);
+    bDummy.scale.set(1, 1, 1);
+    bDummy.updateMatrix();
+    jugInst.setMatrixAt(i, bDummy.matrix);
+  });
+  group.add(jugInst);
+
+  addSignPlane(
+    createBannerTexture('落实“背会、听懂、会做”   追求“学精、用熟、善成”', '#166cbc', '#fcf6e0'),
+    511.2, 2.62, 774.5, 4.8, 0.56, -90
+  );
+  addSignPlane(
+    createBannerTexture('每日学习任务', '#1c362a', '#f4f6ee'),
+    511.2, 1.58, 774.5, 4.0, 1.32, -90
+  );
+
   let lastFlagAnim = 0;
   function updateAnimation(timeSec) {
     // Throttle flag wave to ~24Hz & skip expensive computeVertexNormals — silky smooth with ~0ms CPU
