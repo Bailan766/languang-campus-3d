@@ -54,7 +54,7 @@ def main() -> None:
         "exitInst",
         "kioskBodyInst",
         "picnicTopInst",
-        "acInst",
+        "cfAcInst",
         "crFanGroup",
         "jugInst",
         "ginkgoInst",

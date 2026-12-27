@@ -1300,20 +1300,20 @@ export function buildR2CampusDetails(scene, worldMeta) {
   group.add(kioskBodyInst, kioskRoofInst, picnicTopInst, picnicBaseInst, stoolInst);
 
   // 12d. Paired stacked outdoor AC units & Classroom 101 interior props (Photos 53, 54, 60, 71)
-  const acBoxGeo = new THREE.BoxGeometry(0.84, 0.56, 0.34);
-  const acCoords = [];
+  const cfAcBoxGeo = new THREE.BoxGeometry(0.84, 0.56, 0.34);
+  const cfAcCoords = [];
   for (const ax of [520, 560, 600, 960, 1000, 1040]) {
-    for (const ay of [2.4, 5.8, 9.2]) acCoords.push([ax, ay, 756.5]);
+    for (const ay of [2.4, 5.8, 9.2]) cfAcCoords.push([ax, ay, 756.5]);
   }
-  const acInst = new THREE.InstancedMesh(acBoxGeo, ppWhiteMat, acCoords.length);
-  acCoords.forEach(([px, h, pz], i) => {
+  const cfAcInst = new THREE.InstancedMesh(cfAcBoxGeo, ppWhiteMat, cfAcCoords.length);
+  cfAcCoords.forEach(([px, h, pz], i) => {
     bDummy.position.copy(p3(px, h, pz));
     bDummy.rotation.set(0, 0, 0);
     bDummy.scale.set(1, 1, 1);
     bDummy.updateMatrix();
-    acInst.setMatrixAt(i, bDummy.matrix);
+    cfAcInst.setMatrixAt(i, bDummy.matrix);
   });
-  group.add(acInst);
+  group.add(cfAcInst);
 
   // Classroom 101 ceiling fans, LED panels, rear coastal banner & stacked 18.9L water jugs (Photo 71)
   const crFanHubGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.18, 10);
