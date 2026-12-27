@@ -119,7 +119,7 @@ npm run preview        # 在 http://127.0.0.1:4173 预览 dist/
 
 构建会按文件优先读取 `payload/`，缺少的基础资源会回退到仓库旁的 `release/`，漫游资源会回退到 `release_v2_1/`。因此可以保留一份只含新增漫游包的 `payload/`，继续复用已有的旧版发布资源。
 
-`蓝光照片/` 和 `蓝光视频/` 是本地原始素材目录，已加入 `.gitignore`。它们可以继续用于建模和校对，但不会进入公开仓库或站点构建。
+`蓝光照片/` 和 `蓝光视频/` 是纳入版本控制的原始素材目录，供建模和校对使用。它们不会自动复制到 `dist/`，如果需要发布到站点需另行配置。
 
 原生双端版走 GitHub Actions 纯云端流水线（`.github/workflows/build-native-cs2.yml`）：云端 Blender 建模/烘焙 → Godot 4.3 导出 Win64 与 Android → 自动发布 Release。二次开发前请先读 [HANDOVER_DEV_GUIDE.md](HANDOVER_DEV_GUIDE.md)——坐标系、管线、避坑清单都在里面，**坐标系严禁改坏**。
 

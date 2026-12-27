@@ -23,9 +23,12 @@ lab/viewer.js
 .DS_Store
 Thumbs.db
 
-# Local source media stays on the developer machine and is never committed.
-蓝光照片/
-蓝光视频/
+# Project source media is versioned for collaboration. Other MP4 files remain
+# ignored so generated and release videos do not enter Git by accident.
+!蓝光照片/
+!蓝光照片/**
+!蓝光视频/
+!蓝光视频/**
 
 # Local audit transcripts may contain machine-specific absolute paths.
 verification/
