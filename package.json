@@ -3,8 +3,11 @@
   "version": "2.1.0",
   "private": true,
   "scripts": {
-    "build": "python3 -I tools/build.py",
-    "check": "python3 -I tools/verify.py"
+    "build": "node tools/run-python.js -I tools/build.py",
+    "check": "node tools/run-python.js -I tools/verify.py",
+    "assets:fetch": "node tools/fetch-release-assets.js",
+    "assets:verify": "node tools/fetch-release-assets.js --verify-only",
+    "preview": "node tools/run-python.js -m http.server 4173 --directory dist"
   },
   "dependencies": {
     "three": "0.173.0",

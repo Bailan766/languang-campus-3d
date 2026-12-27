@@ -2,10 +2,17 @@
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
 const {chromium}=require('playwright-core'),pk=require('@sparticuz/chromium');
 const dist=path.resolve(__dirname,'../dist'),prefix='/languang-campus-3d/',requests=[],errors=[],videos=[],frames=[];
-const types={js:'text/javascript',html:'text/html; charset=utf-8',mp4:'video/mp4',gz:'application/octet-stream',jpg:'image/jpeg',svg:'image/svg+xml',json:'application/json'};
+const types={js:'text/javascript',html:'text/html; charset=utf-8',mp4:'video/mp4',gz:'application/octet-stream',jpg:'image/jpeg',svg:'image/svg+xml',json:'application/json',webp:'image/webp'};
 const server=http.createServer((req,res)=>{
-  const file=req.url.slice(prefix.length)||'index.html';const p=path.join(dist,file);
-  if(!req.url.startsWith(prefix)||!/^[\w.\-]+$/.test(file)||file.startsWith('.')||!fs.existsSync(p)){res.writeHead(404).end();return}
+  let pathname;
+  try { pathname=new URL(req.url,'http://127.0.0.1').pathname; } catch { res.writeHead(400).end(); return; }
+  if(!pathname.startsWith(prefix)){res.writeHead(404).end();return}
+  let file;
+  try { file=decodeURIComponent(pathname.slice(prefix.length)||'index.html'); } catch { res.writeHead(400).end(); return; }
+  const parts=file.split('/');
+  if(!parts.every(part=>part&&/^[\w.\-]+$/.test(part))||parts.some(part=>part.startsWith('.'))){res.writeHead(404).end();return}
+  const p=path.join(dist,...parts);
+  if(!fs.existsSync(p)||!fs.statSync(p).isFile()){res.writeHead(404).end();return}
   requests.push(file);const size=fs.statSync(p).size,range=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range||''),start=range?+range[1]:0,end=range?.[2]?+range[2]:size-1;
   if(start>=size||end>=size||start>end){res.writeHead(416).end();return}
   const headers={'content-type':types[file.split('.').pop()]||'text/plain','content-length':end-start+1,'accept-ranges':'bytes'};

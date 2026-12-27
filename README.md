@@ -108,9 +108,18 @@
 
 ```bash
 npm install
-npm run build   # python3 -I tools/build.py，构建站点
-npm run check   # python3 -I tools/verify.py，跑校验
+npm run assets:fetch  # 下载并校验 GitHub Release 构建资源到被忽略的 payload/
+npm run build          # 构建站点
+npm run check          # 跑离线结构校验
+npm run preview        # 在 http://127.0.0.1:4173 预览 dist/
 ```
+
+`npm run assets:fetch` 默认使用公开的 `v2.0.0` 和 `v2.1.0` Release，不需要把模型、视频或漫游资源提交进 Git。下载中断时会保留 `.part` 文件，下一次运行会尝试续传。需要重新下载时运行
+`npm run assets:fetch -- --force`，只检查已有文件时运行 `npm run assets:verify`。
+
+构建会按文件优先读取 `payload/`，缺少的基础资源会回退到仓库旁的 `release/`，漫游资源会回退到 `release_v2_1/`。因此可以保留一份只含新增漫游包的 `payload/`，继续复用已有的旧版发布资源。
+
+`蓝光照片/` 和 `蓝光视频/` 是本地原始素材目录，已加入 `.gitignore`。它们可以继续用于建模和校对，但不会进入公开仓库或站点构建。
 
 原生双端版走 GitHub Actions 纯云端流水线（`.github/workflows/build-native-cs2.yml`）：云端 Blender 建模/烘焙 → Godot 4.3 导出 Win64 与 Android → 自动发布 Release。二次开发前请先读 [HANDOVER_DEV_GUIDE.md](HANDOVER_DEV_GUIDE.md)——坐标系、管线、避坑清单都在里面，**坐标系严禁改坏**。
 

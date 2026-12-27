@@ -1,0 +1,211 @@
+name: Languang Campus Unreal Cloud Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag containing the canonical campus assets"
+        required: true
+        default: "v7.0.0"
+      build_windows:
+        description: "Cook and package the Unreal Windows client on a self-hosted runner"
+        required: true
+        type: boolean
+        default: true
+      build_android:
+        description: "Cook and package the Unreal Android client on a self-hosted runner"
+        required: true
+        type: boolean
+        default: true
+      build_web:
+        description: "Run the existing Three.js Pages build and structural checks"
+        required: true
+        type: boolean
+        default: true
+  push:
+    paths:
+      - "lab/R2/**"
+      - "unreal-campus/**"
+      - "tools/**"
+      - ".github/workflows/unreal-campus.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: languang-campus-unreal-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  UE_PROJECT: unreal-campus/LanguangCampus.uproject
+  ASSET_RELEASE: v7.0.0
+
+jobs:
+  validate-r2:
+    name: Validate R2 truth data
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate coordinate, layout, tree, and aerial contracts
+        shell: python
+        run: |
+          import json
+          from pathlib import Path
+
+          root = Path("lab/R2")
+          layout = json.loads((root / "layout.json").read_text(encoding="utf-8"))
+          registration = json.loads((root / "registration.json").read_text(encoding="utf-8"))
+          tracks = json.loads((root / "航拍相机.json").read_text(encoding="utf-8"))
+          tree_data = json.loads(Path("walk-src/r2-trees-data.json").read_text(encoding="utf-8"))
+
+          assert layout.get("blocks"), "layout.json has no blocks"
+          assert registration.get("map_to_image"), "registration.json has no map_to_image"
+          assert len(tree_data) == 698, f"expected 698 tree records, got {len(tree_data)}"
+          shots = [shot for flight in tracks for shot in flight]
+          assert len(shots) == 21, f"expected 21 shots, got {len(shots)}"
+          assert sum(len(shot["pose"]) for shot in shots) == 5143, "pose count drifted"
+          for shot in shots:
+              assert shot["end"] - shot["start"] == len(shot["pose"]) == len(shot["pts"])
+              assert all(a < b for a, b in zip(shot["pts"], shot["pts"][1:]))
+
+          print(f"R2 validated: {len(shots)} shots, 5143 poses, {len(tree_data)} trees")
+
+  build-windows:
+    name: Cook Unreal Windows client
+    needs: validate-r2
+    if: ${{ github.event_name == 'push' || inputs.build_windows }}
+    runs-on: [self-hosted, Windows, unreal]
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check Unreal Runner prerequisites
+        shell: pwsh
+        run: |
+          if (-not $env:UE_ROOT) { throw "UE_ROOT must point to the pinned Unreal Engine installation on this runner" }
+          $uat = Join-Path $env:UE_ROOT "Engine\Build\BatchFiles\RunUAT.bat"
+          if (-not (Test-Path $uat)) { throw "RunUAT.bat not found at $uat" }
+          if (-not (Test-Path $env:UE_PROJECT)) { throw "Missing Unreal project $env:UE_PROJECT" }
+          & (Join-Path $env:UE_ROOT "Engine\Binaries\Win64\UnrealEditor.exe") -Version
+          if ($LASTEXITCODE -ne 0) { throw "UnrealEditor version check failed" }
+
+      - name: Download canonical Release assets without storing them in Git
+        shell: pwsh
+        run: |
+          $assetDir = Join-Path $env:RUNNER_TEMP "languang-assets"
+          New-Item -ItemType Directory -Force -Path $assetDir | Out-Null
+          gh release download "${{ inputs.release_tag || env.ASSET_RELEASE }}" --repo "$env:GITHUB_REPOSITORY" --dir $assetDir --pattern "campus_hq.glb" --pattern "campus_tree_hq.glb" --pattern "campus_vehicles.glb" --pattern "hero_*.glb"
+          Get-ChildItem $assetDir | Select-Object Name, Length
+
+      - name: Cook and package Win64
+        shell: pwsh
+        run: |
+          $uat = Join-Path $env:UE_ROOT "Engine\Build\BatchFiles\RunUAT.bat"
+          $archive = Join-Path $env:RUNNER_TEMP "languang-build\Win64"
+          New-Item -ItemType Directory -Force -Path $archive | Out-Null
+          & $uat BuildCookRun `
+            "-project=$((Resolve-Path $env:UE_PROJECT).Path)" `
+            -noP4 -utf8output -build -cook -stage -pak -prereqs -archive `
+            -platform=Win64 -clientconfig=Shipping `
+            "-archivedirectory=$archive"
+          if ($LASTEXITCODE -ne 0) { throw "Win64 BuildCookRun failed with $LASTEXITCODE" }
+
+      - name: Upload Win64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: languang-campus-unreal-win64-${{ github.sha }}
+          path: ${{ runner.temp }}/languang-build/Win64/**
+          if-no-files-found: error
+          retention-days: 7
+
+  build-android:
+    name: Cook Unreal Android client
+    needs: validate-r2
+    if: ${{ github.event_name == 'push' || inputs.build_android }}
+    runs-on: [self-hosted, Windows, unreal, android]
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check Unreal Android Runner prerequisites
+        shell: pwsh
+        run: |
+          if (-not $env:UE_ROOT) { throw "UE_ROOT must point to the pinned Unreal Engine installation on this runner" }
+          $uat = Join-Path $env:UE_ROOT "Engine\Build\BatchFiles\RunUAT.bat"
+          if (-not (Test-Path $uat)) { throw "RunUAT.bat not found at $uat" }
+          if (-not $env:ANDROID_HOME -and -not $env:ANDROID_SDK_ROOT) { throw "ANDROID_HOME or ANDROID_SDK_ROOT is required" }
+          if (-not (Test-Path $env:UE_PROJECT)) { throw "Missing Unreal project $env:UE_PROJECT" }
+
+      - name: Download canonical Release assets without storing them in Git
+        shell: pwsh
+        run: |
+          $assetDir = Join-Path $env:RUNNER_TEMP "languang-assets"
+          New-Item -ItemType Directory -Force -Path $assetDir | Out-Null
+          gh release download "${{ inputs.release_tag || env.ASSET_RELEASE }}" --repo "$env:GITHUB_REPOSITORY" --dir $assetDir --pattern "campus_hq.glb" --pattern "campus_tree_hq.glb" --pattern "campus_vehicles.glb" --pattern "hero_*.glb"
+          Get-ChildItem $assetDir | Select-Object Name, Length
+
+      - name: Cook and package Android ASTC
+        shell: pwsh
+        run: |
+          $uat = Join-Path $env:UE_ROOT "Engine\Build\BatchFiles\RunUAT.bat"
+          $archive = Join-Path $env:RUNNER_TEMP "languang-build\Android"
+          New-Item -ItemType Directory -Force -Path $archive | Out-Null
+          & $uat BuildCookRun `
+            "-project=$((Resolve-Path $env:UE_PROJECT).Path)" `
+            -noP4 -utf8output -build -cook -stage -pak -archive `
+            -platform=Android -cookflavor=ASTC -clientconfig=Shipping `
+            "-archivedirectory=$archive"
+          if ($LASTEXITCODE -ne 0) { throw "Android BuildCookRun failed with $LASTEXITCODE" }
+
+      - name: Upload Android artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: languang-campus-unreal-android-${{ github.sha }}
+          path: ${{ runner.temp }}/languang-build/Android/**
+          if-no-files-found: error
+          retention-days: 7
+
+  build-web:
+    name: Preserve and validate Three.js Web client
+    needs: validate-r2
+    if: ${{ github.event_name == 'push' || inputs.build_web }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Download existing Web release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p payload
+          gh release download v2.0.0 --repo "$GITHUB_REPOSITORY" --dir payload --pattern 'v1-comparison.mp4' --pattern 'v2-comparison.mp4' --pattern 'v3-comparison.mp4' --pattern 'web-media.zip' --pattern 'languang-r2.glb'
+          gh release download v2.1.0 --repo "$GITHUB_REPOSITORY" --dir payload --pattern 'walk-assets-v2.1.0.zip'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      - run: npm run check

@@ -13,8 +13,6 @@ data = lab / 'R2'
 src = root / 'src'
 walk_src = root / 'walk-src'
 out = root / 'dist'
-assets = root / 'payload' if (root / 'payload').is_dir() else root.parent / 'release'
-assets_v21 = root / 'payload' if (root / 'payload' / 'walk-assets-v2.1.0.zip').is_file() else root.parent / 'release_v2_1'
 
 read = lambda p: p.read_text(encoding='utf8')
 get = lambda p: json.loads(read(p))
@@ -22,11 +20,40 @@ js = lambda v: json.dumps(v, ensure_ascii=False, separators=(',', ':')).replace(
 
 required = ['languang-r2.glb', 'web-media.zip'] + [f'v{i}-comparison.mp4' for i in (1, 2, 3)]
 checks = get(root / 'release-inputs.json')
+
+# Resolve each input independently. A pre-existing payload/ directory may only
+# contain the newer roaming archive, while legacy releases remain in ../release.
+# Selecting by directory alone made that valid mixed layout fail unnecessarily.
+payload_dir = root / 'payload'
+legacy_base_dir = root.parent / 'release'
+legacy_walk_dir = root.parent / 'release_v2_1'
+
+def resolve_asset(name, candidates):
+    for directory in candidates:
+        candidate = directory / name
+        if candidate.is_file():
+            return candidate
+    return None
+
+asset_paths = {
+    name: resolve_asset(name, [payload_dir, legacy_base_dir])
+    for name in required
+}
+walk_zip_path = resolve_asset('walk-assets-v2.1.0.zip', [payload_dir, legacy_walk_dir])
+missing = [name for name, path in asset_paths.items() if path is None]
+if walk_zip_path is None:
+    missing.append('walk-assets-v2.1.0.zip')
+if missing:
+    searched = ', '.join(str(path) for path in [payload_dir, legacy_base_dir, legacy_walk_dir])
+    raise FileNotFoundError(
+        'Missing build inputs: ' + ', '.join(missing) +
+        f'. Run `npm run assets:fetch` to download verified files into {payload_dir}. '
+        f'Searched: {searched}'
+    )
 for name in required:
-    if hashlib.sha256((assets / name).read_bytes()).hexdigest() != checks[name]:
+    if hashlib.sha256(asset_paths[name].read_bytes()).hexdigest() != checks[name]:
         raise ValueError('Release checksum mismatch: ' + name)
 
-walk_zip_path = assets_v21 / 'walk-assets-v2.1.0.zip'
 if hashlib.sha256(walk_zip_path.read_bytes()).hexdigest() != checks['walk-assets-v2.1.0.zip']:
     raise ValueError('Release checksum mismatch: walk-assets-v2.1.0.zip')
 
@@ -38,16 +65,16 @@ out.mkdir(exist_ok=True)
 for name in ['cam0.jpg', 'cam1.jpg', 'cam2.jpg', 'cam3.jpg', 'Three-LICENSE.txt']:
     shutil.copyfile(root / 'site' / name, out / name)
 for name in required[2:]:
-    shutil.copyfile(assets / name, out / name)
+    shutil.copyfile(asset_paths[name], out / name)
 
-with zipfile.ZipFile(assets / 'web-media.zip') as z:
+with zipfile.ZipFile(asset_paths['web-media.zip']) as z:
     approved = {f'{a}-v{i}.{ext}' for i in (1, 2, 3) for a, ext in [('frame', 'jpg'), ('reference', 'mp4')]}
     if set(z.namelist()) != approved or len(z.infolist()) != 6:
         raise ValueError('Unexpected media archive contents')
     for name in sorted(approved):
         (out / name).write_bytes(z.read(name))
 
-model = (assets / 'languang-r2.glb').read_bytes()
+model = asset_paths['languang-r2.glb'].read_bytes()
 (out / 'campus.glb.gz').write_bytes(gzip.compress(model, compresslevel=7, mtime=0))
 
 layout = get(data / 'layout.json')

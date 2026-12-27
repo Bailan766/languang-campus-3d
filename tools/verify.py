@@ -8,6 +8,9 @@ out = root / 'dist'
 data = root / 'lab/R2'
 get = lambda p: json.loads(p.read_text(encoding='utf8'))
 
+if not out.is_dir():
+    raise FileNotFoundError('dist does not exist. Run `npm run build` first.')
+
 expected_files = {'index.html', 'version.json', 'viewer.js', 'Three-LICENSE.txt', 'plan.svg', 'campus.glb.gz', '.campus-build'} | {f'cam{i}.jpg' for i in range(4)}
 for i in (1, 2, 3):
     expected_files.update([f'v{i}-comparison.mp4', f'reference-v{i}.mp4', f'frame-v{i}.jpg'])
