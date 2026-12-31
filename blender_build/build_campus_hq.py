@@ -287,27 +287,13 @@ def carve_opening_in_mesh(obj, bx0, bx1, by0, by1, bz0, bz1):
         (Vector((0, 0, bz0)), Vector((0, 0, 1))),
         (Vector((0, 0, bz1)), Vector((0, 0, -1))),
     ]
-    margin = 4.0
+    # Long wall triangles can cross the room even with their centre far away.
+    # Split the whole source mesh, then remove only faces inside the box.
     for p_co, p_no in planes:
-        # Select only geometry near the target box so bisect stays fast & local
-        geom = []
-        for f in bm.faces:
-            fc = mw @ f.calc_center_median()
-            if (bx0 - margin <= fc.x <= bx1 + margin and
-                    by0 - margin <= fc.y <= by1 + margin and
-                    bz0 - margin <= fc.z <= bz1 + margin):
-                geom.append(f)
-                geom.extend(f.edges)
-                geom.extend(f.verts)
-        geom = list(set(geom))
-        if not geom:
-            continue
+        geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
         l_co = inv @ p_co
-        l_no = (inv.to_3x3() @ p_no).normalized()
-        try:
-            bmesh.ops.bisect_plane(bm, geom=geom, plane_co=l_co, plane_no=l_no, use_snap_center=False)
-        except Exception:
-            pass
+        l_no = (mw.to_3x3().transposed() @ p_no).normalized()
+        bmesh.ops.bisect_plane(bm, geom=geom, plane_co=l_co, plane_no=l_no, use_snap_center=False)
 
     to_del = []
     for f in bm.faces:
@@ -363,7 +349,7 @@ def add_walkable_rooms(detail_col):
     lb_p0 = px_to_blender_m(764, 1.15, 658)
     lb_p1 = px_to_blender_m(799, 4.35, 638)
     cr_p0 = px_to_blender_m(479, 0.08, 792.5)
-    cr_p1 = px_to_blender_m(514, 3.52, 759)
+    cr_p1 = px_to_blender_m(514, 3.52, 753.5)
 
     for ob in list(bpy.context.scene.objects):
         if ob.type != 'MESH':
@@ -461,7 +447,7 @@ def add_walkable_rooms(detail_col):
     if (signs / 'podium_screen.png').is_file():
         make_textured_plane('Classroom_PodiumScreen', signs / 'podium_screen.png', 484.8, 1.36, 774.5, 0.72, 0.44, 90.0, detail_col, emissive=0.35, height_is_meters=True)
     if (signs / 'classroom_wall_charts.png').is_file():
-        make_textured_plane('Classroom_WallCharts', signs / 'classroom_wall_charts.png', 493.5, 1.78, 784.85, 2.9, 1.45, 0.0, detail_col, height_is_meters=True)
+        make_textured_plane('Classroom_WallCharts', signs / 'classroom_wall_charts.png', 493.5, 1.78, 784.85, 2.9, 1.45, 180.0, detail_col, height_is_meters=True)
 
     # ---- 4. Pivotable Doors + Cycles Interior Daylight Area Lights (export_lights=False keeps GLB clean!) ----
     def create_hinge_door(obj_name, hinge_px, h_bottom_m, hinge_pz, width_m, height_m, is_glass_door):
@@ -487,7 +473,8 @@ def add_walkable_rooms(detail_col):
         ldata.shape = 'RECTANGLE'
         ldata.size = size_x
         ldata.size_y = size_y
-        ldata.energy = energy
+        # Leave headroom for diffuse bounce in the exported sRGB lightmaps.
+        ldata.energy = energy * 0.055
         ldata.color = color
         lobj = bpy.data.objects.new(name, ldata)
         loc = px_to_blender_m(px, y_m, pz)

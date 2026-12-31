@@ -170,7 +170,7 @@ func set_quality_mode(qual_idx: int) -> void:
 	if qual_idx == 0:
 		auto_fsr_enabled = true
 		res_scale = lerpf(bounds.x, bounds.y, 0.58)
-		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR if is_mob else Viewport.SCALING_3D_MODE_FSR
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR if is_mob or RenderingServer.get_rendering_device() == null else Viewport.SCALING_3D_MODE_FSR
 		vp.scaling_3d_scale = res_scale
 		vp.fsr_sharpness = 0.25
 	elif qual_idx == 1:
@@ -182,7 +182,7 @@ func set_quality_mode(qual_idx: int) -> void:
 		# Extreme 60-120FPS Adaptive / Kirin & Dimensity Fast Mode
 		auto_fsr_enabled = true
 		res_scale = bounds.x + 0.04
-		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR if is_mob else Viewport.SCALING_3D_MODE_FSR
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR if is_mob or RenderingServer.get_rendering_device() == null else Viewport.SCALING_3D_MODE_FSR
 		vp.scaling_3d_scale = res_scale
 		vp.fsr_sharpness = 0.20
 

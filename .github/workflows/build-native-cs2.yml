@@ -277,7 +277,21 @@ jobs:
             Write-Warning "Godot --export-release exited with $expExit, but exe and pck exist and are non-empty and no SCRIPT ERROR:/Parse Error:/Failed to load script/SHADER ERROR was found in the log; continuing."
           }
 
-      - name: Bundle NVIDIA dGPU D3D12 Forward+ launchers, guide & enforce < 120MB ZIP
+      - name: Check exported Windows client startup with its own PCK
+        if: ${{ !inputs.publish }}
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP "campus-boot.log"
+          $app = Start-Process -FilePath (Resolve-Path "build/LanguangCampusCS2.exe") -WindowStyle Hidden -ArgumentList @("--headless", "--quit-after", "6", "--log-file", $log) -Wait -PassThru
+          $output = Get-Content -LiteralPath $log -Raw
+          if ($app.ExitCode -ne 0 -or $output -notmatch 'campus_hq loaded' -or $output -match 'SCRIPT ERROR|Parse Error|Failed to load script|SHADER ERROR') {
+            Get-Content -LiteralPath $log | Select-String 'ERROR|Campus' | Select-Object -First 10
+            throw "Exported Windows client did not initialize"
+          }
+          Write-Host "Windows client loaded the campus from its exported PCK."
+
+      - name: Bundle Windows launchers and guide, enforce 145 MB ZIP budget
         shell: pwsh
         run: |
           $launcherMain = @(

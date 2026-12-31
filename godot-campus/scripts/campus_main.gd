@@ -422,7 +422,7 @@ func _setup_environment() -> void:
 	env_res.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
 	env_res.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env_res.ssao_enabled = not is_mobile
+	env_res.ssao_enabled = not is_mobile and RenderingServer.get_rendering_device() != null
 	env_res.ssao_radius = 1.4
 	env_res.ssao_intensity = 1.55
 	env_res.ssao_power = 1.35
@@ -1158,14 +1158,14 @@ func _apply_lighting(idx: int) -> void:
 			sky_mat.sky_top_color = Color(0.22, 0.50, 0.88)
 			sky_mat.sky_horizon_color = Color(0.76, 0.87, 0.96)
 		env_res.ambient_light_sky_contribution = 0.88
-		env_res.ambient_light_energy = 0.96
+		env_res.ambient_light_energy = 0.74
 		env_res.tonemap_exposure = 1.00
 		env_res.fog_light_color = Color(0.76, 0.85, 0.94)
 		env_res.fog_density = 0.00022
 		env_res.adjustment_contrast = 1.06
-		env_res.adjustment_saturation = 1.08
+		env_res.adjustment_saturation = 0.94
 		sun.light_color = Color(1.0, 0.98, 0.95)
-		sun.light_energy = 2.25
+		sun.light_energy = 1.52
 		sun.rotation_degrees = Vector3(-46.0, -40.0, 0.0)
 	elif lighting_idx == 1:
 		# 1: Documentary Overcast Soft Daylight
@@ -1254,11 +1254,11 @@ func _apply_quality(idx: int) -> void:
 	elif quality_idx == 0:
 		# Desktop CS2 Steady 60+ FPS
 		vp.msaa_3d = Viewport.MSAA_DISABLED
-		vp.use_taa = true
+		vp.use_taa = RenderingServer.get_rendering_device() != null
 		RenderingServer.directional_shadow_atlas_set_size(2048, true)
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 		sun.directional_shadow_max_distance = 185.0
-		env_res.ssao_enabled = true
+		env_res.ssao_enabled = RenderingServer.get_rendering_device() != null
 		env_res.ssil_enabled = false
 		env_res.ssr_enabled = wet_rain
 		env_res.volumetric_fog_enabled = false
@@ -1267,11 +1267,11 @@ func _apply_quality(idx: int) -> void:
 	elif quality_idx == 1:
 		# Desktop Ultra Photo
 		vp.msaa_3d = Viewport.MSAA_2X
-		vp.use_taa = true
+		vp.use_taa = RenderingServer.get_rendering_device() != null
 		RenderingServer.directional_shadow_atlas_set_size(4096, true)
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 		sun.directional_shadow_max_distance = 300.0
-		env_res.ssao_enabled = true
+		env_res.ssao_enabled = RenderingServer.get_rendering_device() != null
 		env_res.ssil_enabled = true
 		env_res.ssr_enabled = true
 		env_res.volumetric_fog_enabled = true
@@ -1319,7 +1319,8 @@ func _teleport_to(idx: int) -> void:
 		rig.app_mode = "walk"
 		aerial.set_wipe_visible(false)
 		hud.aerial_label.visible = false
-	companion_pos = rig.player_pos + Vector3(1.8, 0.0, 1.4)
+	companion_pos = rig.player_pos + Basis(Vector3.UP, nyaw) * Vector3(1.8, 0.0, 1.4)
+	companion_pos.y = _analytic_ground(companion_pos.x, companion_pos.z)
 
 
 func _handle_interact() -> void:
@@ -1769,7 +1770,7 @@ func _process(delta: float) -> void:
 		prompt = missions.get_hud_summary(interactions.baskets_scored, interactions.get_discovered_count(), interactions.landmarks.size(), rpg)
 
 	var has_extra_prompt: bool = (not vc_prompt.is_empty()) or (rpg != null and rpg.is_near_tuck_shop(rig.player_pos))
-	touch_hud.update_state(vehicles.is_driving(), vehicles.get_active_vehicle_name(), vehicles.get_speed_kmh(), near_v >= 0, interactions.holding_ball, has_extra_prompt, vehicles.get_gear_label(), vehicles.rpm_ratio)
+	touch_hud.update_state(vehicles.is_driving(), vehicles.get_active_vehicle_name(), vehicles.get_speed_kmh(), near_v >= 0, interactions.ball_held, has_extra_prompt, vehicles.get_gear_label(), vehicles.rpm_ratio)
 
 	var perf_dict: Dictionary = perf.update(dt) if perf else {}
 	var vc_marks: Array = vice.get_radar_markers() if vice else []

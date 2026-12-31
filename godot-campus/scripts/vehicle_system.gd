@@ -123,6 +123,13 @@ func _setup_launch_sfx() -> void:
 	add_child(sfx_launch_player)
 
 
+# The template lives outside the tree so only the spawned copies render.
+func _exit_tree() -> void:
+	if is_instance_valid(template_root):
+		template_root.free()
+		template_root = null
+
+
 func _spawn_vehicle_entry(spec_idx: int, wp: Vector3, vyaw: float) -> int:
 	var spec: Dictionary = VEHICLE_SPECS[posmod(spec_idx, VEHICLE_SPECS.size())]
 	var car_node: Node3D = null

@@ -364,14 +364,14 @@ def build_sculpted_head(col, parent_torso, loc_on_torso, mat_face, mat_skin, mat
         mat_tie = make_mat("Mat_HairTieNavy", (0.10, 0.14, 0.26, 1.0), roughness=0.55)
         for side in (-1.0, 1.0):
             ctrl_t = [
-                (side * 0.098, -0.018, 0.150),
-                (side * 0.118, -0.030, 0.040),
+                (side * 0.084, -0.020, -0.012),
+                (side * 0.112, -0.030, -0.064),
                 (side * 0.122, -0.038, -0.140),
                 (side * 0.116, -0.042, -0.320),
                 (side * 0.104, -0.040, -0.470),
             ]
             add_hair_ribbon(f"TwinTail_{'L' if side < 0 else 'R'}", hair_back, ctrl_t, 0.034, 0.010, thick=0.016)
-            tie = new_mesh_obj(f"HairTie_{'L' if side < 0 else 'R'}", col, mat_tie, parent=hair_back, loc=(side * 0.102, -0.020, 0.148))
+            tie = new_mesh_obj(f"HairTie_{'L' if side < 0 else 'R'}", col, mat_tie, parent=hair_back, loc=ctrl_t[0])
             tbm = bmesh.new()
             bmesh.ops.create_uvsphere(tbm, u_segments=14, v_segments=10, radius=0.020)
             for v in tbm.verts:
