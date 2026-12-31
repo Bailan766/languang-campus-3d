@@ -29,12 +29,22 @@ jobs:
       GODOT_VERSION: 4.3-stable
       GODOT_TEMPLATE_VERSION: 4.3.stable
       NOTO_COMMIT: f8d157532fbfaeda587e826d4cd5b21a49186f7c
-      DISTRICT_PROJECT: ${{ runner.temp }}/open-district-project
-      DISTRICT_OUTPUT: ${{ runner.temp }}/open-district-output
-      DISTRICT_LOGS: ${{ runner.temp }}/open-district-logs
-      DISTRICT_TOOLS: ${{ runner.temp }}/open-district-tools
 
     steps:
+      - name: Prepare isolated build paths
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $paths = @{
+            DISTRICT_PROJECT = 'open-district-project'
+            DISTRICT_OUTPUT = 'open-district-output'
+            DISTRICT_LOGS = 'open-district-logs'
+            DISTRICT_TOOLS = 'open-district-tools'
+          }
+          foreach ($entry in $paths.GetEnumerator()) {
+            $path = Join-Path $env:RUNNER_TEMP $entry.Value
+            "$($entry.Key)=$path" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
       - name: Check out the selected source revision
         uses: actions/checkout@v4
         with:
