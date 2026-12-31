@@ -8,14 +8,14 @@
 
 [![在线总览](https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E6%80%BB%E8%A7%88-GitHub%20Pages-2ea44f)](https://bailan766.github.io/languang-campus-3d/)
 [![第一/第三人称漫游](https://img.shields.io/badge/1P%2F3P%20%E6%BC%AB%E6%B8%B8-%2Fwalk%2F-blue)](https://bailan766.github.io/languang-campus-3d/walk/)
-[![最新版本](https://img.shields.io/github/v/release/Bailan766/languang-campus-3d?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC)](https://github.com/Bailan766/languang-campus-3d/releases/tag/v5.0.0)
+[![最新版本](https://img.shields.io/github/v/release/Bailan766/languang-campus-3d?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC)](https://github.com/Bailan766/languang-campus-3d/releases/tag/v8.0.0)
 [![Three.js](https://img.shields.io/badge/Three.js-0.173-black)](https://threejs.org/)
 [![Godot](https://img.shields.io/badge/Godot-4.3-478cbf)](https://godotengine.org/)
 [![Blender](https://img.shields.io/badge/Blender-4.2-orange)](https://www.blender.org/)
 
 [🌐 在线总览](https://bailan766.github.io/languang-campus-3d/) ·
 [🚶 第一/第三人称漫游](https://bailan766.github.io/languang-campus-3d/walk/) ·
-[⬇️ 下载 v5.0.0 双端版](https://github.com/Bailan766/languang-campus-3d/releases/tag/v5.0.0) ·
+[⬇️ 下载 v8.0.0 双端版](https://github.com/Bailan766/languang-campus-3d/releases/tag/v8.0.0) ·
 [🎬 三段航拍对照原片](https://github.com/Bailan766/languang-campus-3d/releases/tag/v2.0.0)
 
 </div>
@@ -36,13 +36,17 @@
 | :--- | :--- | :--- |
 | 🌐 在线总览 | <https://bailan766.github.io/languang-campus-3d/> | 全校三维总览，浏览器直接打开 |
 | 🚶 在线漫游 | <https://bailan766.github.io/languang-campus-3d/walk/> | 第一/第三人称走进校园 |
-| 📱 安卓版 | [LanguangCampus-GTA-v5.0.0.apk](https://github.com/Bailan766/languang-campus-3d/releases/download/v5.0.0/LanguangCampus-GTA-v5.0.0.apk)（约 81 MB） | 骁龙专优，`arm64-v8a` |
-| 🖥️ Windows 版 | [LanguangCampus-GTA-Win64-v5.0.0.zip](https://github.com/Bailan766/languang-campus-3d/releases/download/v5.0.0/LanguangCampus-GTA-Win64-v5.0.0.zip)（约 87 MB） | 解压即玩 |
+| 📱 安卓版 | [LanguangCampus-GTA-v8.0.0.apk](https://github.com/Bailan766/languang-campus-3d/releases/download/v8.0.0/LanguangCampus-GTA-v8.0.0.apk)（88.5 MB） | 骁龙专优，`arm64-v8a` |
+| 🖥️ Windows 版 | [LanguangCampus-GTA-Win64-v8.0.0.zip](https://github.com/Bailan766/languang-campus-3d/releases/download/v8.0.0/LanguangCampus-GTA-Win64-v8.0.0.zip)（94.4 MB） | 解压即玩 |
 | 🎬 对照原片 | [Release v2.0.0](https://github.com/Bailan766/languang-campus-3d/releases/tag/v2.0.0) | 三段「实拍 vs 模型」同机位对照视频 + GLB/Blend 模型 |
 
-## v5.0.0 · 圣安地列斯级双端旗舰版
+## v8.0.0 · Cycles 光追全写实双端旗舰版
 
-当前最新主线，Blender 4.2.3 LTS（Cycles）+ Godot 4.3 Forward+/Mobile 云端编译，Win64 + Android 双端交付：
+当前最新主线，Win64 + Android 双端交付，下载见上方快速体验表。
+
+## v5.0.0 · 圣安地列斯级双端旗舰版（历史版本）
+
+Blender 4.2.3 LTS（Cycles）+ Godot 4.3 Forward+/Mobile 云端编译，Win64 + Android 双端交付：
 
 - **6 款可驾驶载具**：蓝光 SuperGT 跑车、圣安地列斯肌肉车、红蓝警灯巡逻车、黄色校车、薄荷小电驴、公路赛车；氮气 + 飘移烧胎
 - **8 大开放世界任务**：校园大奖赛、60 秒三分球挑战、12 地标巡礼、800 分飘移大师、校园快车快递员、三星巡逻逃脱等
@@ -62,7 +66,7 @@
 | `C` | 切换第一 / 第三人称 |
 | `V` | 切换飞行 |
 
-### v5.0.0 双端版（节选，以游戏内提示为准）
+### 双端版（节选，以游戏内提示为准）
 
 | 按键 | 作用 |
 | :--- | :--- |
@@ -92,7 +96,10 @@
 | `v3.0.0` | Blender 4.2 + Godot 4.3 | 阴天柔光 PBR、21 镜头 5,143 帧航拍、Win64 版 |
 | `v4.0.0` | 模块化 Godot + Shader | 张拉膜校门/校名墙、可进门厅与 101 教室、晚自习夜景、投篮/雷达/拍照 |
 | `v4.1.0` | 全修 + 稳帧 + 监控 | 修 4 项 Bug、细节精雕、动态 FSR 稳 60+ FPS、实时 GPU/CPU 监控 |
-| **`v5.0.0`** | **双端 GTA 旗舰版** | **6 载具、8 任务、4 主角、20 校徽、Win64 + Android** |
+| `v5.0.0` | 双端 GTA 旗舰版 | 6 载具、8 任务、4 主角、20 校徽、Win64 + Android |
+| `v6.0.0` | 写实罪恶都市双端旗舰版 | 写实天空、Veloce 驾控、8 载具、喷漆消星、产业收租、拖拽改键 |
+| `v7.0.0` | Cycles 全局光照烘焙 | Blender Cycles GI 烘焙、室内光照贴图 |
+| **`v8.0.0`** | **Cycles 光追全写实双端旗舰版** | **当前最新，安卓 88.5MB / Win 94.4MB** |
 
 ## 复刻是怎么对齐的
 
@@ -155,6 +162,6 @@ npm run preview        # 在 http://127.0.0.1:4173 预览 dist/
 
 <div align="center">
 
-**分得清哪边是实拍吗？** 👉 [在线总览](https://bailan766.github.io/languang-campus-3d/) · [走进校园](https://bailan766.github.io/languang-campus-3d/walk/) · [下载双端版](https://github.com/Bailan766/languang-campus-3d/releases/tag/v5.0.0)
+**分得清哪边是实拍吗？** 👉 [在线总览](https://bailan766.github.io/languang-campus-3d/) · [走进校园](https://bailan766.github.io/languang-campus-3d/walk/) · [下载双端版](https://github.com/Bailan766/languang-campus-3d/releases/tag/v8.0.0)
 
 </div>
