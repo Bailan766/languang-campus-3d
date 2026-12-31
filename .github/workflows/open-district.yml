@@ -1,0 +1,256 @@
+name: Open District PC Test Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/open-district-slice
+    paths:
+      - .github/workflows/open-district.yml
+      - godot-campus/scenes/open_district.tscn
+      - godot-campus/scripts/district/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: open-district-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows-test-build:
+    name: Validate and export the original district for Win64
+    runs-on: windows-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GODOT_VERSION: 4.3-stable
+      GODOT_TEMPLATE_VERSION: 4.3.stable
+      NOTO_COMMIT: f8d157532fbfaeda587e826d4cd5b21a49186f7c
+      DISTRICT_PROJECT: ${{ runner.temp }}/open-district-project
+      DISTRICT_OUTPUT: ${{ runner.temp }}/open-district-output
+      DISTRICT_LOGS: ${{ runner.temp }}/open-district-logs
+      DISTRICT_TOOLS: ${{ runner.temp }}/open-district-tools
+
+    steps:
+      - name: Check out the selected source revision
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python for isolated staging
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Stage only the independent district scene and scripts
+        shell: python
+        run: |
+          import os
+          import re
+          import shutil
+          from pathlib import Path
+
+          source = Path(os.environ["GITHUB_WORKSPACE"]) / "godot-campus"
+          stage = Path(os.environ["DISTRICT_PROJECT"])
+          stage.mkdir()
+          for name in ("DISTRICT_OUTPUT", "DISTRICT_LOGS", "DISTRICT_TOOLS"):
+              Path(os.environ[name]).mkdir()
+          (stage / "scenes").mkdir()
+          (stage / "scripts").mkdir()
+          (stage / "fonts").mkdir()
+          scene = source / "scenes/open_district.tscn"
+          scripts = source / "scripts/district"
+          assert scene.is_file(), "Missing independent open_district.tscn"
+          assert (scripts / "district_main.gd").is_file(), "Missing district entry script"
+          shutil.copy2(scene, stage / "scenes/open_district.tscn")
+          shutil.copytree(scripts, stage / "scripts/district",
+                          ignore=shutil.ignore_patterns("*.uid", "*.import"))
+          config = (source / "project.godot").read_text(encoding="utf-8")
+
+          def setting(section, key, value):
+              global config
+              marker = f"[{section}]"
+              if marker not in config:
+                  config += f"\n{marker}\n"
+              start = config.index(marker) + len(marker)
+              end = config.find("\n[", start)
+              if end == -1:
+                  end = len(config)
+              body = config[start:end]
+              pattern = rf"(?m)^{re.escape(key)}=.*$"
+              entry = f"{key}={value}"
+              if re.search(pattern, body):
+                  body = re.sub(pattern, lambda _: entry, body)
+              else:
+                  body += f"\n{entry}\n"
+              config = config[:start] + body + config[end:]
+
+          setting("application", "config/name", '"澄川大学·南街 | 原创开放街区垂直切片"')
+          setting("application", "run/main_scene", '"res://scenes/open_district.tscn"')
+          setting("application", "config/use_custom_user_dir", "true")
+          setting("application", "config/custom_user_dir_name", '"ChengchuanOpenDistrict"')
+          setting("gui", "theme/custom_font", '"res://fonts/district_cjk.otf"')
+          setting("display", "window/size/viewport_width", "1920")
+          setting("display", "window/size/viewport_height", "1080")
+          setting("rendering", "scaling_3d/scale", "1.0")
+          (stage / "project.godot").write_text(config, encoding="utf-8")
+          (stage / "export_presets.cfg").write_text('''[preset.0]
+          name="District Windows"
+          platform="Windows Desktop"
+          runnable=true
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path=""
+
+          [preset.0.options]
+          custom_template/debug=""
+          custom_template/release=""
+          debug/export_console_wrapper=2
+          binary_format/embed_pck=false
+          binary_format/architecture="x86_64"
+          texture_format/s3tc_bptc=true
+          texture_format/etc2_astc=false
+          codesign/enable=false
+          application/modify_resources=false
+          ''', encoding="utf-8")
+          print(f"Independent project staged at {stage}")
+          print("Original campus entry point, assets and audio are not packaged.")
+
+      - name: Download and verify official Godot and Windows export templates
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $release = "https://github.com/godotengine/godot/releases/download/$env:GODOT_VERSION"
+          $engineName = "Godot_v$($env:GODOT_VERSION)_win64.exe.zip"
+          $templatesName = "Godot_v$($env:GODOT_VERSION)_export_templates.tpz"
+          $checksums = Join-Path $env:DISTRICT_TOOLS 'SHA512-SUMS.txt'
+          curl.exe -fsSL --retry 3 --connect-timeout 30 --max-time 180 "$release/SHA512-SUMS.txt" -o $checksums
+          if ($LASTEXITCODE -ne 0) { throw 'Official checksum download failed' }
+          $manifest = Get-Content $checksums
+          foreach ($name in @($engineName, $templatesName)) {
+            $archive = Join-Path $env:DISTRICT_TOOLS $name
+            curl.exe -fsSL --retry 3 --connect-timeout 30 --max-time 900 "$release/$name" -o $archive
+            if ($LASTEXITCODE -ne 0) { throw "Download failed: $name" }
+            $pattern = '^([0-9a-fA-F]{128})\s+\*?' + [regex]::Escape($name) + '$'
+            $lines = @($manifest | Where-Object { $_ -match $pattern })
+            if ($lines.Count -ne 1 -or $lines[0] -notmatch $pattern) { throw "No unique checksum for $name" }
+            $expected = $Matches[1]
+            if ((Get-FileHash -Algorithm SHA512 $archive).Hash -ine $expected) { throw "Checksum mismatch: $name" }
+          }
+          $engineDir = Join-Path $env:DISTRICT_TOOLS 'engine'
+          Expand-Archive -LiteralPath (Join-Path $env:DISTRICT_TOOLS $engineName) -DestinationPath $engineDir
+          $templateDir = Join-Path $env:APPDATA "Godot/export_templates/$env:GODOT_TEMPLATE_VERSION"
+          New-Item -ItemType Directory -Path $templateDir -Force | Out-Null
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $env:DISTRICT_TOOLS $templatesName))
+          try {
+            foreach ($name in @('windows_debug_x86_64.exe', 'windows_release_x86_64.exe', 'windows_release_x86_64_console.exe', 'version.txt')) {
+              $entry = $zip.GetEntry("templates/$name")
+              if ($null -eq $entry) { throw "Export template missing: $name" }
+              [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $templateDir $name), $true)
+            }
+          } finally { $zip.Dispose() }
+          $godot = Join-Path $engineDir "Godot_v$($env:GODOT_VERSION)_win64_console.exe"
+          $version = & $godot --version
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^4\.3\.stable\.') { throw "Unexpected engine version: $version" }
+          Write-Host $version
+          "DISTRICT_GODOT=$godot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $version | Out-File -FilePath (Join-Path $env:DISTRICT_LOGS 'engine-version.txt') -Encoding utf8
+
+      - name: Bundle the licensed Simplified Chinese font
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $fontBase = "https://raw.githubusercontent.com/notofonts/noto-cjk/$env:NOTO_COMMIT/Sans"
+          curl.exe -fsSL --retry 3 --connect-timeout 30 --max-time 180 "$fontBase/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf" -o "$env:DISTRICT_PROJECT/fonts/district_cjk.otf"
+          if ($LASTEXITCODE -ne 0) { throw 'Chinese font download failed' }
+          curl.exe -fsSL --retry 3 --connect-timeout 30 --max-time 60 "$fontBase/LICENSE" -o "$env:DISTRICT_OUTPUT/Noto-CJK-LICENSE.txt"
+          if ($LASTEXITCODE -ne 0) { throw 'Font license download failed' }
+          if ((Get-Item "$env:DISTRICT_PROJECT/fonts/district_cjk.otf").Length -lt 1000000) { throw 'Invalid Chinese font download' }
+
+      - name: Import, self-test, export and validate the Windows package
+        timeout-minutes: 12
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          function Invoke-DistrictGodot {
+            param([string]$LogName, [string]$Executable, [string[]]$Arguments, [switch]$RequireSelfTestPass)
+            $log = Join-Path $env:DISTRICT_LOGS $LogName
+            & $Executable @Arguments 2>&1 | Tee-Object -FilePath $log
+            $code = $LASTEXITCODE
+            $text = Get-Content $log -Raw
+            if ($code -ne 0) { throw "Godot failed ($code); see $LogName" }
+            if ($text -match '(?im)SCRIPT ERROR:|SHADER ERROR:|Parse Error:|Failed to load script|^\s*ERROR:') {
+              throw "Godot reported an error despite its exit code; see $LogName"
+            }
+            if ($RequireSelfTestPass -and $text -notmatch '(?m)^\[District\] SELF TEST PASS(?:\b|:)') {
+              throw "District self-test did not report its completion marker; see $LogName"
+            }
+          }
+          Invoke-DistrictGodot 'import.log' $env:DISTRICT_GODOT @('--headless', '--path', $env:DISTRICT_PROJECT, '--import')
+          Invoke-DistrictGodot 'source-smoke.log' $env:DISTRICT_GODOT @('--headless', '--path', $env:DISTRICT_PROJECT, '--fixed-fps', '60', '--quit-after', '180')
+          Invoke-DistrictGodot 'source-self-test.log' $env:DISTRICT_GODOT @('--headless', '--path', $env:DISTRICT_PROJECT, '--fixed-fps', '60', '--quit-after', '3600', '--', '--district-self-test') -RequireSelfTestPass
+          $exe = Join-Path $env:DISTRICT_OUTPUT 'ChengchuanOpenDistrict.exe'
+          Invoke-DistrictGodot 'export.log' $env:DISTRICT_GODOT @('--headless', '--path', $env:DISTRICT_PROJECT, '--export-release', 'District Windows', $exe)
+          $consoleExe = Join-Path $env:DISTRICT_OUTPUT 'ChengchuanOpenDistrict.console.exe'
+          foreach ($file in @($exe, $consoleExe, (Join-Path $env:DISTRICT_OUTPUT 'ChengchuanOpenDistrict.pck'))) {
+            if (-not (Test-Path $file) -or (Get-Item $file).Length -eq 0) { throw "Missing or empty build output: $file" }
+          }
+          Push-Location $env:DISTRICT_OUTPUT
+          try {
+            Invoke-DistrictGodot 'package-smoke.log' $consoleExe @('--headless', '--fixed-fps', '60', '--quit-after', '180')
+            Invoke-DistrictGodot 'package-self-test.log' $consoleExe @('--headless', '--fixed-fps', '60', '--quit-after', '3600', '--', '--district-self-test') -RequireSelfTestPass
+          } finally { Pop-Location }
+
+      - name: Package the PC test build with source provenance
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $notice = @(
+            '澄川大学·南街 — 原创开放街区垂直切片（功能测试版）',
+            '',
+            '解压整个 ZIP 后运行 ChengchuanOpenDistrict.exe。',
+            '当前角色、车辆与场景美术尚未通过写实验收。',
+            '云端完成导入、源码/导出包启动与任务状态自检；未验证实机画质、操作手感或60帧。',
+            '固定60Hz的无画面测试不是性能测试，不是实机路线视频。',
+            '',
+            'WASD移动 / 鼠标视角 / Shift奔跑 / E交互 / F上下车',
+            'Tab地图与任务 / V切换视角 / Esc暂停',
+            '',
+            "源码提交：$env:GITHUB_SHA",
+            "构建运行：$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID",
+            "引擎：Godot $env:GODOT_VERSION，Windows x86_64",
+            "中文字体：Noto Sans CJK SC（SIL OFL，随包附许可），版本 $env:NOTO_COMMIT"
+          ) -join "`r`n"
+          $notice | Out-File -FilePath (Join-Path $env:DISTRICT_OUTPUT '开始前请读.txt') -Encoding utf8
+          $manifest = Get-ChildItem $env:DISTRICT_OUTPUT -File | Get-FileHash -Algorithm SHA256
+          $manifest | ForEach-Object { "$($_.Hash.ToLower())  $([System.IO.Path]::GetFileName($_.Path))" } |
+            Out-File -FilePath (Join-Path $env:DISTRICT_OUTPUT 'SHA256SUMS.txt') -Encoding utf8
+          $shortSha = $env:GITHUB_SHA.Substring(0, 12)
+          Compress-Archive -Path "$env:DISTRICT_OUTPUT/*" -DestinationPath "$env:RUNNER_TEMP/ChengchuanOpenDistrict-Win64-$shortSha.zip"
+          @(
+            '### Original open district: PC test build',
+            "Source: ``$env:GITHUB_SHA``",
+            'Godot 4.3 import, 180-frame source startup, Windows export and 180-frame packaged startup passed.',
+            'Source and exported Windows package both completed --district-self-test with exit 0 and the [District] SELF TEST PASS marker.',
+            'Headless state checks do not validate visual quality, manual gameplay completion, GPU frame rate or the one-minute route capture.',
+            'Download the Win64 artifact, extract the inner ZIP, and run ChengchuanOpenDistrict.exe.'
+          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - name: Upload the standalone Windows test ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-district-win64-${{ github.run_number }}
+          path: ${{ runner.temp }}/ChengchuanOpenDistrict-Win64-*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload import, startup and export logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-district-logs-${{ github.run_number }}
+          path: ${{ runner.temp }}/open-district-logs/
+          if-no-files-found: warn
+          retention-days: 14
