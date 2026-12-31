@@ -520,6 +520,7 @@ def main():
     _plaster_src = 'plaster_color' if 'plaster_color' in raw else 'brick_color'
     _brick_src = 'brick_color' if 'brick_color' in raw else _plaster_src
     tint_specs = [
+        ('front_brick', _brick_src, (0.95, 0.67, 0.53), 0.70, 0.93),
         ('brick',   _brick_src,    (0.92, 0.80, 0.72), 0.72, 0.98),
         ('warm',    _plaster_src,  (0.96, 0.90, 0.80), 0.48, 1.04),
         ('peach',   _plaster_src,  (0.98, 0.88, 0.78), 0.50, 1.04),
@@ -527,8 +528,8 @@ def main():
         ('wine',    _brick_src,    (0.82, 0.62, 0.58), 0.70, 0.90),
         ('pink',    _plaster_src,  (0.95, 0.88, 0.84), 0.44, 1.02),
         ('rose',    _plaster_src,  (0.92, 0.80, 0.76), 0.52, 0.98),
-        ('terrace', 'paving_color',  (0.88, 0.87, 0.84), 0.45, 0.98),
-        ('pave',    'paving_color',  (0.78, 0.78, 0.76), 0.42, 0.94),
+        ('terrace', 'paving_color',  (0.72, 0.72, 0.73), 0.30, 0.82),
+        ('pave',    'paving_color',  (0.61, 0.63, 0.65), 0.27, 0.80),
         ('roof',    'paving_color',  (0.64, 0.65, 0.64), 0.35, 0.88),
         ('slab',    'paving_color',  (0.62, 0.64, 0.63), 0.35, 0.90),
         ('road',    'asphalt_color', (0.72, 0.73, 0.74), 0.30, 0.92),

@@ -52,16 +52,20 @@ void fragment() {
 		ALPHA_SCISSOR_THRESHOLD = 0.45;
 	}
 	vec3 col = tex.rgb * COLOR.rgb;
+	if (is_foliage) {
+		float shade = dot(col, vec3(0.30, 0.57, 0.13));
+		col = mix(col, vec3(shade), 0.28) * vec3(1.03, 0.88, 0.86);
+	}
 	if (is_foliage && campus_autumn > 0.01) {
 		// Douyin real autumn ginkgo / amber foliage tint
 		float h_var = fract(sin(dot(floor(v_world.xz * 0.25), vec2(12.9898, 78.233))) * 43758.5453);
-		vec3 gold_leaf = mix(vec3(0.92, 0.72, 0.16), vec3(0.84, 0.42, 0.14), h_var * 0.65);
+		vec3 gold_leaf = mix(vec3(0.91, 0.62, 0.09), vec3(0.68, 0.19, 0.045), season.y * 0.70 + h_var * 0.30);
 		float lum = dot(col, vec3(0.299, 0.587, 0.114));
-		col = mix(col, gold_leaf * (0.68 + lum * 0.75), campus_autumn * step(0.5, season.x) * (0.78 + 0.19 * season.y));
+		col = mix(col, gold_leaf * (0.21 + lum * 1.65), campus_autumn * step(0.5, season.x) * (0.78 + 0.19 * season.y));
 	}
 	ALBEDO = col * mix(1.0, 0.82, clamp(campus_wetness, 0.0, 1.0) * 0.5);
 	if (is_foliage) {
-		BACKLIGHT = vec3(0.24, 0.36, 0.12);
+		BACKLIGHT = vec3(0.085, 0.098, 0.042);
 	}
 	ROUGHNESS = mix(roughness_val, 0.36, clamp(campus_wetness, 0.0, 1.0) * 0.7);
 	METALLIC = 0.0;

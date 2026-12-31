@@ -182,13 +182,14 @@ def populate_campus_trees_in_cycles(scene, tree_meshes, repo):
         previous = multiply.outputs[0]
     nt.links.new(previous, base)
     for i, (tx, tz, height, radius) in enumerate(records):
-        width = radius * 2.05
+        avenue = abs(abs(tz - 144.7) - 11.55) < 0.2
+        width = radius * (3.78 if avenue else 2.24)
         aspect = 0.87 + ((i * 37) % 23) * 0.01
         for part, mesh in enumerate(tree_meshes):
             obj = bpy.data.objects.new(f'Tree_{i}_{part}', mesh)
             obj.location = (tx, -tz, -0.05)
             obj.rotation_euler.z = (i * 2.39996) % math.tau
-            obj.scale = (width * aspect, width, height + radius * 0.82)
+            obj.scale = (width * aspect, width, (height + radius * 0.82) * (1.58 if avenue else 1.06))
             if mesh == leaves:
                 obj.color = (*SUMMER[i % len(SUMMER)], 1.0)
             collection.objects.link(obj)

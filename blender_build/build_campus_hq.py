@@ -123,6 +123,7 @@ def build_realistic_material(mat):
 
     pack_map = {
         # v6.0.0: Real brick texture contrast on brick/rust/wine + warm stone plaster on warm/peach/pink
+        'front_brick': ('brick', 0.43, 3.0),
         'brick':   ('brick',   0.52, 2.8),
         'warm':    ('plaster', 0.28, 3.2),
         'peach':   ('plaster', 0.26, 3.4),
@@ -183,12 +184,12 @@ def build_realistic_material(mat):
         return tile_m
 
     if name in ('glass', 'blue', 'aqua'):
-        col_map = {'glass': (0.09, 0.14, 0.24, 1.0), 'blue': (0.12, 0.26, 0.48, 1.0), 'aqua': (0.16, 0.48, 0.58, 1.0)}
+        col_map = {'glass': (0.028, 0.052, 0.086, 1.0), 'blue': (0.034, 0.074, 0.132, 1.0), 'aqua': (0.16, 0.48, 0.58, 1.0)}
         bsdf.inputs['Base Color'].default_value = col_map[name]
-        bsdf.inputs['Roughness'].default_value = 0.045 if name == 'glass' else 0.07
-        bsdf.inputs['Metallic'].default_value = 0.66 if name == 'glass' else 0.48
+        bsdf.inputs['Roughness'].default_value = 0.26 if name in ('glass', 'blue') else 0.12
+        bsdf.inputs['Metallic'].default_value = 0.28 if name in ('glass', 'blue') else 0.42
         if 'Coat Weight' in bsdf.inputs:
-            bsdf.inputs['Coat Weight'].default_value = 1.0 if name == 'glass' else 0.65
+            bsdf.inputs['Coat Weight'].default_value = 0.18 if name in ('glass', 'blue') else 0.5
             bsdf.inputs['Coat Roughness'].default_value = 0.02
         if 'IOR' in bsdf.inputs:
             bsdf.inputs['IOR'].default_value = 1.52
@@ -207,7 +208,7 @@ def build_realistic_material(mat):
 
     if name in ('rim', 'ash', 'jade', 'slate'):
         cols = {
-            'rim': (0.82, 0.80, 0.76, 1.0),
+            'rim': (0.42, 0.37, 0.31, 1.0),
             'ash': (0.50, 0.52, 0.52, 1.0),
             'jade': (0.16, 0.40, 0.38, 1.0),
             'slate': (0.34, 0.38, 0.40, 1.0),
@@ -1770,6 +1771,22 @@ def main():
         mat_tile[mat.name] = build_realistic_material(mat) or 2.6
         mat['tile_m'] = mat_tile[mat.name]
 
+    # R2 group A has peach/warm plaster shared with other buildings.
+    front = bpy.data.materials.new('front_brick')
+    mat_tile[front.name] = build_realistic_material(front)
+    front['tile_m'] = mat_tile[front.name]
+    surfaces = 0
+    for ob in scene.objects:
+        if ob.type != 'MESH' or ob.name.split('.')[0] != 'A':
+            continue
+        for slot in ob.material_slots:
+            if slot.material and slot.material.name.split('.')[0] in ('peach', 'warm'):
+                slot.material = front
+                surfaces += 1
+    if not surfaces:
+        raise RuntimeError('R2 group A facade slots missing')
+    print('Calibrated main elevation surfaces:', surfaces)
+
     detail_col = bpy.data.collections.new('Campus_RealPhoto_Details')
     scene.collection.children.link(detail_col)
     add_real_campus_details(detail_col)
@@ -1824,7 +1841,7 @@ def main():
             (OUT / ep.name).write_bytes(ep.read_bytes())
 
     # Populate all 698 lush botanical 3D trees + subtle distant horizon apron for Cycles verification
-    if TEST_BUILD:
+    if TEST_BUILD or os.getenv('CAMPUS_GAMEPLAY_MEDIA') == '1':
         export_scanned_tree_glb()
         return
     tree_meshes = campus_foliage.build_tree_template_meshes(TEX_WORK, load_img)

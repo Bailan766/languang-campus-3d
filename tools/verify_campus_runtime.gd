@@ -62,6 +62,8 @@ func _run() -> void:
 	var error := _validate_world()
 	if not error.is_empty():
 		return _fail(error)
+	if not game.hud.walk_button.visible or game.hud.radar.visible:
+		return _fail("Walking HUD did not start compact")
 	if game.leaf_litter.visible or not await _view("campus_plaza"):
 		return _fail("Summer plaza failed")
 	_tap(KEY_V)
@@ -74,6 +76,8 @@ func _run() -> void:
 		return _fail("Corridor / classroom input failed at " + str(game.rig.player_pos))
 	if not await _details():
 		return _fail("Detail view or seasonal transition failed")
+	if not await _tour():
+		return _fail("Tour, map or season control regression")
 	var file := FileAccess.open(output.path_join("runtime_metadata.json"), FileAccess.WRITE)
 	if not file:
 		return _fail("Cannot create runtime metadata")
@@ -138,7 +142,7 @@ func _validate_world() -> String:
 		if npc.visual.is_inside_tree() and npc.visual.has_student_rig():
 			students += 1
 	report.rigged_npcs = students
-	if students == 0:
+	if students < 20:
 		return "No rigged students"
 	return ""
 
@@ -290,7 +294,7 @@ func _details() -> bool:
 	_pose(505, 829, 515, 843, -0.18)
 	if not await _view("table_tennis"):
 		return false
-	_pose(704, 831, 696, 842, -0.16)
+	_pose(684, 846, 696, 842, -0.19)
 	if not await _view("stone_table"):
 		return false
 	var center: Vector3 = game._px_to_world(696, 842)
@@ -300,7 +304,7 @@ func _details() -> bool:
 				and npc.visual.global_position.distance_to(center) < 2.0:
 			nearby += 1
 	report.stone_table_students = nearby
-	if nearby == 0:
+	if nearby < 2:
 		return false
 	_tap(KEY_V)
 	game._teleport_to(2)
@@ -323,6 +327,39 @@ func _details() -> bool:
 		if game.autumn_val < 0.1:
 			break
 	return not game.leaf_litter.visible and not game.leaf_particles.emitting
+
+
+func _tour() -> bool:
+	_tap(KEY_F7)
+	await RenderingServer.frame_post_draw
+	if not game.hud.radar.visible or game.hud.walk_button.visible:
+		return false
+	_tap(KEY_F7)
+	_tap(KEY_V)
+	var stops := [1, 2, 0, 3]
+	var names := ["tour_gate", "tour_avenue", "tour_plaza", "tour_classroom"]
+	for i in stops.size():
+		if i == 1:
+			game.hud.walk_button.pressed.emit()
+		else:
+			_tap(KEY_F6)
+		await RenderingServer.frame_post_draw
+		if game.tour_index != i or game.hud.spawn_opt.selected != stops[i] or not game.hud.walk_button.visible:
+			return false
+		if not await _view(names[i]):
+			return false
+		if i == 2:
+			game.hud.visible = false
+			_pose(721, 821, 780, 657, 0.12)
+			if not await _view("plaza_wide"):
+				return false
+			game._apply_lighting(2)
+			if not await _view("plaza_sunset"):
+				return false
+			game._apply_lighting(0)
+			game.hud.visible = true
+	report.tour_stops = names
+	return true
 
 
 func _view(label: String) -> bool:
@@ -354,6 +391,18 @@ func _capture(label: String) -> bool:
 		for x in range(380, 1540, 40):
 			samples[image.get_pixel(x, y).to_rgba32()] = true
 	var filename := label + ".png"
+	if label == "campus_plaza":
+		var clipped := []
+		for left in [270, 1210]:
+			var count := 0
+			for y in range(250, 600):
+				for x in range(left, left + 445):
+					var c := image.get_pixel(x, y)
+					if mini(c.r8, mini(c.g8, c.b8)) >= 250:
+						count += 1
+			clipped.append(count / 155750.0)
+		report.facade_near_white = clipped
+		print("[CampusQA] near-white facade fractions ", clipped)
 	if samples.size() < 32 or image.save_png(output.path_join(filename)) != OK:
 		return false
 	report.shots.append({"file": filename, "width": image.get_width(), "height": image.get_height(),

@@ -1470,7 +1470,7 @@ def main() -> None:
     build_languang_uniform_person(is_boy=True, is_tommy=False)
     build_languang_uniform_person(is_boy=True, is_tommy=True)
     build_campus_vehicles()
-    if os.getenv("CAMPUS_TEST_BUILD") != "1":
+    if os.getenv("CAMPUS_TEST_BUILD") != "1" and os.getenv("CAMPUS_GAMEPLAY_MEDIA") != "1":
         render_showcases()
 
 

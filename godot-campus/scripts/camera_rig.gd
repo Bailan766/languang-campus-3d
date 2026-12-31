@@ -267,7 +267,7 @@ func _sync_camera(dt: float, camera: Camera3D, actual_speed: float, sprint: bool
 	var target_fov := 62.0
 	if feel_mode != 1 and app_mode != "fly" and sprint and actual_speed > 2.2:
 		target_fov = 66.5 if feel_mode == 0 else 68.5
-	cur_fov = lerpf(cur_fov, target_fov, minf(1.0, dt * 8.0))
+	cur_fov = lerpf(cur_fov, target_fov, 1.0 - exp(-8.0 * dt))
 	camera.fov = cur_fov
 
 	# Roll tilt only in Cinematic mode (feel_mode == 2)
@@ -300,7 +300,7 @@ func _sync_camera(dt: float, camera: Camera3D, actual_speed: float, sprint: bool
 		tp_current_pos = target_cpos
 		tp_initialized = true
 	else:
-		tp_current_pos = tp_current_pos.lerp(target_cpos, minf(1.0, dt * 16.0))
+		tp_current_pos = tp_current_pos.lerp(target_cpos, 1.0 - exp(-16.0 * dt))
 	camera.global_position = tp_current_pos
 	camera.look_at(pivot + Vector3(0.0, 0.08, 0.0), Vector3.UP)
 

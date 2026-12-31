@@ -86,6 +86,9 @@ var lighting_idx: int = 0
 var quality_idx: int = 0       # 0=Smart Balanced, 1=Ultra Photo, 2=Fast SoC Esports
 var photo_filter_idx: int = 0  # 0=Natural, 1=Warm Film, 2=Vice 80s, 3=B&W
 var wet_rain: bool = false
+const TOUR_STOPS := [1, 2, 0, 3]
+const TOUR_TITLES := ["校门 · 蓝光中学", "林荫大道", "主楼广场", "西翼 · 101 教室"]
+var tour_index := -1
 var autumn_season: bool = false
 var wet_val: float = 0.0
 var night_val: float = 0.0
@@ -301,6 +304,7 @@ func _ready() -> void:
 	_apply_lighting(4 if vice.vice_mode_enabled else 0)
 	_apply_quality(2 if (is_mobile and (perf.soc_family == "dimensity" or perf.soc_family == "kirin")) else 0)
 	_teleport_to(0)
+	hud.set_walk_mode(true)
 	_set_mouse_capture(not is_mobile)
 
 
@@ -456,6 +460,14 @@ func _setup_environment() -> void:
 	add_child(sun)
 
 
+# Spatially interleave evergreen and deciduous trees on both sides of the avenue.
+# Use this same decision for foliage colour, particles and ground litter.
+func _deciduous(td: Array) -> bool:
+	var x := roundi(float(td[0]) * 10.0)
+	var z := roundi(float(td[1]) * 10.0)
+	return posmod(x * 13 + z * 7, 17) < 11
+
+
 func _load_campus_and_trees() -> void:
 	# v5.0.1: campus buildings were invisible on Android (trees/cars/characters fine).
 	# Add to tree BEFORE material upgrade, force cull/LOD safety, and fall back to
@@ -541,8 +553,8 @@ func _load_campus_and_trees() -> void:
 		buckets[key].append([i, td])
 
 	var palette := [
-		Color(0.84, 0.97, 0.79), Color(0.74, 0.86, 0.83),
-		Color(1.0, 0.95, 0.71), Color(0.85, 0.88, 0.78),
+		Color(0.64, 0.78, 0.62), Color(0.51, 0.65, 0.57),
+		Color(0.83, 0.86, 0.57), Color(0.64, 0.68, 0.54),
 	]
 	for key in buckets.keys():
 		var entries: Array = buckets[key]
@@ -563,14 +575,16 @@ func _load_campus_and_trees() -> void:
 			for j in range(b_count):
 				var idx: int = entries[j][0]
 				var td: Array = entries[j][1]
-				var width := float(td[3]) * 2.05
+				var avenue := absf(absf(float(td[1]) - 144.7) - 11.55) < 0.2
+				var width := float(td[3]) * (3.78 if avenue else 2.24)
+				var height := (float(td[2]) + float(td[3]) * 0.82) * (1.58 if avenue else 1.06)
 				var aspect := 0.87 + float((idx * 37) % 23) * 0.01
 				var b := Basis(Vector3.UP, fmod(float(idx) * 2.39996, TAU))
-				b = b.scaled(Vector3(width * aspect, float(td[2]) + float(td[3]) * 0.82, width))
+				b = b.scaled(Vector3(width * aspect, height, width))
 				mm.set_instance_transform(j, Transform3D(b, Vector3(float(td[0]), -0.05, float(td[1]))))
 				mm.set_instance_color(j, palette[idx % palette.size()] if is_leaf else Color.WHITE)
 				# A deterministic visual mix, not a claim of botanical identification.
-				mm.set_instance_custom_data(j, Color(float(idx % 10) / 9.0, float((idx * 17) % 31) / 31.0, 0, 1))
+				mm.set_instance_custom_data(j, Color(1.0 if _deciduous(td) else 0.0, float((idx * 17) % 31) / 31.0, 0, 1))
 			var mmi := MultiMeshInstance3D.new()
 			mmi.name = "R2Trees_%s_%d" % [str(key), part_index]
 			mmi.multimesh = mm
@@ -578,7 +592,7 @@ func _load_campus_and_trees() -> void:
 			mmi.visibility_range_end = 180.0 if is_mobile else 275.0
 			add_child(mmi)
 	for i in range(trees_data.size()):
-		if i % 10 >= 5:
+		if _deciduous(trees_data[i]):
 			var td: Array = trees_data[i]
 			autumn_tree_positions.append(Vector3(float(td[0]), 0, float(td[1])))
 	_setup_leaf_litter(buckets)
@@ -617,9 +631,8 @@ func _setup_leaf_litter(buckets: Dictionary) -> void:
 	for key in buckets.keys():
 		var positions: Array[Vector3] = []
 		for entry in buckets[key]:
-			var index: int = entry[0]
 			var td: Array = entry[1]
-			if index % 10 < 5:
+			if not _deciduous(td):
 				continue
 			var x := float(td[0])
 			var z := float(td[1])
@@ -679,10 +692,10 @@ func _force_campus_visibility(node: Node) -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		mi.visible = true
-		mi.extra_cull_margin = 1200.0
-		mi.lod_bias = 8.0
+		mi.extra_cull_margin = 1200.0 if is_mobile else 3.0
+		mi.lod_bias = 8.0 if is_mobile else 1.5
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		if mi.mesh != null:
+		if is_mobile and mi.mesh != null:
 			var aabb := mi.mesh.get_aabb()
 			mi.custom_aabb = aabb.grow(600.0)
 	elif node is Node3D:
@@ -824,7 +837,7 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 				if bm.emission_enabled:
 					sm.set_shader_parameter("base_emission", bm.emission_energy_multiplier)
 					sm.set_shader_parameter("emission_color", Vector3(bm.emission.r, bm.emission.g, bm.emission.b))
-				var is_glass_mat := low_nm.contains("glass")
+				var is_glass_mat := low_nm.contains("glass") or bm.resource_name == "blue"
 				sm.set_shader_parameter("is_glass", is_glass_mat)
 				sm.set_shader_parameter("is_lamp_bulb", nm.contains("LampBulb") or nm.contains("InteriorLight"))
 				mat_cache[cache_key] = sm
@@ -847,12 +860,12 @@ func _stylize_flat_material(bm: BaseMaterial3D, nm: String) -> void:
 	elif low.contains("pave") or low.contains("terrace") or low.contains("slab"):
 		bm.roughness = 0.82
 		bm.metallic = 0.0
-	elif low.contains("glass"):
-		bm.roughness = 0.06
+	elif low.contains("glass") or bm.resource_name == "blue":
+		bm.roughness = 0.25
 		bm.metallic = 0.35
 		bm.clearcoat_enabled = true
 		bm.clearcoat = 1.0
-	if detail_tex and not (low.contains("glass") or low.contains("lampbulb")):
+	if detail_tex and not (low.contains("glass") or low.contains("lampbulb") or bm.resource_name == "blue"):
 		bm.detail_enabled = true
 		bm.detail_albedo = detail_tex
 		bm.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
@@ -1158,14 +1171,14 @@ func _apply_lighting(idx: int) -> void:
 			sky_mat.sky_top_color = Color(0.22, 0.50, 0.88)
 			sky_mat.sky_horizon_color = Color(0.76, 0.87, 0.96)
 		env_res.ambient_light_sky_contribution = 0.88
-		env_res.ambient_light_energy = 0.74
-		env_res.tonemap_exposure = 1.00
+		env_res.ambient_light_energy = 0.54
+		env_res.tonemap_exposure = 0.94
 		env_res.fog_light_color = Color(0.76, 0.85, 0.94)
 		env_res.fog_density = 0.00022
 		env_res.adjustment_contrast = 1.06
 		env_res.adjustment_saturation = 0.94
 		sun.light_color = Color(1.0, 0.98, 0.95)
-		sun.light_energy = 1.52
+		sun.light_energy = 1.08 if RenderingServer.get_rendering_device() == null else 1.42
 		sun.rotation_degrees = Vector3(-46.0, -40.0, 0.0)
 	elif lighting_idx == 1:
 		# 1: Documentary Overcast Soft Daylight
@@ -1305,6 +1318,8 @@ func _teleport_to(idx: int) -> void:
 		return
 	var s: Dictionary = SPAWNS[idx]
 	hud.spawn_opt.select(idx)
+	hud.stop_text = "校园漫游"
+	hud.refresh_season(autumn_season)
 	var p := _px_to_world(s["px"].x, s["px"].y)
 	var lk := _px_to_world(s["look"].x, s["look"].y)
 	var gy := _analytic_ground(p.x, p.z)
@@ -1367,8 +1382,25 @@ func _apply_saved_touch_layout() -> void:
 	hud.apply_custom_layout(input_binder.touch_layout, vp_sz)
 
 
+func _next_tour_stop() -> void:
+	if vehicles.is_driving():
+		hud.show_toast("请先下车，再开始校园漫游")
+		return
+	tour_index = (tour_index + 1) % TOUR_STOPS.size()
+	rig.app_mode = "walk" if rig.app_mode == "fly" else rig.app_mode
+	_teleport_to(TOUR_STOPS[tour_index])
+	hud.set_walk_mode(true)
+	hud.show_stop(tour_index + 1, TOUR_TITLES[tour_index], autumn_season)
+
+
 func _handle_quick_action(aid: String) -> void:
 	match aid:
+		"tour": _next_tour_stop()
+		"walk_hud": hud.set_walk_mode(not hud.walk_mode)
+		"season":
+			autumn_season = not autumn_season
+			hud.show_toast("校园季节 · " + ("金秋" if autumn_season else "盛夏"))
+			hud.refresh_season(autumn_season)
 		"outfit": _cycle_outfit()
 		"companion": _toggle_companion()
 		"mission": _cycle_mission()
@@ -1557,9 +1589,9 @@ func _input(event: InputEvent) -> void:
 			KEY_BACKSPACE:
 				interactions.reset_basketball()
 				hud.show_toast("篮球已复位至南侧球场")
-			KEY_K:
-				autumn_season = not autumn_season
-				hud.show_toast("校园季节: " + ("金秋银杏黄叶" if autumn_season else "盛夏苍翠绿冠"))
+			KEY_K: _handle_quick_action("season")
+			KEY_F6: _handle_quick_action("tour")
+			KEY_F7: _handle_quick_action("walk_hud")
 			KEY_C:
 				if rig.app_mode == "photo":
 					_cycle_photo_filter()
@@ -1733,7 +1765,7 @@ func _process(delta: float) -> void:
 
 	vehicles.update_night_lights(night_val)
 	_step_companion(dt)
-	npcs.step_npcs(dt, Callable(self, "_analytic_ground"), Callable(self, "_is_blocked"))
+	npcs.step_npcs(dt, Callable(self, "_analytic_ground"), Callable(self, "_is_blocked"), camera.global_position)
 	missions.step_missions(dt, rig.player_pos, interactions.baskets_scored, interactions.landmarks, rpg)
 	if vice:
 		vice.update_vice_city(dt, rig.player_pos, vehicles, rpg, rig)
@@ -1772,6 +1804,7 @@ func _process(delta: float) -> void:
 	var has_extra_prompt: bool = (not vc_prompt.is_empty()) or (rpg != null and rpg.is_near_tuck_shop(rig.player_pos))
 	touch_hud.update_state(vehicles.is_driving(), vehicles.get_active_vehicle_name(), vehicles.get_speed_kmh(), near_v >= 0, interactions.ball_held, has_extra_prompt, vehicles.get_gear_label(), vehicles.rpm_ratio)
 
+	hud.set_activity_controls(vehicles.is_driving() or missions.mission_id > 0 or rig.app_mode == "aerial" or layout_editor.editor_open)
 	var perf_dict: Dictionary = perf.update(dt) if perf else {}
 	var vc_marks: Array = vice.get_radar_markers() if vice else []
 	hud.update_hud(dt, _format_telemetry(), prompt, rig.player_pos, rig.yaw,

@@ -47,6 +47,12 @@ var btn_quick_pill: Button
 
 var quick_drawer: PanelContainer
 var quick_open: bool = false
+var walk_mode := false
+var activity_controls := false
+var walk_button: Button
+var stop_text := "校园漫游"
+var stop_season := "盛夏"
+var mobile_ui := false
 
 var _safe_left: float = 14.0
 var _safe_right: float = 14.0
@@ -95,6 +101,27 @@ func setup(spawns: Array, blocks: Dictionary, origin_px: Vector2, m_per_px: floa
 	glass_sb.set_border_width_all(1)
 	glass_sb.set_corner_radius_all(14)
 	glass_sb.set_content_margin_all(10)
+
+	mobile_ui = is_mob
+	walk_button = Button.new()
+	walk_button.focus_mode = Control.FOCUS_NONE
+	walk_button.theme = ui_theme
+	walk_button.position = Vector2(_safe_left + 6, _safe_top + 6)
+	walk_button.custom_minimum_size = Vector2(0, 52)
+	walk_button.add_theme_font_size_override("font_size", 18)
+	walk_button.add_theme_color_override("font_color", Color("f9edd0"))
+	for state in ["normal", "hover", "pressed"]:
+		var panel := StyleBoxFlat.new()
+		panel.bg_color = Color("163b39e8") if state == "normal" else Color("295854ed")
+		panel.set_corner_radius_all(8)
+		panel.border_width_left = 4
+		panel.border_color = Color("e9bc73")
+		panel.content_margin_left = 18
+		panel.content_margin_right = 18
+		walk_button.add_theme_stylebox_override(state, panel)
+	walk_button.pressed.connect(func() -> void: quick_action_triggered.emit("tour"))
+	add_child(walk_button)
+	refresh_season(false)
 
 	# Center subtle 1P reticle
 	crosshair = ColorRect.new()
@@ -260,11 +287,11 @@ func setup(spawns: Array, blocks: Dictionary, origin_px: Vector2, m_per_px: floa
 	pill_row.add_theme_constant_override("separation", 8)
 	vc_box.add_child(pill_row)
 
-	btn_menu_pill = _make_glass_pill("☰ 控制中心", Color(0.10, 0.18, 0.30, 0.78))
+	btn_menu_pill = _make_glass_pill("菜单", Color("163b39df"))
 	btn_menu_pill.pressed.connect(func() -> void: menu_requested.emit())
 	pill_row.add_child(btn_menu_pill)
 
-	btn_quick_pill = _make_glass_pill("⚡ 快捷轮盘", Color(0.20, 0.12, 0.28, 0.80))
+	btn_quick_pill = _make_glass_pill("快捷操作", Color("163b39df"))
 	btn_quick_pill.pressed.connect(func() -> void: toggle_quick_drawer())
 	pill_row.add_child(btn_quick_pill)
 
@@ -342,7 +369,7 @@ func _build_quick_drawer(glass_sb: StyleBoxFlat) -> void:
 	quick_drawer.visible = false
 	var qsb := glass_sb.duplicate()
 	qsb.bg_color = Color(0.04, 0.08, 0.14, 0.92)
-	qsb.border_color = Color(0.96, 0.36, 0.78, 0.80)
+	qsb.border_color = Color("e9bc73bb")
 	qsb.set_border_width_all(2)
 	qsb.set_corner_radius_all(18)
 	qsb.set_content_margin_all(16)
@@ -359,10 +386,10 @@ func _build_quick_drawer(glass_sb: StyleBoxFlat) -> void:
 	quick_drawer.add_child(vb)
 
 	var hdr := Label.new()
-	hdr.text = "⚡ 快捷功能轮盘（点选即用 · 释放视野）"
+	hdr.text = "蓝光中学    /    快捷操作"
 	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hdr.add_theme_font_size_override("font_size", 16)
-	hdr.add_theme_color_override("font_color", Color(0.98, 0.54, 0.86))
+	hdr.add_theme_color_override("font_color", Color("f9edd0"))
 	vb.add_child(hdr)
 
 	var grid := GridContainer.new()
@@ -372,6 +399,9 @@ func _build_quick_drawer(glass_sb: StyleBoxFlat) -> void:
 	vb.add_child(grid)
 
 	var items := [
+		["tour",        "漫游 · 下一站"],
+		["season",      "盛夏 / 金秋"],
+		["walk_hud",    "简洁 / 完整界面"],
 		["outfit",      "主角换装(含汤米)"],
 		["companion",   "召唤/解散同伴"],
 		["mission",     "切换开放任务"],
@@ -405,6 +435,35 @@ func _build_quick_drawer(glass_sb: StyleBoxFlat) -> void:
 			quick_action_triggered.emit(aid)
 		)
 		grid.add_child(b)
+
+
+func refresh_season(autumn: bool) -> void:
+	stop_season = "金秋" if autumn else "盛夏"
+	var hint := "下一站 ›" if mobile_ui else "F6 下一站  ·  F7 界面"
+	walk_button.text = "%s    /    %s      %s" % [stop_season, stop_text, hint]
+
+
+func show_stop(index: int, title: String, autumn: bool) -> void:
+	stop_text = "%02d  %s" % [index, title]
+	refresh_season(autumn)
+
+
+func set_walk_mode(enabled: bool) -> void:
+	walk_mode = enabled
+	var compact := walk_mode and not activity_controls
+	walk_button.visible = compact
+	radar.visible = not compact
+	fps_pill.visible = not compact
+	vc_box.get_child(0).visible = not compact
+	gta_hp_bar.visible = not compact
+	gta_st_bar.visible = not compact
+	bot_bar.visible = not compact and not mobile_ui
+
+
+func set_activity_controls(active: bool) -> void:
+	if active != activity_controls:
+		activity_controls = active
+		set_walk_mode(walk_mode)
 
 
 func toggle_quick_drawer(force_state: int = -1) -> bool:
@@ -504,7 +563,7 @@ func apply_custom_layout(layout: Dictionary, vp_sz: Vector2) -> void:
 func update_hud(dt: float, _telemetry: String, prompt_text: String, player_pos: Vector3, yaw: float,
 		landmarks: Array, discovered_cnt: int, show_crosshair: bool, perf: Dictionary = {},
 		veh_pts: Array = [], has_m_target: bool = false, m_target: Vector3 = Vector3.ZERO, extra_markers: Array = []) -> void:
-	crosshair.visible = show_crosshair
+	crosshair.visible = show_crosshair and not walk_button.visible
 
 	if prompt_text.is_empty():
 		prompt_panel.visible = false
@@ -518,7 +577,7 @@ func update_hud(dt: float, _telemetry: String, prompt_text: String, player_pos: 
 			toast_panel.visible = false
 
 	radar_accum += dt
-	if radar_accum >= 0.066:
+	if radar.visible and radar_accum >= 0.066:
 		radar_accum = 0.0
 		radar.update_state(player_pos, yaw, landmarks, discovered_cnt, veh_pts, has_m_target, m_target, extra_markers)
 
