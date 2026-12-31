@@ -8,6 +8,11 @@ on:
         required: false
         default: false
         type: boolean
+      gameplay_media:
+        description: "Use fully baked game assets and in-engine captures for a reviewable release draft"
+        required: false
+        default: false
+        type: boolean
       release_tag:
         description: "New version tag for publishing only, e.g. v8.1.0"
         required: false
@@ -27,6 +32,7 @@ permissions:
 
 env:
   CAMPUS_TEST_BUILD: ${{ inputs.publish && '0' || '1' }}
+  CAMPUS_GAMEPLAY_MEDIA: ${{ inputs.gameplay_media && '1' || '0' }}
   BUILD_LABEL: ${{ inputs.publish && inputs.release_tag || format('test-{0}', github.run_id) }}
   BLENDER_ARTIFACT: ${{ inputs.publish && 'blender-hq-assets-v5' || 'campus-test-assets' }}
   REUSE_CAMPUS: ${{ inputs.reuse_campus_run_id }}
@@ -41,6 +47,9 @@ jobs:
         env:
           TAG: ${{ inputs.release_tag }}
         run: |
+          if [[ "$CAMPUS_GAMEPLAY_MEDIA" == 1 && -n "$REUSE_CAMPUS$REUSE_BLENDER" ]]; then
+            echo "In-game captures must use fresh assets"; exit 1
+          fi
           if [[ "$CAMPUS_TEST_BUILD" == 1 ]]; then
             [[ -z "$REUSE_CAMPUS$REUSE_BLENDER" ]] || { echo 'Test builds always regenerate assets'; exit 1; }
           else
@@ -121,7 +130,7 @@ jobs:
             --python blender_build/build_gta_assets.py -- tex_work blender_out
 
       - name: Encode release previews
-        if: ${{ inputs.publish && inputs.reuse_campus_run_id == '' }}
+        if: ${{ inputs.publish && !inputs.gameplay_media && inputs.reuse_campus_run_id == '' }}
         run: |
           ffmpeg -y -framerate 4 -i blender_out/mp4_frames/frame_%04d.png \
             -vf "framerate=fps=24,scale=1920:1080:flags=lanczos" \
@@ -130,8 +139,7 @@ jobs:
           cp blender_out/cycles_cinema_1080p_v7.mp4 blender_out/cycles_aerial_showcase_v4.mp4
           rm -rf blender_out/mp4_frames
 
-      - name: Check test GLBs, textures and bound student skins
-        if: ${{ !inputs.publish }}
+      - name: Check GLBs, textures and bound student skins
         run: |
           cd blender_out
           for f in campus_hq.glb campus_tree_hq.glb interior_room_atlas.png detail_noise.png \
@@ -151,7 +159,7 @@ jobs:
           PY
 
       - name: Verify full release media
-        if: ${{ inputs.publish }}
+        if: ${{ inputs.publish && !inputs.gameplay_media }}
         run: |
           for f in campus_hq.glb campus_tree_hq.glb interior_room_atlas.png \
                    sky_day_2k.jpg sky_sunset_2k.jpg sky_night_2k.jpg detail_noise.png leaf_cluster_rgba.png \
@@ -278,7 +286,6 @@ jobs:
           }
 
       - name: Check exported Windows client startup with its own PCK
-        if: ${{ !inputs.publish }}
         timeout-minutes: 3
         shell: pwsh
         run: |
@@ -298,41 +305,39 @@ jobs:
             '@echo off',
             'chcp 65001 >nul',
             'set "EXE=%~dp0LanguangCampusCS2.exe"',
-            'reg add "HKCU\Software\Microsoft\DirectX\UserGpuPreferences" /v "%EXE%" /t REG_SZ /d "GpuPreference=2;" /f >nul 2>&1',
-            'echo 正在使用 NVIDIA 独立显卡 (Direct3D 12 Forward+) 启动 蓝光中学 · 圣安地列斯旗舰版 v5.0 ...',
+            'echo 正在以 Direct3D 12 启动 蓝光中学 · 拾光 ...',
             'start "" "%EXE%" --rendering-driver d3d12'
           ) -join "`r`n"
-          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "build\用独显启动_CS2版.cmd"), $launcherMain, [System.Text.UTF8Encoding]::new($false))
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "build\用Direct3D12启动.cmd"), $launcherMain, [System.Text.UTF8Encoding]::new($false))
 
           $launcherVulkan = @(
             '@echo off',
             'chcp 65001 >nul',
             'set "EXE=%~dp0LanguangCampusCS2.exe"',
-            'reg add "HKCU\Software\Microsoft\DirectX\UserGpuPreferences" /v "%EXE%" /t REG_SZ /d "GpuPreference=2;" /f >nul 2>&1',
-            'echo 正在使用独立显卡 (Vulkan Forward+) 启动 蓝光中学 · 圣安地列斯旗舰版 v5.0 ...',
+            'echo 正在以 Vulkan 启动 蓝光中学 · 拾光 ...',
             'start "" "%EXE%" --rendering-driver vulkan'
           ) -join "`r`n"
-          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "build\用Vulkan启动_新驱动专用.cmd"), $launcherVulkan, [System.Text.UTF8Encoding]::new($false))
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "build\用Vulkan启动.cmd"), $launcherVulkan, [System.Text.UTF8Encoding]::new($false))
 
           $launcherGL = @(
             '@echo off',
             'chcp 65001 >nul',
             'set "EXE=%~dp0LanguangCampusCS2.exe"',
-            'reg add "HKCU\Software\Microsoft\DirectX\UserGpuPreferences" /v "%EXE%" /t REG_SZ /d "GpuPreference=2;" /f >nul 2>&1',
-            'echo 正在使用独立显卡 (OpenGL3 极速秒开模式) 启动 蓝光中学 v5.0 ...',
+            'echo 正在以 OpenGL 兼容模式启动 蓝光中学 · 拾光 ...',
             'start "" "%EXE%" --rendering-method gl_compatibility --rendering-driver opengl3'
           ) -join "`r`n"
-          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "build\用OpenGL3秒开_备用.cmd"), $launcherGL, [System.Text.UTF8Encoding]::new($false))
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "build\用OpenGL兼容模式启动.cmd"), $launcherGL, [System.Text.UTF8Encoding]::new($false))
 
           $readme = @(
             '================================================================',
-            '  蓝光中学 · 圣安地列斯级开放世界旗舰客户端 (v5.0.0)',
-            '  5x高精人物雕塑/6款可驾载具/8大GTA任务/4大车载电台/20枚隐藏校徽',
+            '  蓝光中学 · 拾光 (v8.1.0)',
+            '  F6 依次游览校门、林荫大道、主楼广场、西翼 101。K 切换盛夏和金秋。',
+            '  V 切换第一和第三人称。F7 显示完整地图和状态栏。按 Esc 释放鼠标。',
             '================================================================',
             '- W A S D / Shift / Space : 移动 / 加速(氮气) / 跳跃(漂移)',
             '- E / Backspace           : 上下车 / 推门 / 小卖部买补给 / 投篮',
-            '- F1 或 I                 : 打开圣安地列斯控制中心(全校GPS地图/一键刷车/作弊码/画质)',
-            '- U / N / J / Q / F5      : 角色换装(4款) / AI同伴 / 8大任务 / 鸣笛 / 切换4大车载FM电台',
+            '- F1 或 I                 : 打开控制中心(全校GPS地图/一键刷车/作弊码/画质)',
+            '- U / N / J / Q / F5      : 角色换装(5款) / AI同伴 / 8大任务 / 鸣笛 / 切换4大车载FM电台',
             '- B / T / R / K / P / F / O / F3 / F4 : 手感/光影/下雨/秋叶/拍照/航拍/卷帘/性能/触控HUD'
           ) -join "`r`n"
           [System.IO.File]::WriteAllText((Join-Path (Get-Location) "build\README.txt"), $readme, [System.Text.UTF8Encoding]::new($false))
@@ -479,7 +484,7 @@ jobs:
 
   scene_checks:
     name: Walk the campus and capture gameplay
-    if: ${{ !inputs.publish }}
+    if: ${{ !inputs.publish || inputs.gameplay_media }}
     needs: blender_bake
     timeout-minutes: 35
     runs-on: ubuntu-latest
@@ -493,7 +498,7 @@ jobs:
         run: |
           set -eo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb xauth libgl1-mesa-dri fonts-noto-cjk
+          sudo apt-get install -y -qq xvfb xauth libgl1-mesa-dri fonts-noto-cjk ffmpeg
           curl --retry 3 -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip"
           unzip -q godot.zip
           engine=./Godot_v4.3-stable_linux.x86_64
@@ -503,7 +508,12 @@ jobs:
           cp lab/R2/{layout,registration}.json godot-campus/data/
           cp lab/R2/航拍相机.json godot-campus/data/aerial_tracks.json
           cp walk-src/r2-trees-data.json godot-campus/data/
-          python3 tools/stage_test_build.py
+          if [[ "$CAMPUS_TEST_BUILD" == 0 ]]; then
+            mkdir -p godot-campus/audio
+            cp blender_out/audio/*.wav godot-campus/audio/
+          else
+            python3 tools/stage_test_build.py
+          fi
           export XDG_DATA_HOME="$RUNNER_TEMP/campus-user" LIBGL_ALWAYS_SOFTWARE=1
           "$engine" --headless --path godot-campus --import 2>&1 | tee import.log
           ! grep -E 'SCRIPT ERROR|Parse Error|SHADER ERROR' import.log || exit 1
@@ -514,6 +524,13 @@ jobs:
           grep -F '[CampusQA] PASS' runtime.log
           ! grep -E 'SCRIPT ERROR|Parse Error|SHADER ERROR' runtime.log || exit 1
           test -s shots/runtime_metadata.json
+          if [[ "$CAMPUS_GAMEPLAY_MEDIA" == 1 ]]; then
+            test -s "$RUNNER_TEMP/campus-reel/0179.jpg"
+            ffmpeg -hide_banner -loglevel error -framerate 15 -start_number 0 -i "$RUNNER_TEMP/campus-reel/%04d.jpg" \
+              -vf "fade=in:0:6,fade=out:171:9,format=yuv420p" -frames:v 180 -c:v libx264 -crf 18 \
+              -preset fast -movflags +faststart -an shots/Campus-Walk.mp4
+            test -s shots/Campus-Walk.mp4
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -526,8 +543,8 @@ jobs:
     permissions:
       contents: write
       actions: read
-    needs: [check_inputs, blender_bake, godot_build, android_build]
-    if: ${{ always() && inputs.publish && needs.check_inputs.result == 'success' && needs.godot_build.result == 'success' && needs.android_build.result == 'success' }}
+    needs: [check_inputs, blender_bake, godot_build, android_build, scene_checks]
+    if: ${{ always() && inputs.publish && needs.check_inputs.result == 'success' && needs.godot_build.result == 'success' && needs.android_build.result == 'success' && (!inputs.gameplay_media || needs.scene_checks.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -558,13 +575,26 @@ jobs:
           cp dist_artifacts/godot-win64-release-v5/LanguangCampus-GTA-Win64-${TAG}.zip release_files/
           cp dist_artifacts/godot-android-apk-v5/LanguangCampus-GTA-${TAG}.apk release_files/
           cp dist_artifacts/blender-hq-assets-v5/*.glb release_files/
-          cp dist_artifacts/blender-hq-assets-v5/cycles_*.jpg release_files/
-          cp dist_artifacts/blender-hq-assets-v5/cycles_cinema_1080p_v7.mp4 release_files/
-          cp dist_artifacts/blender-hq-assets-v5/cycles_aerial_showcase_v4.mp4 release_files/
+          if [[ "$CAMPUS_GAMEPLAY_MEDIA" == 1 ]]; then
+            shots=dist_artifacts/campus-test-screenshots
+            cp "$shots/Campus-Walk.mp4" release_files/
+            cp "$shots/plaza_wide.png" "$shots/autumn_avenue.png" "$shots/classroom_third_person.png" release_files/
+            zip -q -j "release_files/Campus-Views-$TAG.zip" "$shots"/*.png "$shots"/runtime_metadata.json
+            (cd release_files && sha256sum *.zip *.apk *.glb *.png *.mp4 > SHA256SUMS.txt)
+          else
+            cp dist_artifacts/blender-hq-assets-v5/cycles_*.jpg release_files/
+            cp dist_artifacts/blender-hq-assets-v5/cycles_cinema_1080p_v7.mp4 release_files/
+            cp dist_artifacts/blender-hq-assets-v5/cycles_aerial_showcase_v4.mp4 release_files/
+          fi
           ls -lh release_files
 
           if gh release view "$TAG" >/dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/$TAG"; then
             echo "Existing version, refusing to overwrite"; exit 1
           fi
-          gh release create "$TAG" release_files/* --target "$GITHUB_SHA" \
-            --title "蓝光中学 · 双端版 ($TAG)" --generate-notes
+          if [[ "$CAMPUS_GAMEPLAY_MEDIA" == 1 ]]; then
+            gh release create "$TAG" release_files/* --target "$GITHUB_SHA" --draft \
+              --title "蓝光中学 · 拾光 | 盛夏到金秋 ($TAG)" --notes-file docs/V8_RELEASE.md
+          else
+            gh release create "$TAG" release_files/* --target "$GITHUB_SHA" \
+              --title "蓝光中学 · 双端版 ($TAG)" --generate-notes
+          fi

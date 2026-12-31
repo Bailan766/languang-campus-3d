@@ -608,6 +608,21 @@ func set_vice_mode(enabled: bool, emit_lighting: bool = true) -> void:
 	save_v6_state()
 
 
+var arcade_visible := true
+
+
+func set_arcade_visible(enabled: bool) -> void:
+	if enabled == arcade_visible:
+		return
+	arcade_visible = enabled
+	for ramp in stunt_ramps:
+		ramp.node.visible = enabled
+	for pr in properties:
+		pr.marker_root.visible = enabled
+	for i in jade_nodes.size():
+		jade_nodes[i].visible = enabled and not collected_jade.has(i)
+
+
 func update_vice_city(dt: float, player_pos: Vector3, vehicles: VehicleSystem, rpg: GtaRpgSystem, camera_rig: CameraRig) -> void:
 	if banner_timer > 0.0:
 		banner_timer -= dt
@@ -654,7 +669,7 @@ func update_vice_city(dt: float, player_pos: Vector3, vehicles: VehicleSystem, r
 
 	# 2. Spin Jade Packages & collect
 	for i in range(jade_positions.size()):
-		if collected_jade.has(i):
+		if not arcade_visible or collected_jade.has(i):
 			continue
 		var nd: Node3D = jade_nodes[i]
 		if nd:

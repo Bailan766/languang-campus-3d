@@ -1200,7 +1200,14 @@ func _apply_lighting(idx: int) -> void:
 		sun.rotation_degrees = Vector3(-44.0, -35.0, 0.0)
 	elif lighting_idx == 2 or lighting_idx == 4:
 		# 2: Real Golden Sunset | 4: Vice City 1986 Neon Sunset
-		sky_res.sky_material = sky_panoramas.get("sunset", sky_mat)
+		if RenderingServer.get_rendering_device() == null:
+			sky_res.sky_material = sky_mat
+			sky_mat.sky_top_color = Color(0.24, 0.34, 0.54)
+			sky_mat.sky_horizon_color = Color(0.93, 0.63, 0.42)
+			sky_mat.ground_horizon_color = Color(0.61, 0.44, 0.39)
+			sky_mat.sky_curve = 0.32
+		else:
+			sky_res.sky_material = sky_panoramas.get("sunset", sky_mat)
 		env_res.ambient_light_sky_contribution = 0.86
 		env_res.ambient_light_energy = 0.85
 		env_res.tonemap_exposure = 1.04
@@ -1767,6 +1774,11 @@ func _process(delta: float) -> void:
 	_step_companion(dt)
 	npcs.step_npcs(dt, Callable(self, "_analytic_ground"), Callable(self, "_is_blocked"), camera.global_position)
 	missions.step_missions(dt, rig.player_pos, interactions.baskets_scored, interactions.landmarks, rpg)
+	var arcade := not hud.walk_mode or vehicles.is_driving() or missions.mission_id > 0 or vice.vice_mode_enabled or rpg.wanted_stars > 0
+	if arcade != vice.arcade_visible:
+		vice.set_arcade_visible(arcade)
+		for i in rpg.crest_nodes.size():
+			rpg.crest_nodes[i].visible = arcade and not rpg.collected_crests.has(i)
 	if vice:
 		vice.update_vice_city(dt, rig.player_pos, vehicles, rpg, rig)
 	if rpg:
@@ -1804,7 +1816,7 @@ func _process(delta: float) -> void:
 	var has_extra_prompt: bool = (not vc_prompt.is_empty()) or (rpg != null and rpg.is_near_tuck_shop(rig.player_pos))
 	touch_hud.update_state(vehicles.is_driving(), vehicles.get_active_vehicle_name(), vehicles.get_speed_kmh(), near_v >= 0, interactions.ball_held, has_extra_prompt, vehicles.get_gear_label(), vehicles.rpm_ratio)
 
-	hud.set_activity_controls(vehicles.is_driving() or missions.mission_id > 0 or rig.app_mode == "aerial" or layout_editor.editor_open)
+	hud.set_activity_controls(vehicles.is_driving() or missions.mission_id > 0 or rig.app_mode == "aerial" or rpg.wanted_stars > 0 or layout_editor.editor_open)
 	var perf_dict: Dictionary = perf.update(dt) if perf else {}
 	var vc_marks: Array = vice.get_radar_markers() if vice else []
 	hud.update_hud(dt, _format_telemetry(), prompt, rig.player_pos, rig.yaw,

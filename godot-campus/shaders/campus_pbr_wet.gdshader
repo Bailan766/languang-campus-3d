@@ -78,10 +78,17 @@ void fragment() {
 		raw_r = mix(raw_r, 0.045, puddle * 0.94);
 	}
 
+	if (is_glass) {
+		// Slight pane-to-pane variation in the blue-grey curtain wall.
+		vec2 bay = vec2(dot(wpos.xz, abs(wnorm.zx)), wpos.y);
+		float pane = hash21(floor(bay / vec2(1.64, 1.53)));
+		base *= mix(0.46, 0.68, pane) * mix(0.84, 1.12, smoothstep(2.0, 26.0, wpos.y));
+		raw_r = mix(0.22, 0.36, pane);
+	}
 	ALBEDO = base;
 	ROUGHNESS = raw_r;
 	METALLIC = metal_val;
-	SPECULAR = mix(0.48, 0.90, puddle);
+	SPECULAR = is_glass ? 0.27 : mix(0.48, 0.90, puddle);
 	if (has_normal) {
 		NORMAL_MAP = texture(normal_tex, uv).rgb;
 		NORMAL_MAP_DEPTH = mix(normal_strength, 0.05, puddle);

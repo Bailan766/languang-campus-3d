@@ -499,7 +499,7 @@ def add_southeast_gate_and_lights(detail_col):
     mat_canopy = make_simple_mat('Mat_WhiteTensileCanopy', (0.93, 0.94, 0.95), roughness=0.52, double_sided=True)
     mat_truss = make_simple_mat('Mat_GateSteelTruss', (0.86, 0.87, 0.89), roughness=0.36, metallic=0.65)
     mat_slate = make_simple_mat('Mat_MonumentSlate', (0.16, 0.19, 0.23), roughness=0.68)
-    mat_hedge = make_simple_mat('Mat_HedgeGreen', (0.20, 0.36, 0.21), roughness=0.88)
+    mat_hedge = make_simple_mat('Mat_HedgeGreen', (0.035, 0.106, 0.029), roughness=0.88)
     mat_pole = make_simple_mat('Mat_LamppostDark', (0.15, 0.17, 0.20), roughness=0.42, metallic=0.60)
     mat_bulb = make_simple_mat('Mat_LampBulb', (1.0, 0.84, 0.55), roughness=0.20, emissive=(1.0, 0.72, 0.38), em_str=2.2)
 
@@ -603,7 +603,7 @@ def add_southeast_gate_and_lights(detail_col):
     ob_w.data.materials.append(mat_slate)
     detail_col.objects.link(ob_w)
     # Facing East (+X): yaw = +90 deg turns -Y normal to +X
-    make_textured_plane('Sign_GateMonument', signs / 'gate_monument.png', 1524.5, 1.56, 1106.0, 5.4, 1.28, 90.0, detail_col, height_is_meters=True)
+    make_textured_plane('Sign_GateMonument', signs / 'gate_monument.png', 1524.5, 1.83, 1106.0, 8.95, 1.92, 90.0, detail_col, height_is_meters=True)
 
     # 3. Classic Tall Avenue Lampposts along Avenue & Plaza edges (dark iron poles + warm bulb heads)
     bm_p = bmesh.new()

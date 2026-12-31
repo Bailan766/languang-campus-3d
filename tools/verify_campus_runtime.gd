@@ -9,7 +9,7 @@ const SIZE := Vector2i(1920, 1080)
 const REQUIRED_MESHES := [
 	"Classroom101_Interior", "Classroom_StudyDetails", "Classroom_DailyTaskBoard",
 	"Classroom_RearBanner", "Campus_StreetDetails", "Campus_StreetScooters",
-	"Bulletin_Face_0", "Campus_ACUnits", "Campus_V502_Facade", "Campus_3D_Frames_Railings",
+	"Campus_GardenBorders", "Bulletin_Face_0", "Bulletin_Face_Back_0", "Campus_ACUnits", "Campus_V502_Facade", "Campus_3D_Frames_Railings",
 ]
 
 var game
@@ -76,8 +76,12 @@ func _run() -> void:
 		return _fail("Corridor / classroom input failed at " + str(game.rig.player_pos))
 	if not await _details():
 		return _fail("Detail view or seasonal transition failed")
+	game.hud.visible = true
 	if not await _tour():
 		return _fail("Tour, map or season control regression")
+	if OS.get_environment("CAMPUS_GAMEPLAY_MEDIA") == "1":
+		if not await _record_walk():
+			return _fail("Could not capture the 1080p tour")
 	var file := FileAccess.open(output.path_join("runtime_metadata.json"), FileAccess.WRITE)
 	if not file:
 		return _fail("Cannot create runtime metadata")
@@ -332,7 +336,7 @@ func _details() -> bool:
 func _tour() -> bool:
 	_tap(KEY_F7)
 	await RenderingServer.frame_post_draw
-	if not game.hud.radar.visible or game.hud.walk_button.visible:
+	if not game.hud.radar.visible or game.hud.walk_button.visible or not game.vice.arcade_visible:
 		return false
 	_tap(KEY_F7)
 	_tap(KEY_V)
@@ -344,7 +348,7 @@ func _tour() -> bool:
 		else:
 			_tap(KEY_F6)
 		await RenderingServer.frame_post_draw
-		if game.tour_index != i or game.hud.spawn_opt.selected != stops[i] or not game.hud.walk_button.visible:
+		if game.tour_index != i or game.hud.spawn_opt.selected != stops[i] or not game.hud.walk_button.visible or game.vice.arcade_visible:
 			return false
 		if not await _view(names[i]):
 			return false
@@ -360,6 +364,48 @@ func _tour() -> bool:
 			game.hud.visible = true
 	report.tour_stops = names
 	return true
+
+
+# A separate sequence of scripted camera takes in the actual running scene.
+# Keep this separate from the input checks above, with no post-render substitutions.
+func _record_walk() -> bool:
+	var folder := OS.get_environment("RUNNER_TEMP").path_join("campus-reel")
+	if not folder.is_absolute_path() or DirAccess.make_dir_recursive_absolute(folder) != OK:
+		return false
+	if game.rig.perspective != "1p":
+		return false
+	game.hud.visible = false
+	game.companion_enabled = false
+	game.rig.feel_mode = 1
+	var takes := [
+		[Vector2(706, 825), Vector2(738, 825), Vector2(781, 655), 0.125],
+		[Vector2(1056, 1105), Vector2(1038, 1105), Vector2(789, 1106), 0.025],
+		[Vector2(1038, 1105), Vector2(1020, 1105), Vector2(789, 1106), 0.025],
+		[Vector2(682, 849), Vector2(684, 837), Vector2(696, 842), -0.17],
+		[Vector2(506, 774.5), Vector2(496, 774.5), Vector2(481, 774.5), -0.07],
+	]
+	var frame := 0
+	for i in takes.size():
+		var take: Array = takes[i]
+		var start: Vector2 = take[0]
+		var end: Vector2 = take[1]
+		var target: Vector2 = take[2]
+		if i == 2:
+			_tap(KEY_K)
+		if i == 3:
+			game._apply_lighting(2)
+		if i == 4:
+			game._apply_lighting(0)
+		for k in 36:
+			var p := start.lerp(end, k / 36.0)
+			_pose(p.x, p.y, target.x, target.y, float(take[3]))
+			await RenderingServer.frame_post_draw
+			var shot := root.get_texture().get_image()
+			if shot.get_size() != SIZE or shot.save_jpg(folder.path_join("%04d.jpg" % frame), 0.96) != OK:
+				return false
+			frame += 1
+	report.reel = {"frames": frame, "fps": 15, "camera": "scripted in-engine"}
+	return frame == 180
 
 
 func _view(label: String) -> bool:
@@ -403,6 +449,9 @@ func _capture(label: String) -> bool:
 			clipped.append(count / 155750.0)
 		report.facade_near_white = clipped
 		print("[CampusQA] near-white facade fractions ", clipped)
+		if maxf(clipped[0], clipped[1]) > 0.20:
+			image.save_png(output.path_join("facade_regression.png"))
+			return false
 	if samples.size() < 32 or image.save_png(output.path_join(filename)) != OK:
 		return false
 	report.shots.append({"file": filename, "width": image.get_width(), "height": image.get_height(),
