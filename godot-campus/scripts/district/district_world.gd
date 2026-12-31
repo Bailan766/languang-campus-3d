@@ -124,9 +124,10 @@ func _build_environment() -> void:
 	environment.background_mode = Environment.BG_SKY
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color("b4c4d0")
-	environment.reflected_light_source = Environment.REFLECTED_SOURCE_SKY
+	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	environment.ssao_enabled = true
+	# Compatibility and headless renderers have no RenderingDevice and cannot run SSAO.
+	environment.ssao_enabled = RenderingServer.get_rendering_device() != null
 	environment.ssao_intensity = 1.1
 	environment.ssao_radius = 1.3
 	environment.fog_enabled = true

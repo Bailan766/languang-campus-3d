@@ -102,7 +102,7 @@ jobs:
           setting("application", "run/main_scene", '"res://scenes/open_district.tscn"')
           setting("application", "config/use_custom_user_dir", "true")
           setting("application", "config/custom_user_dir_name", '"ChengchuanOpenDistrict"')
-          setting("gui", "theme/custom_font", '"res://fonts/district_cjk.otf"')
+          setting("gui", "theme/custom_font", '""')
           setting("display", "window/size/viewport_width", "1920")
           setting("display", "window/size/viewport_height", "1080")
           setting("rendering", "scaling_3d/scale", "1.0")
@@ -200,6 +200,11 @@ jobs:
             }
           }
           Invoke-DistrictGodot 'import.log' $env:DISTRICT_GODOT @('--headless', '--path', $env:DISTRICT_PROJECT, '--import')
+          $configPath = Join-Path $env:DISTRICT_PROJECT 'project.godot'
+          $config = [System.IO.File]::ReadAllText($configPath)
+          if ($config -notmatch '(?m)^theme/custom_font=""\r?$') { throw 'Expected custom font disabled during first import' }
+          $config = $config.Replace('theme/custom_font=""', 'theme/custom_font="res://fonts/district_cjk.otf"')
+          [System.IO.File]::WriteAllText($configPath, $config, [System.Text.UTF8Encoding]::new($false))
           Invoke-DistrictGodot 'source-smoke.log' $env:DISTRICT_GODOT @('--headless', '--path', $env:DISTRICT_PROJECT, '--fixed-fps', '60', '--quit-after', '180')
           Invoke-DistrictGodot 'source-self-test.log' $env:DISTRICT_GODOT @('--headless', '--path', $env:DISTRICT_PROJECT, '--fixed-fps', '60', '--quit-after', '3600', '--', '--district-self-test') -RequireSelfTestPass
           $exe = Join-Path $env:DISTRICT_OUTPUT 'ChengchuanOpenDistrict.exe'

@@ -6,6 +6,7 @@ const Actor = preload("res://scripts/district/district_actor.gd")
 const Missions = preload("res://scripts/district/district_missions.gd")
 const DistrictMap = preload("res://scripts/district/district_map.gd")
 const Capture = preload("res://scripts/district/district_capture.gd")
+const Preview = preload("res://scripts/district/district_preview.gd")
 var district: World
 var player: Actor
 var vehicles: Array[Actor] = []
@@ -36,8 +37,11 @@ var route_timer := 0.0
 var near_location := ""
 var camera_initialized := false
 var capture = Capture.new()
+var preview_mode := false
+var preview = Preview.new()
 
 func _ready() -> void:
+	preview_mode = OS.get_cmdline_user_args().has("--district-preview")
 	_setup_input()
 	district = World.new()
 	add_child(district)
@@ -59,7 +63,7 @@ func _ready() -> void:
 	camera.near = 0.12
 	camera.far = 1200
 	add_child(camera)
-	if OS.get_cmdline_user_args().has("--district-self-test"):
+	if preview_mode or OS.get_cmdline_user_args().has("--district-self-test"):
 		missions.persistence_enabled = false
 	else:
 		missions.load_progress()
@@ -69,8 +73,18 @@ func _ready() -> void:
 	_build_hud()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_toast("功能原型 / 美术未验收。到校门服务台按 E 接取委托；Tab 查看地图。")
-	if OS.get_cmdline_user_args().has("--district-self-test"):
+	if preview_mode:
+		paused = true
+		district.set_time(1)
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		toast_label.hide()
+		call_deferred("_run_preview")
+	elif OS.get_cmdline_user_args().has("--district-self-test"):
 		call_deferred("_run_self_test")
+
+func _run_preview() -> void:
+	var metadata := {"district": Data.DISTRICT_NAME, "shadow_distance": district.sun.directional_shadow_max_distance, "ambient_energy": district.environment.ambient_light_energy, "tonemap_mode": district.environment.tonemap_mode, "ssao_enabled": district.environment.ssao_enabled}
+	await preview.run(self, camera, status_label, task_label, hint_label, metadata)
 
 func _setup_input() -> void:
 	var keys := {"district_forward": KEY_W, "district_back": KEY_S, "district_left": KEY_A, "district_right": KEY_D}
@@ -82,6 +96,8 @@ func _setup_input() -> void:
 			InputMap.action_add_event(action, event)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if preview_mode:
+		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not paused and not map_open:
 		yaw -= event.relative.x * 0.0022
 		pitch = clampf(pitch - event.relative.y * 0.0022, -0.75, 0.55)

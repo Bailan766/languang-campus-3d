@@ -1,0 +1,225 @@
+name: Open District Software Scene Preview
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/open-district-slice
+    paths:
+      - .github/workflows/open-district-preview.yml
+      - godot-campus/scenes/open_district.tscn
+      - godot-campus/scripts/district/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: open-district-preview-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  software-preview:
+    name: Render five prototype views using Mesa software OpenGL
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GODOT_VERSION: 4.3-stable
+      NOTO_COMMIT: f8d157532fbfaeda587e826d4cd5b21a49186f7c
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Prepare isolated preview paths
+        run: |
+          set -euo pipefail
+          printf 'DISTRICT_PROJECT=%s/open-district-preview-project\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          printf 'DISTRICT_OUTPUT=%s/open-district-preview-output\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          printf 'DISTRICT_LOGS=%s/open-district-preview-logs\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          printf 'DISTRICT_TOOLS=%s/open-district-preview-tools\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+
+      - name: Check out the selected source revision
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python for staging and image validation
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Stage an independent compatibility-renderer project
+        shell: python
+        run: |
+          import os
+          import shutil
+          from pathlib import Path
+
+          source = Path(os.environ["GITHUB_WORKSPACE"]) / "godot-campus"
+          stage = Path(os.environ["DISTRICT_PROJECT"])
+          stage.mkdir()
+          for name in ("DISTRICT_OUTPUT", "DISTRICT_LOGS", "DISTRICT_TOOLS"):
+              Path(os.environ[name]).mkdir()
+          (stage / "scenes").mkdir()
+          (stage / "scripts").mkdir()
+          (stage / "fonts").mkdir()
+          shutil.copy2(source / "scenes/open_district.tscn", stage / "scenes/open_district.tscn")
+          shutil.copytree(source / "scripts/district", stage / "scripts/district",
+                          ignore=shutil.ignore_patterns("*.uid", "*.import"))
+          (stage / "project.godot").write_text('''config_version=5
+          [application]
+          config/name="澄川大学·南街 | 软件渲染场景预览"
+          run/main_scene="res://scenes/open_district.tscn"
+          config/features=PackedStringArray("4.3", "GL Compatibility")
+          config/use_custom_user_dir=true
+          config/custom_user_dir_name="ChengchuanDistrictSoftwarePreview"
+          [display]
+          window/size/viewport_width=1920
+          window/size/viewport_height=1080
+          window/size/mode=0
+          window/stretch/mode="canvas_items"
+          window/vsync/vsync_mode=0
+          [rendering]
+          renderer/rendering_method="gl_compatibility"
+          renderer/rendering_method.mobile="gl_compatibility"
+          scaling_3d/mode=0
+          scaling_3d/scale=1.0
+          anti_aliasing/quality/use_taa=false
+          anti_aliasing/quality/use_debanding=false
+          anti_aliasing/quality/msaa_3d=0
+          textures/vram_compression/import_s3tc_bptc=true
+          textures/vram_compression/import_etc2_astc=false
+          ''', encoding="utf-8")
+          print("Staged only district scene/scripts. No old campus GLB or music is included.")
+
+      - name: Install the virtual display and Mesa software renderer
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y xvfb xauth libgl1-mesa-dri libglx-mesa0 mesa-utils libxinerama1 libxcursor1 libxi6 libxrandr2 libasound2t64
+          python -I -m pip install --disable-pip-version-check Pillow==11.3.0
+
+      - name: Download and verify official Godot Linux editor
+        run: |
+          set -euo pipefail
+          release="https://github.com/godotengine/godot/releases/download/$GODOT_VERSION"
+          engine_name="Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          curl -fsSL --retry 3 --connect-timeout 30 --max-time 180 "$release/SHA512-SUMS.txt" -o "$DISTRICT_TOOLS/SHA512-SUMS.txt"
+          curl -fsSL --retry 3 --connect-timeout 30 --max-time 300 "$release/$engine_name" -o "$DISTRICT_TOOLS/$engine_name"
+          python -I -c 'import hashlib,sys; from pathlib import Path; root=Path(sys.argv[1]); name=sys.argv[2]; matches=[line.split()[0] for line in (root/"SHA512-SUMS.txt").read_text().splitlines() if line.split() and line.split()[-1].lstrip("*")==name]; assert len(matches)==1,"Missing unique official checksum"; assert hashlib.sha512((root/name).read_bytes()).hexdigest()==matches[0].lower(),"Godot SHA512 mismatch"' "$DISTRICT_TOOLS" "$engine_name"
+          mkdir "$DISTRICT_TOOLS/engine"
+          unzip -j "$DISTRICT_TOOLS/$engine_name" "Godot_v${GODOT_VERSION}_linux.x86_64" -d "$DISTRICT_TOOLS/engine"
+          godot="$DISTRICT_TOOLS/engine/Godot_v${GODOT_VERSION}_linux.x86_64"
+          chmod +x "$godot"
+          "$godot" --version | tee "$DISTRICT_LOGS/engine-version.txt"
+          grep -Eq '^4[.]3[.]stable[.]' "$DISTRICT_LOGS/engine-version.txt"
+          printf 'DISTRICT_GODOT=%s\n' "$godot" >> "$GITHUB_ENV"
+
+      - name: Bundle the licensed Simplified Chinese font
+        run: |
+          set -euo pipefail
+          font_base="https://raw.githubusercontent.com/notofonts/noto-cjk/$NOTO_COMMIT/Sans"
+          curl -fsSL --retry 3 --connect-timeout 30 --max-time 180 "$font_base/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf" -o "$DISTRICT_PROJECT/fonts/district_cjk.otf"
+          curl -fsSL --retry 3 --connect-timeout 30 --max-time 60 "$font_base/LICENSE" -o "$DISTRICT_OUTPUT/Noto-CJK-LICENSE.txt"
+          test "$(stat -c %s "$DISTRICT_PROJECT/fonts/district_cjk.otf")" -gt 1000000
+
+      - name: Import the isolated preview project
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          timeout 150s "$DISTRICT_GODOT" --headless --rendering-method gl_compatibility --path "$DISTRICT_PROJECT" --import 2>&1 | tee "$DISTRICT_LOGS/import.log"
+          if grep -Eiq 'SCRIPT ERROR:|SHADER ERROR:|Parse Error:|Failed to load script|^[[:space:]]*ERROR:' "$DISTRICT_LOGS/import.log"; then
+            exit 1
+          fi
+
+      - name: Render five real viewport images in Xvfb with Mesa
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          xvfb-run -a -s '-screen 0 1920x1080x24' env LIBGL_ALWAYS_SOFTWARE=1 glxinfo -B 2>&1 | tee "$DISTRICT_LOGS/mesa-device.txt"
+          grep -Eiq 'llvmpipe|softpipe|swrast|software rasterizer' "$DISTRICT_LOGS/mesa-device.txt"
+          timeout 300s xvfb-run -a -s '-screen 0 1920x1080x24' env LIBGL_ALWAYS_SOFTWARE=1 "$DISTRICT_GODOT" \
+            --display-driver x11 --rendering-method gl_compatibility --rendering-driver opengl3 \
+            --path "$DISTRICT_PROJECT" --resolution 1920x1080 --audio-driver Dummy \
+            -- --district-preview "--district-preview-output=$DISTRICT_OUTPUT" 2>&1 | tee "$DISTRICT_LOGS/preview.log"
+          if grep -Eiq 'SCRIPT ERROR:|SHADER ERROR:|Parse Error:|Failed to load script|^[[:space:]]*ERROR:' "$DISTRICT_LOGS/preview.log"; then
+            exit 1
+          fi
+          grep -Eq '^\[District\] PREVIEW PASS([ :]|$)' "$DISTRICT_LOGS/preview.log"
+
+      - name: Validate rendered images and attach source provenance
+        shell: python
+        run: |
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          from PIL import Image, ImageStat
+
+          output = Path(os.environ["DISTRICT_OUTPUT"])
+          names = ("gate", "plaza", "street", "parking", "classroom")
+          metadata_path = output / "preview_metadata.json"
+          metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+          assert metadata["commit_sha"] == os.environ["GITHUB_SHA"], "Preview source revision mismatch"
+          assert metadata["rendering_method"] == "gl_compatibility"
+          assert metadata["display_server"] != "headless"
+          assert metadata["software_preview"] is True and metadata["viewport"] == [1920, 1080]
+          assert abs(float(metadata["internal_scale"]) - 1.0) < 0.001
+          assert metadata["ssao_enabled"] is False and metadata["taa_enabled"] is False
+          assert {"SSAO", "TAA"}.issubset(metadata["effects_unavailable"])
+          assert int(metadata["focal_length_mm"]) == 35
+          assert metadata["lighting"] == "阴天" and metadata["gpu_adapter"]
+          views = metadata["preview_views"]
+          assert len(views) == 5 and {view["id"] for view in views} == set(names)
+          views_by_id = {view["id"]: view for view in views}
+          images = []
+          for name in names:
+              png = output / f"{name}.png"
+              assert png.is_file() and png.stat().st_size > 20000, f"Missing or tiny viewport image: {name}"
+              with Image.open(png) as image:
+                  image.load()
+                  assert image.format == "PNG" and image.size == (1920, 1080), f"Unexpected image format/size: {name}"
+                  assert max(ImageStat.Stat(image.convert("RGB")).stddev) > 5, f"Flat or blank viewport: {name}"
+              view = views_by_id[name]
+              assert view["transform"] and view["file"] == png.name
+              assert abs(float(view["render_scale"]) - 1.0) < 0.001
+              assert abs(float(view["vertical_fov_degrees"]) - 37.8493) < 0.01
+              assert view["taa"] is False
+              assert int(view["rendered_frames_before_capture"]) >= 30
+              images.append({"view": name, "png": png.name, "metadata": metadata_path.name,
+                             "sha256": hashlib.sha256(png.read_bytes()).hexdigest()})
+          manifest = {
+              "source_sha": os.environ["GITHUB_SHA"],
+              "run_url": f'{os.environ["GITHUB_SERVER_URL"]}/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{os.environ["GITHUB_RUN_ID"]}',
+              "engine": "Godot 4.3-stable",
+              "renderer": "gl_compatibility / Mesa software OpenGL / Xvfb",
+              "rendering_limitations": "Compatibility preview omits Forward+ SSAO/TAA/SSIL/SSR/GI effects; see each camera metadata and renderer log.",
+              "acceptance": "功能原型 / 美术未验收。软件渲染场景预览，非GTX1650实测，非性能验收。",
+              "route_limitations": "Five discrete QA camera views, not a continuous gameplay route or one-minute recording.",
+              "images": images,
+          }
+          (output / "preview-provenance.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+          with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
+              summary.write("### Five software-rendered prototype scene views\n\n")
+              summary.write(f'Source: `{os.environ["GITHUB_SHA"]}`\n\n')
+              summary.write("Godot completed actual non-headless viewport rendering through Xvfb/Mesa software OpenGL. Five PNGs and camera metadata passed format/size checks.\n\n")
+              summary.write("功能原型 / 美术未验收。软件渲染场景预览，不是 GTX1650 实机验收、60fps 成绩或一分钟路线录屏。Compatibility 效果不等同 Forward+。\n")
+          print("Validated five actual viewport PNG files and corresponding camera metadata.")
+
+      - name: Upload validated prototype previews and metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-district-software-preview-${{ github.run_number }}
+          path: ${{ env.DISTRICT_OUTPUT }}/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload preview and renderer logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-district-preview-logs-${{ github.run_number }}
+          path: ${{ env.DISTRICT_LOGS }}/
+          if-no-files-found: warn
+          retention-days: 14
