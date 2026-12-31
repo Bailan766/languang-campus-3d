@@ -10,6 +10,7 @@ var npcs: Array[Dictionary] = []
 var time_index := 1
 var npc_clock := 0.0
 var dispute_resolved := false
+var visuals_enabled := DisplayServer.get_name() != "headless"
 const TIMES := ["清晨", "阴天", "傍晚", "夜间"]
 
 func _ready() -> void:
@@ -43,7 +44,7 @@ func _material(color: Color, roughness: float, metallic: float = 0.0, worn: bool
 	material.albedo_color = color
 	material.roughness = roughness
 	material.metallic = metallic
-	if worn:
+	if worn and visuals_enabled:
 		var noise := FastNoiseLite.new()
 		noise.seed = 73
 		noise.frequency = 0.06
@@ -64,8 +65,9 @@ func box(size: Vector3, pos: Vector3, material: Material, solid: bool = false, p
 	var mesh := MeshInstance3D.new()
 	var shape := BoxMesh.new()
 	shape.size = size
-	mesh.mesh = shape
-	mesh.material_override = material
+	if visuals_enabled:
+		mesh.mesh = shape
+		mesh.material_override = material
 	mesh.position = pos
 	parent.add_child(mesh)
 	if solid:
@@ -88,8 +90,9 @@ func cylinder(radius: float, height: float, pos: Vector3, material: Material, pa
 	shape.bottom_radius = radius
 	shape.height = height
 	shape.radial_segments = 12
-	mesh.mesh = shape
-	mesh.material_override = material
+	if visuals_enabled:
+		mesh.mesh = shape
+		mesh.material_override = material
 	mesh.position = pos
 	parent.add_child(mesh)
 	return mesh
@@ -98,6 +101,9 @@ func label3d(text: String, pos: Vector3, size: int = 32, parent: Node3D = null) 
 	if parent == null:
 		parent = self
 	var label := Label3D.new()
+	if not visuals_enabled:
+		parent.add_child(label)
+		return label
 	label.text = text
 	label.font_size = size
 	if ResourceLoader.exists("res://fonts/district_cjk.otf"):
@@ -282,8 +288,9 @@ func _build_life() -> void:
 		sphere.height = 4.5
 		sphere.radial_segments = 12
 		sphere.rings = 6
-		canopy.mesh = sphere
-		canopy.material_override = mats["leaf"]
+		if visuals_enabled:
+			canopy.mesh = sphere
+			canopy.material_override = mats["leaf"]
 		canopy.position = pos + Vector3(0, 5.2, 0)
 		add_child(canopy)
 	for key in Data.LOCATIONS:
@@ -310,9 +317,10 @@ func _build_npcs() -> void:
 		var capsule := CapsuleMesh.new()
 		capsule.radius = 0.24
 		capsule.height = 1.7
-		mesh.mesh = capsule
+		if visuals_enabled:
+			mesh.mesh = capsule
+			mesh.material_override = _material([Color("536272"), Color("746455"), Color("586859"), Color("795f5e"), Color("354657")][i], 0.9)
 		mesh.position.y = 0.85
-		mesh.material_override = _material([Color("536272"), Color("746455"), Color("586859"), Color("795f5e"), Color("354657")][i], 0.9)
 		npc.add_child(mesh)
 		var role: String = ["学生 · 占位角色", "店员 · 占位角色", "教职工 · 占位角色", "争执双方 · 非暴力", "巡逻员 · 占位角色"][i]
 		var tag := label3d(role, Vector3(0, 2, 0), 14, npc)

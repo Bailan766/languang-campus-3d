@@ -35,6 +35,8 @@ func setup(is_vehicle: bool, color: Color = Color("6d7e87")) -> void:
 	add_child(shape)
 	visual = Node3D.new()
 	add_child(visual)
+	if DisplayServer.get_name() == "headless":
+		return
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
 	material.roughness = 0.7
