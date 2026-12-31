@@ -5,9 +5,12 @@ import { R2Physics } from './r2-physics.js';
 import { R2Controls } from './r2-controls.js';
 import { R2Environment } from './r2-environment.js';
 import { R2Minimap } from './r2-minimap.js';
+import { R2GtaVHud } from './r2-gta5-hud.js';
 import { applyR2Realism, detectGpuProfile } from './r2-realism.js';
 import { buildR2CampusDetails } from './r2-details.js';
 import { R2StudentAvatar } from './r2-character.js';
+import { R2VehicleManager, VEHICLE_CATALOG } from './r2-vehicles.js';
+import { R2GameplayManager, CAMPUS_BADGES_PX, CAMPUS_MISSIONS } from './r2-gameplay.js';
 
 const SPEED_TIERS = [
   { id: 'stroll', label: '漫步', walk: 2.6, sprint: 6.2, fly: 20 },
@@ -154,10 +157,134 @@ async function boot() {
     showOutside: true,
     lastZoneKey: '',
     currentSpawnId: 'plaza',
+    timeScale: 1.0,
+    skySwitchTimer: 0,
   };
 
   const minimap = new R2Minimap($('minimap-canvas'), worldMeta, (spawnId) => {
     teleport(spawnId);
+  });
+
+  const vehicles = new R2VehicleManager(THREE, worldMeta, physics);
+  scene.add(vehicles.group);
+
+  let wantedHeat = 0;
+  let wantedStars = 0;
+  let gtaHud = null;
+
+  const gameplay = new R2GameplayManager(THREE, worldMeta, physics, {
+    onToast: (msg) => gtaHud?.showToast(msg),
+    onWaypointPx: (wp) => {
+      minimap.setWaypoint(wp);
+      minimap.draw(state.pos.x, state.pos.z, state.yaw, state.moveSpeed);
+    },
+    onCashOrBadgeChange: (cash, badgeCnt) => gtaHud?.renderProgression(cash, badgeCnt, wantedStars, false),
+  });
+  scene.add(gameplay.group);
+  minimap.setBadgeMarkers(CAMPUS_BADGES_PX);
+
+  function toggleVehicleDrive() {
+    const res = vehicles.toggleEnterExit(state.pos);
+    if (res.action === 'enter') {
+      state.mode = 'walk';
+      setPerspective('3p');
+      state.tpDistance = Math.max(state.tpDistance, 5.4);
+      state.pos.copy(res.pos);
+      avatar.setVisible?.(false);
+      gtaHud?.showToast(`上车驾驶：${res.vehicle.spec.name}（Shift 氮气 / Space 漂移 / F 下车）`);
+    } else if (res.action === 'exit') {
+      state.pos.copy(res.pos);
+      avatar.setVisible?.(true);
+      camera.fov = 62;
+      camera.updateProjectionMatrix();
+      gtaHud?.showToast('已下车步行');
+    } else {
+      gtaHud?.showToast('附近无载具（可用 iFruit 车库空投召唤）');
+    }
+  }
+
+  gtaHud = new R2GtaVHud({
+    getSpawns: () => worldMeta.spawns,
+    getVehicles: () => VEHICLE_CATALOG,
+    getMissions: () => CAMPUS_MISSIONS,
+    onTeleport: (spawnId) => {
+      teleport(spawnId);
+      enterWalk();
+    },
+    onSetWaypoint: (spawnId) => {
+      const target = worldMeta.spawns.find((s) => s.id === spawnId);
+      minimap.setWaypoint(target || null);
+      minimap.draw(state.pos.x, state.pos.z, state.yaw, state.moveSpeed);
+    },
+    onAirdropVehicle: (kindId) => {
+      const spawned = vehicles.airdropVehicle(kindId, state.pos, state.yaw);
+      if (spawned) gtaHud?.showToast(`已空投载具：${spawned.spec.name}（按 F 上车）`);
+    },
+    onStartMission: (missionId) => gameplay.startMission(missionId),
+    onVehicleToggle: () => toggleVehicleDrive(),
+    onToggleReplay: () => {
+      gameplay.replay.active = !gameplay.replay.active;
+      const el = $('replay-frame-readout');
+      if (el) el.textContent = `${gameplay.replay.active ? '播放中' : '已暂停'} · 第 ${Math.floor(gameplay.replay.frame)} / ${gameplay.replay.totalFrames} 帧`;
+      gtaHud?.showToast(gameplay.replay.active ? '5,143 帧航拍回放开始' : '航拍回放暂停');
+    },
+    onNextReplayShot: () => {
+      const rep = gameplay.seekShot(gameplay.replay.shotIndex + 1);
+      const el = $('replay-frame-readout');
+      if (el) el.textContent = `机位 ${rep.shotIndex + 1}/21 · 第 ${Math.floor(rep.frame)} / ${rep.totalFrames} 帧`;
+    },
+    onToggleSplitScreen: (enabled) => {
+      gameplay.replay.splitScreen = enabled;
+      $('splitscreen-bar')?.classList.toggle('open', enabled);
+      gtaHud?.showToast(enabled ? '已开启实景分屏对比线' : '已关闭分屏对比');
+    },
+    onToggleLayoutEditor: () => gameplay.toggleLayoutEditor(),
+    onSetTimePreset: (t) => {
+      $('time-select').value = t;
+      env.setTimePreset(t);
+      details.setTimePreset(t);
+      env.updateForFocus(state.pos, state.mode === 'fly', true);
+    },
+    onFocalChange: (mm) => {
+      const vfov = (2 * Math.atan(12 / Math.max(18, mm)) * 180) / Math.PI;
+      camera.fov = THREE.MathUtils.clamp(vfov, 14, 82);
+      camera.updateProjectionMatrix();
+    },
+    onCaptureCleanPhoto: () => {
+      const wasHidden = state.hudHidden;
+      setHudHidden(true);
+      renderer.render(scene, camera);
+      const link = document.createElement('a');
+      link.download = `蓝光中学_Snapmatic_${state.currentSpawnId}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+      setHudHidden(wasHidden);
+    },
+    onTimeScaleChange: (scale) => {
+      state.timeScale = scale;
+    },
+    onCharacterSelected: (ch, idx) => {
+      state.skySwitchTimer = 0.75;
+      if (ch.id === 'aerial_drone') {
+        setMode('fly');
+      } else {
+        setMode('walk');
+        setPerspective('3p');
+      }
+      state.speedTier = Math.min(SPEED_TIERS.length - 1, idx % SPEED_TIERS.length);
+      $('speed-btn').textContent = `速度：${SPEED_TIERS[state.speedTier].label}`;
+    },
+    onExitPointerLock: () => controls.exitLock(),
+    getSaveSnapshot: () => ({
+      spawn: state.currentSpawnId,
+      perspective: state.perspective,
+      mode: state.mode,
+      cash: gameplay.cash,
+      badges: [...gameplay.collectedBadges],
+      x: Number(state.pos.x.toFixed(2)),
+      y: Number(state.pos.y.toFixed(2)),
+      z: Number(state.pos.z.toFixed(2)),
+    }),
   });
 
   const spawnSelect = $('spawn-select');
@@ -182,6 +309,7 @@ async function boot() {
     state.lastZoneKey = z.key;
     $('zone-name').textContent = z.name;
     $('zone-note').textContent = z.note;
+    gtaHud.recordZone(z.key, z.name);
   }
 
   const camTarget = new THREE.Vector3();
@@ -212,7 +340,8 @@ async function boot() {
     const cx = camTarget.x + dirX * clearDist;
     const cz = camTarget.z + dirZ * clearDist;
     const minGroundY = physics.analyticGround(cx, cz) + 0.38;
-    const cy = Math.max(minGroundY, camTarget.y + dirY * clearDist);
+    const skyLift = state.skySwitchTimer > 0 ? Math.sin((state.skySwitchTimer / 0.75) * Math.PI) * 28.0 : 0.0;
+    const cy = Math.max(minGroundY, camTarget.y + dirY * clearDist) + skyLift;
 
     camera.position.set(cx, cy, cz);
     camera.lookAt(camTarget.x, camTarget.y + 0.08, camTarget.z);
@@ -335,6 +464,14 @@ async function boot() {
 
   const controls = new R2Controls(canvas, {
     onPause: () => {
+      if (gtaHud.phoneOpen) {
+        gtaHud.setPhoneOpen(false);
+        return;
+      }
+      if (gtaHud.wheelKind) {
+        gtaHud.closeWheel(false);
+        return;
+      }
       if (minimap.expanded) {
         minimap.setExpanded(false);
         return;
@@ -345,6 +482,32 @@ async function boot() {
     onToggleFly: () => setMode(state.mode === 'walk' ? 'fly' : 'walk'),
     onToggleHud: () => setHudHidden(!state.hudHidden),
     onToggleMap: () => minimap.setExpanded(!minimap.expanded),
+    onZoomMinimap: () => {
+      minimap.cycleZoom();
+      minimap.draw(state.pos.x, state.pos.z, state.yaw, state.moveSpeed);
+    },
+    onTogglePhone: () => gtaHud.togglePhone(),
+    onCharWheelStart: () => {
+      if (controls.active) {
+        controls.exitLock();
+        gtaHud.openWheel('character');
+      }
+    },
+    onCharWheelEnd: () => gtaHud.closeWheel(true),
+    onRadioWheelStart: () => {
+      if (controls.active) {
+        controls.exitLock();
+        gtaHud.openWheel('radio');
+      }
+    },
+    onRadioWheelEnd: () => gtaHud.closeWheel(true),
+    onVehicleToggle: () => {
+      if (controls.active) toggleVehicleDrive();
+    },
+    onCycleMission: () => {
+      if (controls.active) gameplay.startMission((gameplay.activeMissionId + 1) % CAMPUS_MISSIONS.length);
+    },
+    onDeviceChange: (dev) => gtaHud.setInputDevice(dev),
     onCycleSpeed: () => cycleSpeed(),
     onZoom: (dir) => {
       if (state.perspective === '3p') {
@@ -353,8 +516,8 @@ async function boot() {
     },
     onPointerLockChange: (locked) => {
       $('lock-tip').textContent = locked
-        ? '鼠标已锁定 · C 切换第一/第三人称 · Esc 暂停'
-        : (controls.isCoarse ? '左摇杆移动 · 右屏拖动环顾' : '拖动或双击锁定视角 · C 切换1P/3P · 滚轮缩放');
+        ? '鼠标已锁定 · C 切换1P/3P · Alt 角色轮盘 · I 手机 · Esc 暂停'
+        : (controls.isCoarse ? '左摇杆移动 · 右屏拖动环顾' : '拖动或双击锁定视角 · C 切换1P/3P · Z 小地图缩放');
     },
   });
 
@@ -482,8 +645,14 @@ async function boot() {
   let lastZoneCheck = 0;
 
   function stepSimulation(dt, overrideInput = null) {
-    const safeDt = Math.min(0.05, Math.max(0.001, dt));
+    if (state.skySwitchTimer > 0) {
+      state.skySwitchTimer = Math.max(0, state.skySwitchTimer - dt);
+    }
+    const safeDt = Math.min(0.05, Math.max(0.001, dt)) * state.timeScale;
     const look = overrideInput?.look ?? controls.consumeLook();
+    if (gtaHud.wheelKind && (Math.abs(look.x) > 0.5 || Math.abs(look.y) > 0.5)) {
+      gtaHud.updateWheelVector(look.x / 40, look.y / 40);
+    }
     const keyTurn = overrideInput?.keyTurn ?? controls.keyTurnYaw;
 
     const sens = 0.0023;
@@ -506,7 +675,22 @@ async function boot() {
     const moveMag = Math.hypot(move.x, move.z);
     let actualSpd = 0;
 
-    if (state.mode === 'fly') {
+    const handbrake = controls.keys?.has('Space') || false;
+    let vehTel = null;
+
+    if (vehicles.activeVehicle) {
+      vehTel = vehicles.tick(
+        safeDt,
+        { moveX: move.x, moveZ: move.z, sprint, handbrake },
+        { playerPos: state.pos, infiniteNitro: gameplay.infiniteNitro }
+      );
+      const av = vehicles.activeVehicle;
+      state.pos.copy(av.pos);
+      state.charYaw = av.yaw;
+      actualSpd = vehTel.speedMs;
+      camera.fov = THREE.MathUtils.clamp(62 + actualSpd * 0.45, 62, 86);
+      camera.updateProjectionMatrix();
+    } else if (state.mode === 'fly') {
       const spd = tier.fly * (sprint ? 1.85 : 1.0);
       const dx = (forward.x * move.z + right.x * move.x) * spd * safeDt;
       const dz = (forward.z * move.z + right.z * move.x) * spd * safeDt;
@@ -519,6 +703,7 @@ async function boot() {
       if (moveMag > 0.08) {
         state.charYaw = Math.atan2(-(forward.x * move.z + right.x * move.x), -(forward.z * move.z + right.z * move.x));
       }
+      vehTel = vehicles.tick(safeDt, {}, { playerPos: state.pos, infiniteNitro: gameplay.infiniteNitro });
     } else {
       const spd = sprint ? tier.sprint : tier.walk;
       const vx = forward.x * move.z + right.x * move.x;
@@ -566,6 +751,7 @@ async function boot() {
         state.bobPhase += safeDt * (sprint ? 11.2 : 7.6) * moveMag;
         bobOffset = Math.sin(state.bobPhase) * (sprint ? 0.055 : 0.032);
       }
+      vehTel = vehicles.tick(safeDt, {}, { playerPos: state.pos, infiniteNitro: gameplay.infiniteNitro });
     }
 
     state.moveSpeed = actualSpd;
@@ -578,6 +764,19 @@ async function boot() {
       isFlyMode: state.mode === 'fly',
     });
 
+    if (vehTel) {
+      minimap.setPoliceCones(vehTel.conesPx);
+      if (vehTel.speedMs > 18 && vehTel.policeLoS) {
+        wantedHeat = Math.min(5, wantedHeat + safeDt * 0.7);
+      } else if (!vehTel.policeLoS && wantedHeat > 0) {
+        wantedHeat = Math.max(0, wantedHeat - safeDt * 0.25);
+      }
+      wantedStars = Math.ceil(wantedHeat);
+      gtaHud.renderProgression(gameplay.cash, gameplay.collectedBadges.size, wantedStars, vehTel.policeLoS);
+    }
+
+    gameplay.tick(safeDt, state.pos, vehTel, gtaHud);
+
     syncCamera(bobOffset);
     env.updateForFocus(state.pos, state.mode === 'fly');
     realism.updateForest(state.pos);
@@ -587,17 +786,22 @@ async function boot() {
     $('compass-deg').textContent = `${String(hdg.deg).padStart(3, '0')}°`;
     $('altitude-tag').textContent = state.mode === 'fly'
       ? `高度 ${state.pos.y.toFixed(1)}m`
-      : `海拔 ${state.pos.y.toFixed(2)}m`;
+      : vehicles.activeVehicle
+        ? `${vehicles.activeVehicle.spec.name} · ${(actualSpd * 3.6).toFixed(0)} km/h`
+        : `海拔 ${state.pos.y.toFixed(2)}m`;
 
     if (
       Math.hypot(state.pos.x - lastMapX, state.pos.z - lastMapZ) > 0.35 ||
-      Math.abs(state.yaw - lastMapYaw) > 0.035
+      Math.abs(state.yaw - lastMapYaw) > 0.035 ||
+      (vehTel && vehTel.conesPx.length > 0)
     ) {
       lastMapX = state.pos.x;
       lastMapZ = state.pos.z;
       lastMapYaw = state.yaw;
-      minimap.draw(state.pos.x, state.pos.z, state.yaw);
+      minimap.draw(state.pos.x, state.pos.z, state.yaw, actualSpd);
     }
+
+    gtaHud.tick(safeDt, minimap.getGpsInfo(state.pos.x, state.pos.z), moveMag > 0.05 || !!vehicles.activeVehicle);
 
     const now = performance.now();
     if (now - lastZoneCheck > 320) {
@@ -616,6 +820,7 @@ async function boot() {
     requestAnimationFrame(animate);
     const dt = (now - prevTime) / 1000;
     prevTime = now;
+    controls.pollGamepad(Math.min(0.05, dt));
     if (controls.active) {
       stepSimulation(dt);
     } else if (state.perspective === '3p') {
@@ -691,6 +896,12 @@ async function boot() {
       spawn: state.currentSpawnId,
       spawnsCount: worldMeta.spawns.length,
       hasRealTrees: realism.hasRealTrees,
+      cash: gameplay.cash,
+      badges: gameplay.collectedBadges.size,
+      wantedStars,
+      activeVehicle: vehicles.activeVehicle ? vehicles.activeVehicle.spec.id : null,
+      activeMission: gameplay.activeMissionId,
+      aerialFrame: Math.floor(gameplay.replay.frame),
       drawCalls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,
     }),

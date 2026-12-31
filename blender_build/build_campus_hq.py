@@ -456,6 +456,20 @@ def add_walkable_rooms(detail_col):
         for fz in (767.5, 780.5):
             add_box_mesh(bm, fx - 1.8, fx + 1.8, 3.26, 3.34, fz - 0.5, fz + 0.5, 7)
 
+    # Photo 71: Classroom 101 ceiling fans (downrod + motor hub + 3 blades)
+    for fan_x, fan_z in ((491.0, 770.0), (491.0, 779.0), (502.0, 770.0), (502.0, 779.0)):
+        add_box_mesh(bm, fan_x - 0.08, fan_x + 0.08, 2.90, 3.36, fan_z - 0.08, fan_z + 0.08, 2)
+        add_box_mesh(bm, fan_x - 0.25, fan_x + 0.25, 2.86, 2.94, fan_z - 0.25, fan_z + 0.25, 1)
+        add_box_mesh(bm, fan_x - 1.05, fan_x + 1.05, 2.88, 2.91, fan_z - 0.14, fan_z + 0.14, 1)
+        add_box_mesh(bm, fan_x - 0.14, fan_x + 0.14, 2.88, 2.91, fan_z - 1.05, fan_z + 1.05, 1)
+
+    # Photo 71: Stacked 18.9L blue drinking-water jugs in rear corner
+    for jx, jy0, jy1, jz in (
+        (510.0, 0.08, 0.56, 763.5), (510.9, 0.08, 0.56, 763.5),
+        (510.4, 0.56, 1.04, 763.5), (510.2, 0.08, 0.56, 764.6),
+    ):
+        add_box_mesh(bm, jx - 0.38, jx + 0.38, jy0, jy1, jz - 0.38, jz + 0.38, 5)
+
     cr_mesh = bpy.data.meshes.new('Classroom101_Interior')
     bm.to_mesh(cr_mesh)
     bm.free()
@@ -469,7 +483,11 @@ def add_walkable_rooms(detail_col):
     if (signs / 'podium_screen.png').is_file():
         make_textured_plane('Classroom_PodiumScreen', signs / 'podium_screen.png', 484.8, 1.36, 774.5, 0.72, 0.44, 90.0, detail_col, emissive=0.35, height_is_meters=True)
     if (signs / 'classroom_wall_charts.png').is_file():
-        make_textured_plane('Classroom_WallCharts', signs / 'classroom_wall_charts.png', 493.5, 1.78, 784.85, 2.9, 1.45, 0.0, detail_col, height_is_meters=True)
+        make_textured_plane('Classroom_WallCharts', signs / 'classroom_wall_charts.png', 493.5, 1.78, 784.85, 2.9, 1.45, 180.0, detail_col, height_is_meters=True)
+    if (signs / 'classroom_daily_task_board.png').is_file():
+        make_textured_plane('Classroom_DailyTaskBoard', signs / 'classroom_daily_task_board.png', 511.2, 1.58, 774.5, 4.0, 1.32, -90.0, detail_col, height_is_meters=True)
+    if (signs / 'classroom_rear_banner.png').is_file():
+        make_textured_plane('Classroom_RearBanner', signs / 'classroom_rear_banner.png', 511.2, 2.62, 774.5, 4.8, 0.56, -90.0, detail_col, height_is_meters=True)
 
     # ---- 4. Pivotable Doors + Cycles Interior Daylight Area Lights (export_lights=False keeps GLB clean!) ----
     def create_hinge_door(obj_name, hinge_px, h_bottom_m, hinge_pz, width_m, height_m, is_glass_door):
@@ -504,13 +522,13 @@ def add_walkable_rooms(detail_col):
         lobj.rotation_euler = (tgt - loc).to_track_quat('-Z', 'Y').to_euler()
         detail_col.objects.link(lobj)
 
-    # North sky window daylight beams streaming onto Classroom 101 wooden desks!
-    add_cycles_area('Cycles_CR101_WinNorth1', 490.5, 1.95, 759.2, 2.6, 1.4, 2400.0, (0.88, 0.94, 1.0), 491.5, 0.72, 774.0)
-    add_cycles_area('Cycles_CR101_WinNorth2', 502.5, 1.95, 759.2, 2.6, 1.4, 2400.0, (0.88, 0.94, 1.0), 501.0, 0.72, 774.0)
-    add_cycles_area('Cycles_CR101_CeilingFill', 496.0, 3.18, 774.5, 6.2, 5.2, 550.0, (1.0, 0.97, 0.91), 495.5, 0.50, 774.5)
+    # North sky window daylight beams streaming onto Classroom 101 wooden desks (calibrated 1050W avoids white washout)
+    add_cycles_area('Cycles_CR101_WinNorth1', 490.5, 1.95, 759.2, 2.6, 1.4, 1050.0, (0.88, 0.94, 1.0), 491.5, 0.72, 774.0)
+    add_cycles_area('Cycles_CR101_WinNorth2', 502.5, 1.95, 759.2, 2.6, 1.4, 1050.0, (0.88, 0.94, 1.0), 501.0, 0.72, 774.0)
+    add_cycles_area('Cycles_CR101_CeilingFill', 496.0, 3.18, 774.5, 6.2, 5.2, 480.0, (1.0, 0.97, 0.91), 495.5, 0.50, 774.5)
     # Main Lobby doorway sky fill + warm ceiling fill
-    add_cycles_area('Cycles_Lobby_DoorSky', 781.5, 2.30, 655.0, 3.0, 2.1, 2200.0, (0.90, 0.95, 1.0), 781.5, 1.35, 643.0)
-    add_cycles_area('Cycles_Lobby_CeilingFill', 781.5, 4.10, 646.5, 8.0, 4.2, 780.0, (1.0, 0.96, 0.90), 781.5, 1.16, 646.5)
+    add_cycles_area('Cycles_Lobby_DoorSky', 781.5, 2.30, 655.0, 3.0, 2.1, 1100.0, (0.90, 0.95, 1.0), 781.5, 1.35, 643.0)
+    add_cycles_area('Cycles_Lobby_CeilingFill', 781.5, 4.10, 646.5, 8.0, 4.2, 620.0, (1.0, 0.96, 0.90), 781.5, 1.16, 646.5)
 
 
 def add_southeast_gate_and_lights(detail_col):
@@ -1051,6 +1069,28 @@ def add_v5_san_andreas_precision(detail_col):
     for m in (mat_white_paint, mat_yellow_paint, mat_dark_rubber):
         o_rm.data.materials.append(m)
     detail_col.objects.link(o_rm)
+
+    # 1b. Campus_Cf40620_RealDetails (rooftop truss, exit signs, horn speakers, water kiosks, stone picnic benches, paired AC units, beige outer apartments)
+    bm_cf = bmesh.new()
+    for rx, rz in ((1112.0, 797.8), (457.0, 786.8)):
+        for dx in range(-9, 10, 3):
+            box(bm_cf, rx + dx / M_PER_PX, 17.0, rz, 0.14, 0.14, 3.2, 0)
+    for px_e, h_e, pz_e in ((605, 3.15, 712), (958, 3.15, 712), (762, 3.45, 656), (503, 2.72, 785.8)):
+        box(bm_cf, px_e, h_e, pz_e, 0.46, 0.08, 0.22, 1)
+    for px_k, pz_k in ((644, 725), (918, 725), (712, 818), (852, 818)):
+        box(bm_cf, px_k, 0.85, pz_k, 1.15, 0.72, 1.55, 2)
+    for px_p, pz_p in ((662, 744), (902, 744), (696, 842), (866, 842)):
+        box(bm_cf, px_p, 0.78, pz_p, 1.24, 1.24, 0.08, 2)
+    for px_a, pz_a in ((420, -48), (680, -48), (940, -48), (1220, -48), (1615, 290)):
+        box(bm_cf, px_a, 11.0, pz_a, 28.0, 13.0, 22.0, 2)
+
+    m_cf = bpy.data.meshes.new('Campus_Cf40620_RealDetails')
+    bm_cf.to_mesh(m_cf)
+    bm_cf.free()
+    o_cf = bpy.data.objects.new('Campus_Cf40620_RealDetails', m_cf)
+    for m in (mat_steel, mat_bin_green, mat_concrete):
+        o_cf.data.materials.append(m)
+    detail_col.objects.link(o_cf)
 
     # 2. Campus_SportsPrecision
     bm_sp = bmesh.new()

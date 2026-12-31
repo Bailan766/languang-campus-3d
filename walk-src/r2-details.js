@@ -1220,6 +1220,220 @@ export function buildR2CampusDetails(scene, worldMeta) {
     group.add(box, arm);
   }
 
+  // =========================================================================
+  // 12. cf40620 实景照片细节（屋顶钢架/走廊出口牌与喇叭/直饮水亭/石桌凳/成对空调外机/101室吊扇灯条后墙标语桶装水）
+  // =========================================================================
+  // 12a. Rooftop steel truss backing behind East/West golden 创中国名校 signs (Photo 80)
+  const trussPostGeo = new THREE.BoxGeometry(0.14, 3.4, 0.14);
+  const trussCoords = [];
+  for (const [rx, rz] of [[1112, 797.8], [457, 786.8]]) {
+    for (let dx = -10.5; dx <= 10.5; dx += 3.5) {
+      trussCoords.push([rx + dx / worldMeta.mPerPx, 17.0, rz]);
+    }
+  }
+  const trussInst = new THREE.InstancedMesh(trussPostGeo, steelMat, trussCoords.length);
+  trussCoords.forEach(([px, h, pz], i) => {
+    bDummy.position.copy(p3(px, h, pz));
+    bDummy.rotation.set(0, 0, 0);
+    bDummy.scale.set(1, 1, 1);
+    bDummy.updateMatrix();
+    trussInst.setMatrixAt(i, bDummy.matrix);
+  });
+  group.add(trussInst);
+
+  // 12b. Corridor green exit signs (安全出口) & corner horn speakers (Photo 80)
+  const exitMat = new THREE.MeshStandardMaterial({
+    color: '#199e4b',
+    emissive: '#14b855',
+    emissiveIntensity: 0.95,
+    roughness: 0.3,
+  });
+  const exitGeo = new THREE.BoxGeometry(0.46, 0.20, 0.06);
+  const speakerGeo = new THREE.ConeGeometry(0.16, 0.26, 8);
+  const corridorNodes = [
+    [605, 3.15, 712], [605, 3.15, 788], [958, 3.15, 712], [958, 3.15, 788],
+    [762, 3.45, 656], [801, 3.45, 656], [503, 2.72, 785.8], [1055, 2.72, 785.8],
+  ];
+  const exitInst = new THREE.InstancedMesh(exitGeo, exitMat, corridorNodes.length);
+  const speakerInst = new THREE.InstancedMesh(speakerGeo, ppWhiteMat, corridorNodes.length);
+  corridorNodes.forEach(([px, h, pz], i) => {
+    bDummy.position.copy(p3(px, h, pz));
+    bDummy.rotation.set(0, 0, 0);
+    bDummy.scale.set(1, 1, 1);
+    bDummy.updateMatrix();
+    exitInst.setMatrixAt(i, bDummy.matrix);
+    bDummy.position.copy(p3(px + 2.2, h + 0.15, pz));
+    bDummy.rotation.set(Math.PI * 0.38, 0, 0);
+    bDummy.updateMatrix();
+    speakerInst.setMatrixAt(i, bDummy.matrix);
+  });
+  group.add(exitInst, speakerInst);
+
+  // 12c. Blue-white drinking-water kiosks & stone picnic table/bench sets (Photos 53, 54, 84)
+  const kioskBlueMat = new THREE.MeshStandardMaterial({ color: '#1b6dc4', roughness: 0.42, metalness: 0.22 });
+  const stoneMat = new THREE.MeshStandardMaterial({ color: '#c4c2bc', roughness: 0.85 });
+  const kioskSpots = [[644, 725], [918, 725], [712, 818], [852, 818], [1165, 742]];
+  const kioskBodyInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.15, 1.55, 0.72), ppWhiteMat, kioskSpots.length);
+  const kioskRoofInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.32, 0.16, 0.88), kioskBlueMat, kioskSpots.length);
+  kioskSpots.forEach(([px, pz], i) => {
+    bDummy.rotation.set(0, 0, 0);
+    bDummy.scale.set(1, 1, 1);
+    bDummy.position.copy(p3(px, 0.86, pz)); bDummy.updateMatrix(); kioskBodyInst.setMatrixAt(i, bDummy.matrix);
+    bDummy.position.copy(p3(px, 1.70, pz)); bDummy.updateMatrix(); kioskRoofInst.setMatrixAt(i, bDummy.matrix);
+  });
+  const picnicSpots = [[662, 744], [662, 774], [902, 744], [902, 774], [696, 842], [866, 842]];
+  const picnicTopInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.62, 0.62, 0.08, 14), stoneMat, picnicSpots.length);
+  const picnicBaseInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.24, 0.72, 10), stoneMat, picnicSpots.length);
+  const stoolInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.20, 0.20, 0.42, 10), stoneMat, picnicSpots.length * 4);
+  picnicSpots.forEach(([px, pz], i) => {
+    bDummy.rotation.set(0, 0, 0);
+    bDummy.scale.set(1, 1, 1);
+    bDummy.position.copy(p3(px, 0.78, pz)); bDummy.updateMatrix(); picnicTopInst.setMatrixAt(i, bDummy.matrix);
+    bDummy.position.copy(p3(px, 0.40, pz)); bDummy.updateMatrix(); picnicBaseInst.setMatrixAt(i, bDummy.matrix);
+    for (let k = 0; k < 4; k++) {
+      const ang = k * Math.PI * 0.5;
+      bDummy.position.copy(p3(px + Math.cos(ang) * 3.1, 0.26, pz + Math.sin(ang) * 3.1));
+      bDummy.updateMatrix();
+      stoolInst.setMatrixAt(i * 4 + k, bDummy.matrix);
+    }
+  });
+  group.add(kioskBodyInst, kioskRoofInst, picnicTopInst, picnicBaseInst, stoolInst);
+
+  // 12d. Paired stacked outdoor AC units & Classroom 101 interior props (Photos 53, 54, 60, 71)
+  const cfAcBoxGeo = new THREE.BoxGeometry(0.84, 0.56, 0.34);
+  const cfAcCoords = [];
+  for (const ax of [520, 560, 600, 960, 1000, 1040]) {
+    for (const ay of [2.4, 5.8, 9.2]) cfAcCoords.push([ax, ay, 756.5]);
+  }
+  const cfAcInst = new THREE.InstancedMesh(cfAcBoxGeo, ppWhiteMat, cfAcCoords.length);
+  cfAcCoords.forEach(([px, h, pz], i) => {
+    bDummy.position.copy(p3(px, h, pz));
+    bDummy.rotation.set(0, 0, 0);
+    bDummy.scale.set(1, 1, 1);
+    bDummy.updateMatrix();
+    cfAcInst.setMatrixAt(i, bDummy.matrix);
+  });
+  group.add(cfAcInst);
+
+  // Classroom 101 ceiling fans, LED panels, rear coastal banner & stacked 18.9L water jugs (Photo 71)
+  const crFanHubGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.18, 10);
+  const crFanBladeGeo = new THREE.BoxGeometry(1.15, 0.02, 0.14);
+  const crFans = [[491, 770], [491, 779], [502, 770], [502, 779]];
+  const crFanGroup = new THREE.Group();
+  crFans.forEach(([px, pz]) => {
+    const fg = new THREE.Group();
+    fg.position.copy(p3(px, 2.95, pz));
+    fg.add(new THREE.Mesh(crFanHubGeo, ppWhiteMat));
+    for (let b = 0; b < 3; b++) {
+      const blade = new THREE.Mesh(crFanBladeGeo, ppWhiteMat);
+      blade.rotation.y = (b * Math.PI * 2) / 3;
+      blade.position.set(Math.cos(blade.rotation.y) * 0.35, -0.02, -Math.sin(blade.rotation.y) * 0.35);
+      fg.add(blade);
+    }
+    crFanGroup.add(fg);
+  });
+  group.add(crFanGroup);
+
+  const jugMat = new THREE.MeshStandardMaterial({ color: '#2b82d4', roughness: 0.25, metalness: 0.08 });
+  const jugGeo = new THREE.CylinderGeometry(0.135, 0.135, 0.44, 10);
+  const jugInst = new THREE.InstancedMesh(jugGeo, jugMat, 4);
+  [[510.0, 0.30, 763.5], [510.9, 0.30, 763.5], [510.4, 0.74, 763.5], [510.2, 0.30, 764.5]].forEach(([px, h, pz], i) => {
+    bDummy.position.copy(p3(px, h, pz));
+    bDummy.rotation.set(0, 0, 0);
+    bDummy.scale.set(1, 1, 1);
+    bDummy.updateMatrix();
+    jugInst.setMatrixAt(i, bDummy.matrix);
+  });
+  group.add(jugInst);
+
+  addSignPlane(
+    createBannerTexture('落实“背会、听懂、会做”   追求“学精、用熟、善成”', '#166cbc', '#fcf6e0'),
+    511.2, 2.62, 774.5, 4.8, 0.56, -90
+  );
+  addSignPlane(
+    createBannerTexture('每日学习任务', '#1c362a', '#f4f6ee'),
+    511.2, 1.58, 774.5, 4.0, 1.32, -90
+  );
+
+  // 12e. Classroom 101 LED ceiling tubes, dark blue-grey steel transom door & white wainscoting (Photo 71)
+  const crLedMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', emissive: '#e0f2fe', emissiveIntensity: 0.65, roughness: 0.25 });
+  const crLedInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, 0.05, 0.26), crLedMat, 6);
+  [[487.5, 767.5], [487.5, 780.5], [496.5, 767.5], [496.5, 780.5], [505.5, 767.5], [505.5, 780.5]].forEach(([px, pz], i) => {
+    bDummy.position.copy(p3(px, 3.22, pz));
+    bDummy.rotation.set(0, 0, 0);
+    bDummy.scale.set(1, 1, 1);
+    bDummy.updateMatrix();
+    crLedInst.setMatrixAt(i, bDummy.matrix);
+  });
+  const crDoorSteelMat = new THREE.MeshStandardMaterial({ color: '#3b4a59', roughness: 0.45, metalness: 0.6 });
+  const crTransomDoor = new THREE.Mesh(new THREE.BoxGeometry(1.25, 2.38, 0.09), crDoorSteelMat);
+  crTransomDoor.position.copy(p3(503.0, 1.24, 786.0));
+  group.add(crLedInst, crTransomDoor);
+
+  // 12f. 1F window security bars, white PVC downspouts & road expansion joints (Photos 49, 53, 54, 60)
+  const pipeGeo = new THREE.CylinderGeometry(0.055, 0.055, 13.8, 8);
+  const pipeCoords = [[450, 757], [530, 757], [608, 757], [952, 757], [1035, 757], [1115, 757]];
+  const pipeInst = new THREE.InstancedMesh(pipeGeo, ppWhiteMat, pipeCoords.length);
+  pipeCoords.forEach(([px, pz], i) => {
+    bDummy.position.copy(p3(px, 6.95, pz));
+    bDummy.rotation.set(0, 0, 0);
+    bDummy.scale.set(1, 1, 1);
+    bDummy.updateMatrix();
+    pipeInst.setMatrixAt(i, bDummy.matrix);
+  });
+  const secBarInst = new THREE.InstancedMesh(new THREE.BoxGeometry(2.1, 1.45, 0.06), steelMat, pipeCoords.length);
+  pipeCoords.forEach(([px, pz], i) => {
+    bDummy.position.copy(p3(px + 8, 1.85, pz + 0.4));
+    bDummy.updateMatrix();
+    secBarInst.setMatrixAt(i, bDummy.matrix);
+  });
+  const jointMat = new THREE.MeshStandardMaterial({ color: '#2b2d30', roughness: 0.92 });
+  const jointXs = [];
+  for (let x = 220; x <= 1440; x += 26) jointXs.push(x);
+  const jointInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.08, 0.02, 11.5), jointMat, jointXs.length);
+  jointXs.forEach((px, i) => {
+    bDummy.position.copy(p3(px, 0.145, 1106.0));
+    bDummy.updateMatrix();
+    jointInst.setMatrixAt(i, bDummy.matrix);
+  });
+  group.add(pipeInst, secBarInst, jointInst);
+
+  // 12g. White-painted tree rings (Photo 50), Golden Ginkgo Canopy (Photo 75) & Off-campus Beige Apartments (Photos 49, 64)
+  const ringMat = new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.72 });
+  const whiteTrunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.24, 0.27, 1.15, 8), ppWhiteMat, 14);
+  const redBandInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.255, 0.255, 0.14, 8), ringMat, 14);
+  for (let i = 0; i < 14; i++) {
+    const px = 640 + i * 56;
+    const pz = i % 2 === 0 ? 1074 : 1138;
+    bDummy.position.copy(p3(px, 0.62, pz)); bDummy.updateMatrix(); whiteTrunkInst.setMatrixAt(i, bDummy.matrix);
+    bDummy.position.copy(p3(px, 1.18, pz)); bDummy.updateMatrix(); redBandInst.setMatrixAt(i, bDummy.matrix);
+  }
+  const ginkgoMat = new THREE.MeshStandardMaterial({ color: '#e5b822', roughness: 0.76 });
+  const ginkgoSpots = [[684, 192], [706, 206], [728, 194], [694, 224], [720, 228], [676, 214]];
+  const ginkgoInst = new THREE.InstancedMesh(new THREE.SphereGeometry(2.6, 10, 8), ginkgoMat, ginkgoSpots.length);
+  ginkgoSpots.forEach(([px, pz], i) => {
+    bDummy.position.copy(p3(px, 5.4, pz));
+    bDummy.scale.set(1.15, 0.85, 1.15);
+    bDummy.updateMatrix();
+    ginkgoInst.setMatrixAt(i, bDummy.matrix);
+  });
+  bDummy.scale.set(1, 1, 1);
+
+  const aptMat = new THREE.MeshStandardMaterial({ color: '#d8c9b0', roughness: 0.86 });
+  const balcMat = new THREE.MeshStandardMaterial({ color: '#5c5346', roughness: 0.75 });
+  const aptSpots = [[420, -48], [680, -48], [940, -48], [1220, -48], [1615, 290], [1615, 520]];
+  const aptInst = new THREE.InstancedMesh(new THREE.BoxGeometry(28, 22, 13), aptMat, aptSpots.length);
+  const aptBalcInst = new THREE.InstancedMesh(new THREE.BoxGeometry(28.3, 1.1, 13.3), balcMat, aptSpots.length * 3);
+  aptSpots.forEach(([px, pz], i) => {
+    bDummy.position.copy(p3(px, 11.0, pz)); bDummy.updateMatrix(); aptInst.setMatrixAt(i, bDummy.matrix);
+    for (let fl = 0; fl < 3; fl++) {
+      bDummy.position.copy(p3(px, 5.0 + fl * 5.2, pz));
+      bDummy.updateMatrix();
+      aptBalcInst.setMatrixAt(i * 3 + fl, bDummy.matrix);
+    }
+  });
+  group.add(whiteTrunkInst, redBandInst, ginkgoInst, aptInst, aptBalcInst);
+
   let lastFlagAnim = 0;
   function updateAnimation(timeSec) {
     // Throttle flag wave to ~24Hz & skip expensive computeVertexNormals — silky smooth with ~0ms CPU

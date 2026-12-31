@@ -1,0 +1,357 @@
+{
+  "schema_version": 1,
+  "source_commit": "cf40620",
+  "total_assets": 41,
+  "assets": [
+    {
+      "file": "蓝光照片/微信图片_20261227152630_49_41.jpg",
+      "kind": "photo",
+      "bytes": 1427359,
+      "sha256_16": "3462c340d461359c",
+      "width": 2275,
+      "height": 1280,
+      "zone": "Track & Perimeter",
+      "details": "Cement road expansion joints, trimmed boxwood/photinia hedges, green wire-mesh track fence, off-campus beige apartment blocks"
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152631_50_41.jpg",
+      "kind": "photo",
+      "bytes": 1536416,
+      "sha256_16": "2b308f2992ed9f20",
+      "width": 2275,
+      "height": 1280,
+      "zone": "Track & Perimeter",
+      "details": "Green track fence, white-painted tree trunks with red rings, track perimeter walkway"
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152632_51_41.jpg",
+      "kind": "photo",
+      "bytes": 988335,
+      "sha256_16": "57ac51ba3ec79505",
+      "width": 2275,
+      "height": 1280
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152633_52_41.jpg",
+      "kind": "photo",
+      "bytes": 780504,
+      "sha256_16": "4c6f9d334fed4a61",
+      "width": 1280,
+      "height": 2275
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152634_53_41.jpg",
+      "kind": "photo",
+      "bytes": 872857,
+      "sha256_16": "6e2d89d8793cf3f0",
+      "width": 1280,
+      "height": 2275,
+      "zone": "Academic Plaza",
+      "details": "Herringbone grey brick plaza, reddish-brown facade with white/green window frames, paired vertical AC units, stone picnic benches"
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152635_54_41.jpg",
+      "kind": "photo",
+      "bytes": 1004173,
+      "sha256_16": "5afb29c6721e6b5c",
+      "width": 1280,
+      "height": 2275,
+      "zone": "Academic Plaza",
+      "details": "Paired stacked outdoor AC units, white downspouts, blue-white drinking-water kiosks, stone bollards, e-scooters"
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152636_55_41.jpg",
+      "kind": "photo",
+      "bytes": 1058017,
+      "sha256_16": "9130fec2a15e64a5",
+      "width": 2275,
+      "height": 1280
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152637_56_41.jpg",
+      "kind": "photo",
+      "bytes": 776394,
+      "sha256_16": "4b0cbe3f2bbf7728",
+      "width": 2268,
+      "height": 1280
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152638_57_41.jpg",
+      "kind": "photo",
+      "bytes": 928292,
+      "sha256_16": "1366e913fb1d2950",
+      "width": 2268,
+      "height": 1280,
+      "zone": "Skybridge & Plaza",
+      "details": "Multi-story skybridge with red/gold vertical pillar couplets, blue-bordered 1F cultural boards"
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152639_58_41.jpg",
+      "kind": "photo",
+      "bytes": 1055918,
+      "sha256_16": "d8c26c91a187fd28",
+      "width": 2268,
+      "height": 1280
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152640_59_41.jpg",
+      "kind": "photo",
+      "bytes": 1212012,
+      "sha256_16": "ef0cdab0f4387215",
+      "width": 2275,
+      "height": 1280
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152641_60_41.jpg",
+      "kind": "photo",
+      "bytes": 1989880,
+      "sha256_16": "2651dd869be2ae13",
+      "width": 2275,
+      "height": 1280,
+      "zone": "Academic Plaza",
+      "details": "1F window security bars, exterior AC brackets, brick plaza furnishings"
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152641_61_41.jpg",
+      "kind": "photo",
+      "bytes": 1764480,
+      "sha256_16": "8483e603fc423517",
+      "width": 2275,
+      "height": 1280
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152642_62_41.jpg",
+      "kind": "photo",
+      "bytes": 1710314,
+      "sha256_16": "7d10796d98002337",
+      "width": 2275,
+      "height": 1280
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152643_63_41.jpg",
+      "kind": "photo",
+      "bytes": 1918469,
+      "sha256_16": "86d93847d54c0edf",
+      "width": 2275,
+      "height": 1280
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152644_64_41.jpg",
+      "kind": "photo",
+      "bytes": 1701177,
+      "sha256_16": "43bc366cff56f041",
+      "width": 2275,
+      "height": 1280,
+      "zone": "Campus Walkway",
+      "details": "Tree-lined path, trimmed hedges, perimeter apartments"
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152645_65_41.jpg",
+      "kind": "photo",
+      "bytes": 1293493,
+      "sha256_16": "088f0516f118fae1",
+      "width": 2275,
+      "height": 1280
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152646_66_41.jpg",
+      "kind": "photo",
+      "bytes": 627993,
+      "sha256_16": "43cd4776d9ebf38b",
+      "width": 2275,
+      "height": 1280,
+      "zone": "Campus Uniform & Plaza",
+      "details": "LGZX navy-white-yellow winter uniforms, blue trash bins"
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152647_67_41.jpg",
+      "kind": "photo",
+      "bytes": 1520961,
+      "sha256_16": "8ef4b4f71382789d",
+      "width": 2275,
+      "height": 1280
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152648_68_41.jpg",
+      "kind": "photo",
+      "bytes": 875200,
+      "sha256_16": "33d1c6c40ef1618e",
+      "width": 2275,
+      "height": 1280
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152649_69_41.jpg",
+      "kind": "photo",
+      "bytes": 849449,
+      "sha256_16": "d68fc1bb10fff9dc",
+      "width": 1280,
+      "height": 2275
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152650_70_41.jpg",
+      "kind": "photo",
+      "bytes": 638076,
+      "sha256_16": "209a64150c645bc8",
+      "width": 2268,
+      "height": 1280
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152722_71_41.jpg",
+      "kind": "photo",
+      "bytes": 779722,
+      "sha256_16": "a5ff73ee34513ff3",
+      "width": 1280,
+      "height": 2275,
+      "zone": "Classroom 101 Interior",
+      "details": "Suspended linear LED ceiling panels, 3-blade white ceiling fans, rear Daily Study Task chalkboard, blue coastal banner, steel transom door, 18.9L water jugs, white tile wainscoting"
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152723_72_41.jpg",
+      "kind": "photo",
+      "bytes": 666947,
+      "sha256_16": "7ee43be316ad00ae",
+      "width": 1280,
+      "height": 2275
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152724_73_41.jpg",
+      "kind": "photo",
+      "bytes": 728643,
+      "sha256_16": "443ae01c52198549",
+      "width": 1280,
+      "height": 2275
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152725_74_41.jpg",
+      "kind": "photo",
+      "bytes": 953297,
+      "sha256_16": "9ecdca97925ea16e",
+      "width": 2275,
+      "height": 1280
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152726_75_41.jpg",
+      "kind": "photo",
+      "bytes": 1946074,
+      "sha256_16": "91d17815e79f1a68",
+      "width": 1280,
+      "height": 2275,
+      "zone": "Botanical Courtyard",
+      "details": "Dense golden ginkgo foliage canopy"
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152727_76_41.jpg",
+      "kind": "photo",
+      "bytes": 2423517,
+      "sha256_16": "5e872dce2661479a",
+      "width": 1280,
+      "height": 2275
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152727_77_41.jpg",
+      "kind": "photo",
+      "bytes": 896584,
+      "sha256_16": "202f08c39539ac4c",
+      "width": 1280,
+      "height": 2275
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152729_78_41.jpg",
+      "kind": "photo",
+      "bytes": 649005,
+      "sha256_16": "b2887c9d10704ae4",
+      "width": 1280,
+      "height": 1706
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152730_79_41.jpg",
+      "kind": "photo",
+      "bytes": 2131841,
+      "sha256_16": "dcd54f411f8d602f",
+      "width": 2275,
+      "height": 1280
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152731_80_41.jpg",
+      "kind": "photo",
+      "bytes": 596565,
+      "sha256_16": "4460e64163311980",
+      "width": 2275,
+      "height": 1280,
+      "zone": "Academic Rooftop & Corridor",
+      "details": "Rooftop steel-trussed golden 创中国名校 sign, green exit signs, corner horn speaker"
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152731_81_41.jpg",
+      "kind": "photo",
+      "bytes": 780102,
+      "sha256_16": "db091a2b19b59374",
+      "width": 1280,
+      "height": 2275
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152732_82_41.jpg",
+      "kind": "photo",
+      "bytes": 530048,
+      "sha256_16": "b40bb0612548a48e",
+      "width": 1280,
+      "height": 1706
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152733_83_41.jpg",
+      "kind": "photo",
+      "bytes": 1468624,
+      "sha256_16": "29da1b76ca6566c6",
+      "width": 1280,
+      "height": 2275
+    },
+    {
+      "file": "蓝光照片/微信图片_20261227152734_84_41.jpg",
+      "kind": "photo",
+      "bytes": 1549784,
+      "sha256_16": "f938eaa266c1a51f",
+      "width": 1280,
+      "height": 2275,
+      "zone": "Academic Courtyard",
+      "details": "Glass bulletin boards, blue-white water kiosks, stone picnic table sets, electric scooters"
+    },
+    {
+      "file": "蓝光视频/00c22ba9dd6a39ea058dc0922336ac3c.mp4",
+      "kind": "video",
+      "bytes": 13813018,
+      "sha256_16": "8774b125d12469a3",
+      "zone": "Campus Walkthrough Video"
+    },
+    {
+      "file": "蓝光视频/13af0533edcc35499009ff5c6be37121.mp4",
+      "kind": "video",
+      "bytes": 3303267,
+      "sha256_16": "737b7569cb58fbc1",
+      "zone": "Campus Walkthrough Video"
+    },
+    {
+      "file": "蓝光视频/89c9851d72e129bb3692386efde62666.mp4",
+      "kind": "video",
+      "bytes": 15545217,
+      "sha256_16": "4e7f0e75421aedba",
+      "zone": "Campus Walkthrough Video"
+    },
+    {
+      "file": "蓝光视频/d6255570af9e8133b322556e0ae33634.mp4",
+      "kind": "video",
+      "bytes": 7158551,
+      "sha256_16": "b3a3747df34d3023",
+      "zone": "Campus Walkthrough Video"
+    },
+    {
+      "file": "蓝光视频/微信图片_20261227152734_84_41.jpg",
+      "kind": "video",
+      "bytes": 1549784,
+      "sha256_16": "f938eaa266c1a51f",
+      "width": 1280,
+      "height": 2275,
+      "zone": "Academic Courtyard",
+      "details": "Glass bulletin boards, blue-white water kiosks, stone picnic table sets, electric scooters"
+    }
+  ]
+}

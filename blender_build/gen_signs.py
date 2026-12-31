@@ -419,6 +419,55 @@ def save_podium_screen(path):
     img.save(path)
 
 
+def save_classroom_rear_banner(path):
+    """Photo 71 Classroom 101 blue coastal backdrop motto banner."""
+    from PIL import Image, ImageDraw
+
+    w, h = 1400, 180
+    img = Image.new('RGB', (w, h), (22, 108, 188))
+    draw = ImageDraw.Draw(img)
+    for y in range(h):
+        t = y / max(1, h - 1)
+        r = int(18 + 38 * t)
+        g = int(96 + 68 * t)
+        b = int(176 + 52 * t)
+        draw.line([(0, y), (w, y)], fill=(r, g, b))
+    draw.rectangle([0, int(h * 0.70), w, h], fill=(16, 84, 152))
+    draw.rectangle([4, 4, w - 5, h - 5], outline=(218, 238, 255), width=4)
+    f_main = load_font(56)
+    msg = '落实“背会、听懂、会做”    追求“学精、用熟、善成”'
+    bbox = draw.textbbox((0, 0), msg, font=f_main)
+    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    tx, ty = (w - tw) // 2, (h - th) // 2 - 8
+    draw.text((tx + 2, ty + 2), msg, font=f_main, fill=(10, 40, 82))
+    draw.text((tx, ty), msg, font=f_main, fill=(252, 246, 224))
+    img.save(path)
+
+
+def save_classroom_daily_task_board(path):
+    """Photo 71 rear Classroom 101 chalkboard with Daily Study Task header."""
+    from PIL import Image, ImageDraw
+
+    w, h = 1024, 384
+    img = Image.new('RGB', (w, h), (28, 54, 42))
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([0, 0, w - 1, h - 1], outline=(168, 174, 180), width=12)
+    f_hdr = load_font(38)
+    f_sub = load_font(24)
+    draw.text((386, 24), '每日学习任务', font=f_hdr, fill=(244, 246, 238))
+    draw.line([(36, 82), (w - 36, 82)], fill=(198, 206, 196), width=2)
+    cols = [
+        '语文：古诗文默写 + 文言实词梳理',
+        '数学：立体几何空间向量练习 1-8',
+        '英语：Unit 3 重点词汇与完形巩固',
+        '物理：牛顿运动定律综合专题',
+    ]
+    for i, line in enumerate(cols):
+        y = 108 + i * 60
+        draw.text((54, y), line, font=f_sub, fill=(228, 236, 226))
+    img.save(path)
+
+
 def main():
     walk_zip = PAYLOAD / 'walk-assets-v2.1.0.zip'
     raw = {}
@@ -504,6 +553,8 @@ def main():
     save_bulletin_png(signs / 'sign_bulletin.png')
     save_vending_png(signs / 'sign_vending.png')
     save_classroom_wall_charts(signs / 'classroom_wall_charts.png')
+    save_classroom_rear_banner(signs / 'classroom_rear_banner.png')
+    save_classroom_daily_task_board(signs / 'classroom_daily_task_board.png')
     save_podium_screen(signs / 'podium_screen.png')
 
     tex_dir = TEX_WORK / 'tex'
