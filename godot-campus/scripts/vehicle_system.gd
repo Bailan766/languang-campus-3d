@@ -17,7 +17,7 @@ const VEHICLE_SPECS := [
 	{"node": "Vehicle_SuperGT",   "name": "超跑 · 蓝光SuperGT",    "px": Vector2(880.0, 910.0),  "yaw": 0.45,  "max_spd": 31.0, "accel": 17.5, "turn": 2.45, "wheel_r": 0.34, "cam_dist": 6.2, "cam_h": 2.1},
 	{"node": "Vehicle_MuscleGT",  "name": "肌肉车 · 圣安地列斯",   "px": Vector2(685.0, 915.0),  "yaw": -0.30, "max_spd": 29.0, "accel": 16.0, "turn": 2.30, "wheel_r": 0.36, "cam_dist": 6.5, "cam_h": 2.2},
 	{"node": "Vehicle_CampusEV",  "name": "校园巡逻观光车",        "px": Vector2(1420.0, 1082.0),"yaw": 1.57,  "max_spd": 19.0, "accel": 11.0, "turn": 2.15, "wheel_r": 0.26, "cam_dist": 5.8, "cam_h": 2.4},
-	{"node": "Vehicle_SchoolBus", "name": "蓝光校园黄中巴校车",    "px": Vector2(960.0, 1082.0), "yaw": 1.57,  "max_spd": 20.5, "accel": 9.2,  "turn": 1.85, "wheel_r": 0.44, "cam_dist": 8.4, "cam_h": 3.1},
+	{"node": "Vehicle_SchoolBus", "name": "蓝光校园黄中巴校车",    "px": Vector2(1272.0, 1082.0), "yaw": 1.57,  "max_spd": 20.5, "accel": 9.2,  "turn": 1.85, "wheel_r": 0.44, "cam_dist": 8.4, "cam_h": 3.1},
 	{"node": "Vehicle_Scooter",   "name": "薄荷白校园小电驴",      "px": Vector2(540.0, 795.0),  "yaw": 0.0,   "max_spd": 17.5, "accel": 13.5, "turn": 2.85, "wheel_r": 0.24, "cam_dist": 4.4, "cam_h": 1.9},
 	{"node": "Vehicle_SportBike", "name": "校园竞速公路车",        "px": Vector2(1295.0, 815.0), "yaw": -0.35, "max_spd": 15.5, "accel": 12.2, "turn": 2.75, "wheel_r": 0.34, "cam_dist": 4.1, "cam_h": 1.8},
 	{"node": "Vehicle_Infernus",  "name": "罪城超跑 · Infernus",   "px": Vector2(825.0, 1068.0), "yaw": 1.57,  "max_spd": 35.0, "accel": 20.0, "turn": 2.55, "wheel_r": 0.35, "cam_dist": 6.3, "cam_h": 2.0},
@@ -322,7 +322,8 @@ func _setup_live_traffic(px_to_world: Callable, ground_fn: Callable) -> void:
 		var wrap := Node3D.new()
 		wrap.add_child(inst)
 		var px_x: float = 380.0 + float(i) * 320.0
-		var wp: Vector3 = px_to_world.call(px_x, 1104.0 if i % 2 == 0 else 1088.0)
+		var lane_z := 1113.0 if i % 2 == 0 else 1099.0
+		var wp: Vector3 = px_to_world.call(px_x, lane_z)
 		wp.y = float(ground_fn.call(wp.x, wp.z))
 		wrap.position = wp
 		add_child(wrap)
@@ -330,7 +331,7 @@ func _setup_live_traffic(px_to_world: Callable, ground_fn: Callable) -> void:
 			"node": wrap,
 			"dir": 1.0 if i % 2 == 0 else -1.0,
 			"speed": 7.5 + float(i) * 1.4,
-			"px_z": 1104.0 if i % 2 == 0 else 1088.0,
+			"px_z": lane_z,
 		})
 
 
@@ -515,7 +516,7 @@ func update_night_lights(night_val: float) -> void:
 			spot.light_energy = 6.0 if want_on else 0.0
 
 
-func _step_traffic(dt: float, player_pos: Vector3, px_to_world: Callable, ground_fn: Callable) -> void:
+func step_traffic(dt: float, player_pos: Vector3, px_to_world: Callable, ground_fn: Callable) -> void:
 	for tc in traffic_cars:
 		var nd: Node3D = tc["node"] as Node3D
 		var dir: float = float(tc["dir"])
@@ -525,7 +526,7 @@ func _step_traffic(dt: float, player_pos: Vector3, px_to_world: Callable, ground
 		nd.position.x += dir * eff_spd * dt
 		nd.rotation.y = -PI * 0.5 if dir > 0.0 else PI * 0.5
 		var limit_l: Vector3 = px_to_world.call(220.0, float(tc["px_z"]))
-		var limit_r: Vector3 = px_to_world.call(1520.0, float(tc["px_z"]))
+		var limit_r: Vector3 = px_to_world.call(1466.0, float(tc["px_z"]))
 		if nd.position.x > limit_r.x and dir > 0.0:
 			nd.position.x = limit_l.x
 		elif nd.position.x < limit_l.x and dir < 0.0:
@@ -534,7 +535,6 @@ func _step_traffic(dt: float, player_pos: Vector3, px_to_world: Callable, ground
 
 
 func step_driving(dt: float, camera: Camera3D, ground_fn: Callable, blocked_fn: Callable, inside_fn: Callable, has_nitro_fuel: bool, px_to_world: Callable, player_pos: Vector3) -> Vector3:
-	_step_traffic(dt, player_pos, px_to_world, ground_fn)
 	if horn_cooldown > 0.0:
 		horn_cooldown = maxf(0.0, horn_cooldown - dt)
 	if speed_heat_cd > 0.0:

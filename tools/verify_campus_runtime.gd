@@ -64,8 +64,13 @@ func _run() -> void:
 		return _fail(error)
 	if not game.hud.walk_button.visible or game.hud.radar.visible:
 		return _fail("Walking HUD did not start compact")
+	var traffic: Node3D = game.vehicles.traffic_cars[0].node
+	var initial_pos: Vector3 = traffic.global_position
 	if game.leaf_litter.visible or not await _view("campus_plaza"):
 		return _fail("Summer plaza failed")
+	report.traffic_motion_m = initial_pos.distance_to(traffic.global_position)
+	if report.traffic_motion_m < 0.1:
+		return _fail("Traffic frozen while on foot")
 	_tap(KEY_V)
 	await RenderingServer.frame_post_draw
 	if game.rig.perspective != "3p" or not game.player_hero.is_visible_in_tree():
@@ -437,6 +442,13 @@ func _capture(label: String) -> bool:
 		for x in range(380, 1540, 40):
 			samples[image.get_pixel(x, y).to_rgba32()] = true
 	var filename := label + ".png"
+	if label == "classroom_front":
+		var sum_light := 0.0
+		for y in range(540, 900, 6):
+			for x in range(400, 1520, 8):
+				sum_light += image.get_pixel(x, y).get_luminance()
+		report.classroom_desk_luminance = sum_light / 8400.0
+		print("[CampusQA] classroom desk luminance ", report.classroom_desk_luminance)
 	if label == "campus_plaza":
 		var clipped := []
 		for left in [270, 1210]:

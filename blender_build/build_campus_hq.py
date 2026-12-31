@@ -1335,6 +1335,11 @@ def bake_cycles_gi_and_interiors(scene):
             bnt.links.new(btex.outputs['Color'], bbsdf.inputs['Base Color'])
             bnt.links.new(bbsdf.outputs['BSDF'], bout.inputs['Surface'])
 
+            # Combined irradiance is already part of the lightmap. Export no
+            # secondary AO attribute here, even on clients that honour COLOR_0.
+            ao = obj.data.color_attributes.get('Col')
+            if ao is not None:
+                obj.data.color_attributes.remove(ao)
             obj.data.materials.clear()
             obj.data.materials.append(baked_mat)
             for poly in obj.data.polygons:

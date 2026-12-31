@@ -785,6 +785,9 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 				continue
 
 			if bm.resource_name.begins_with("Mat_CyclesBaked_"):
+				# Cycles has already shaded the walls and desks. Multiplying
+				# the per-vertex architectural AO again darkens the room.
+				bm.vertex_color_use_as_albedo = false
 				bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 				bm.cull_mode = BaseMaterial3D.CULL_DISABLED
 				bm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
@@ -800,6 +803,14 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 				fm.set_shader_parameter("albedo_tint", bm.albedo_color)
 				mat_cache[cache_key] = fm
 				mesh.surface_set_material(s, fm)
+				continue
+
+			if nm.contains("Classroom_") and bm.albedo_texture:
+				# The wall posters and boards lie outside the baked room mesh.
+				bm.vertex_color_use_as_albedo = false
+				bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+				mat_cache[cache_key] = bm
 				continue
 
 			if nm.contains("Sign_") or nm.contains("Banner_") or nm.contains("Board_") or nm.contains("Mural_") or nm.contains("Classroom_") or nm.contains("Lobby_Ethos") or nm.contains("Door_") or nm.contains("Vending_Front_") or nm.contains("Bulletin_Face_"):
@@ -1154,6 +1165,7 @@ func _apply_lighting(idx: int) -> void:
 	var is_dusk: bool = (lighting_idx == 2 or lighting_idx == 4)
 	var is_night: bool = (lighting_idx == 3 or lighting_idx == 5)
 	var is_vice_grade: bool = (lighting_idx == 4 or lighting_idx == 5)
+	env_res.ambient_light_color = Color(0.0, 0.0, 0.0)
 	var glow_amt: float = 1.0 if is_night else (0.72 if is_dusk else 0.05)
 	for i in range(night_lights.size()):
 		night_lights[i].visible = is_dusk or is_night
@@ -1170,8 +1182,9 @@ func _apply_lighting(idx: int) -> void:
 		if sky_res.sky_material == sky_mat:
 			sky_mat.sky_top_color = Color(0.22, 0.50, 0.88)
 			sky_mat.sky_horizon_color = Color(0.76, 0.87, 0.96)
-		env_res.ambient_light_sky_contribution = 0.88
-		env_res.ambient_light_energy = 0.54
+		env_res.ambient_light_sky_contribution = 0.78
+		env_res.ambient_light_color = Color(0.76, 0.80, 0.88)
+		env_res.ambient_light_energy = 0.64
 		env_res.tonemap_exposure = 0.94
 		env_res.fog_light_color = Color(0.76, 0.85, 0.94)
 		env_res.fog_density = 0.00022
@@ -1770,6 +1783,7 @@ func _process(delta: float) -> void:
 		var hide_self := (rig.app_mode == "photo") or (rig.perspective == "1p" and rig.app_mode == "walk")
 		player_hero.update_pose(dt, actual_speed, rig.on_ground, rig.char_yaw, hide_self)
 
+	vehicles.step_traffic(dt, rig.player_pos, Callable(self, "_px_to_world"), Callable(self, "_analytic_ground"))
 	vehicles.update_night_lights(night_val)
 	_step_companion(dt)
 	npcs.step_npcs(dt, Callable(self, "_analytic_ground"), Callable(self, "_is_blocked"), camera.global_position)

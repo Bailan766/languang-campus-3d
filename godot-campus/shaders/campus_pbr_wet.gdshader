@@ -82,8 +82,8 @@ void fragment() {
 		// Slight pane-to-pane variation in the blue-grey curtain wall.
 		vec2 bay = vec2(dot(wpos.xz, abs(wnorm.zx)), wpos.y);
 		float pane = hash21(floor(bay / vec2(1.64, 1.53)));
-		base *= mix(0.46, 0.68, pane) * mix(0.84, 1.12, smoothstep(2.0, 26.0, wpos.y));
-		raw_r = mix(0.22, 0.36, pane);
+		base *= mix(0.59, 0.69, pane) * mix(0.84, 1.12, smoothstep(2.0, 26.0, wpos.y));
+		raw_r = mix(0.27, 0.30, pane);
 	}
 	ALBEDO = base;
 	ROUGHNESS = raw_r;
