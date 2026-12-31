@@ -189,6 +189,55 @@ def make_face_texture(path: Path, is_boy: bool = False) -> None:
     img.save(path, "PNG")
 
 
+def make_student_complexion(path: Path, is_boy: bool) -> None:
+    """Original, front-projected features in metres, shared with the school head sculpt."""
+    size = 768
+    row, col = np.mgrid[:size, :size].astype(np.float32)
+    x, z = (0.5 - col / size) * 0.205, (0.495 - row / size) * 0.220
+    rgb = np.empty((size, size, 3), dtype=np.float32)
+    rgb[:] = (201, 155, 126) if is_boy else (220, 179, 154)
+
+    def blend(color, coverage):
+        rgb[:] += (np.asarray(color, dtype=np.float32) - rgb) * _clamp01(coverage)[:, :, None]
+
+    def soft(dx, dz, width, height):
+        return np.exp(-((dx / width) ** 2 + (dz / height) ** 2))
+
+    # Warmth around cheeks, nose, lower lip and chin. No photographed face is used.
+    blend((177, 95, 80), 0.32 * soft(abs(x) - 0.044, z + 0.032, 0.026, 0.019))
+    blend((130, 74, 62), 0.44 * soft(abs(x) - 0.009, z + 0.033, 0.004, 0.002))
+    blend((157, 104, 85), 0.40 * soft(x, z + 0.036, 0.014, 0.003))
+    blend((255, 219, 179), 0.18 * soft(x, z + 0.019, 0.005, 0.018))
+    width = 0.023 if is_boy else 0.021
+    lip_line = z + 0.055 - 0.002 * (x / width) ** 2
+    blend((153, 74, 69), 0.68 * soft(x, lip_line, width, 0.006))
+    blend((70, 39, 33), 0.86 * soft(x, lip_line, width * 0.93, 0.0009))
+    blend((144, 90, 74), 0.32 * soft(x, z + 0.064, 0.016, 0.003))
+
+    # 28 mm almond-shaped eyes, with a partially occluded iris rather than an outlined circle.
+    dx = abs(x) - (0.032 if is_boy else 0.031)
+    dz = z + 0.006 - dx * 0.065
+    arc = _clamp01(1.0 - (dx / 0.014) ** 2)
+    upper = (0.0048 if is_boy else 0.0055) * arc
+    lower = -0.0039 * arc
+    blend((115, 73, 56), 0.35 * soft(dx, dz - 0.004, 0.021, 0.010))
+    opening = _clamp01((upper - dz) * 2600) * _clamp01((dz - lower) * 2600)
+    blend((211, 203, 192), opening)
+    radius = np.hypot(dx, dz - 0.0005)
+    blend((60, 41, 32), opening * _clamp01((0.0061 - radius) * 3000))
+    blend((24, 21, 21), opening * _clamp01((0.0032 - radius) * 3000))
+    blend((224, 216, 201), 0.7 * opening * soft(dx + 0.002, dz - 0.002, 0.0007, 0.0007))
+    blend((54, 36, 31), 0.9 * soft(dx, dz - upper, 0.014, 0.001))
+    blend((95, 63, 51), 0.48 * soft(dx, dz - upper - 0.0028, 0.013, 0.0007))
+    blend((125, 82, 67), 0.4 * soft(dx, dz - lower, 0.013, 0.0009))
+    arch = 0.015 + 0.003 * np.cos((dx - 0.005) * 115) - dx * 0.10
+    brow = soft(dx, dz - arch, 0.020, 0.0031 if is_boy else 0.0023)
+    blend((33, 27, 25), 0.98 * brow * (0.94 + 0.06 * np.sin(4200 * (x + dz))))
+    rng = np.random.default_rng(31 if is_boy else 17)
+    rgb += rng.normal(0.0, 1.05, size=(size, size, 1)).astype(np.float32)
+    Image.fromarray(rgb.clip(0, 255).astype(np.uint8)).save(path, 'PNG')
+
+
 def make_hair_texture(path: Path) -> None:
     w = h = 1024
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
@@ -441,6 +490,8 @@ def make_license_plate(path: Path) -> None:
 def main() -> None:
     make_face_texture(OUT_DIR / "face_girl.png", is_boy=False)
     make_face_texture(OUT_DIR / "face_boy.png", is_boy=True)
+    make_student_complexion(OUT_DIR / "student_girl.png", False)
+    make_student_complexion(OUT_DIR / "student_boy.png", True)
     make_hair_texture(OUT_DIR / "hair_strand.png")
     make_languang_winter_uniform(OUT_DIR / "uniform_languang_winter.png", is_boy=False)
     make_languang_winter_uniform(OUT_DIR / "uniform_boy_languang.png", is_boy=True)
@@ -450,7 +501,7 @@ def main() -> None:
     make_tommy_hawaiian_shirt(OUT_DIR / "tex_tommy_shirt.png")
     make_denim_jeans_texture(OUT_DIR / "pants_denim.png")
     make_license_plate(OUT_DIR / "license_plate.png")
-    print(f"Generated 11 HD character & plate textures in {OUT_DIR}")
+    print(f"Generated 13 HD character & plate textures in {OUT_DIR}")
 
 
 if __name__ == "__main__":

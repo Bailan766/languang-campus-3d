@@ -44,6 +44,9 @@ var is_mobile: bool = false
 var campus_root: Node3D
 var rain_particles: GPUParticles3D
 var leaf_particles: GPUParticles3D
+var leaf_litter := Node3D.new()
+var autumn_tree_positions := PackedVector3Array()
+var next_leaf_check := 0.0
 var night_lights: Array[OmniLight3D] = []
 var night_light_base: Array[float] = []
 var lamp_glows: Array[Sprite3D] = []
@@ -369,6 +372,15 @@ func _build_colliders() -> void:
 		var b := float(rc[2])
 		var f := float(rc[3])
 		var h := float(blk["height"])
+		if key == "WS":
+			# The west wing is solid except for the carved ground-floor classroom.
+			_add_px_collider(l, 480.85, b, f, h)
+			_add_px_collider(511.15, r, b, f, h)
+			_add_px_collider(480.85, 511.15, b, 760.6, h)
+			_add_px_collider(480.85, 503, 784.95, 787, h)
+			_add_px_collider(509, 511.15, 784.95, 787, h)
+			_add_px_collider(484, 485.6, 772.8, 776.2, 1.08)
+			continue
 		if String(blk.get("group", "")) == "L":
 			var along := (f - b) > (r - l)
 			var span := maxf(r - l, f - b)
@@ -529,79 +541,128 @@ func _load_campus_and_trees() -> void:
 		buckets[key].append([i, td])
 
 	var palette := [
-		Color(0.86, 0.92, 0.80), Color(0.78, 0.88, 0.74),
-		Color(0.92, 0.89, 0.74), Color(0.76, 0.85, 0.72),
+		Color(0.84, 0.97, 0.79), Color(0.74, 0.86, 0.83),
+		Color(1.0, 0.95, 0.71), Color(0.85, 0.88, 0.78),
 	]
-	var w_cyl := CylinderMesh.new()
-	w_cyl.top_radius = 0.18
-	w_cyl.bottom_radius = 0.22
-	w_cyl.height = 1.15
-	w_cyl.radial_segments = 8
-	var w_mat := StandardMaterial3D.new()
-	w_mat.albedo_color = Color(0.92, 0.93, 0.91)
-	w_mat.roughness = 0.92
-	w_cyl.material = w_mat
-
-	var r_cyl := CylinderMesh.new()
-	r_cyl.top_radius = 0.186
-	r_cyl.bottom_radius = 0.186
-	r_cyl.height = 0.095
-	r_cyl.radial_segments = 8
-	var r_mat := StandardMaterial3D.new()
-	r_mat.albedo_color = Color(0.72, 0.15, 0.15)
-	r_mat.roughness = 0.80
-	r_cyl.material = r_mat
-
 	for key in buckets.keys():
 		var entries: Array = buckets[key]
 		var b_count := entries.size()
-		for part_mesh in tree_parts:
+		for part_index in range(tree_parts.size()):
+			var part_mesh: Mesh = tree_parts[part_index]
+			var is_leaf := false
+			for surface in range(part_mesh.get_surface_count()):
+				var material := part_mesh.surface_get_material(surface) as ShaderMaterial
+				if material and bool(material.get_shader_parameter("is_foliage")):
+					is_leaf = true
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.use_colors = true
+			mm.use_custom_data = true
 			mm.mesh = part_mesh
 			mm.instance_count = b_count
 			for j in range(b_count):
 				var idx: int = entries[j][0]
 				var td: Array = entries[j][1]
+				var width := float(td[3]) * 2.05
+				var aspect := 0.87 + float((idx * 37) % 23) * 0.01
 				var b := Basis(Vector3.UP, fmod(float(idx) * 2.39996, TAU))
-				b = b.scaled(Vector3(float(td[3]) * 2.05, float(td[2]) + float(td[3]) * 0.82, float(td[3]) * 2.05))
+				b = b.scaled(Vector3(width * aspect, float(td[2]) + float(td[3]) * 0.82, width))
 				mm.set_instance_transform(j, Transform3D(b, Vector3(float(td[0]), -0.05, float(td[1]))))
-				mm.set_instance_color(j, palette[idx % palette.size()])
+				mm.set_instance_color(j, palette[idx % palette.size()] if is_leaf else Color.WHITE)
+				# A deterministic visual mix, not a claim of botanical identification.
+				mm.set_instance_custom_data(j, Color(float(idx % 10) / 9.0, float((idx * 17) % 31) / 31.0, 0, 1))
 			var mmi := MultiMeshInstance3D.new()
+			mmi.name = "R2Trees_%s_%d" % [str(key), part_index]
 			mmi.multimesh = mm
-			var is_leaf: bool = part_mesh.resource_name.contains("Lush")
-			if not is_leaf and part_mesh.get_surface_count() > 0:
-				var sm_chk := part_mesh.surface_get_material(0) as ShaderMaterial
-				if sm_chk != null:
-					is_leaf = bool(sm_chk.get_shader_parameter("is_foliage"))
-			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if is_leaf else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mmi.visibility_range_end = 180.0 if (OS.has_feature("android") or OS.get_name() == "Android") else 275.0
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			mmi.visibility_range_end = 180.0 if is_mobile else 275.0
 			add_child(mmi)
+	for i in range(trees_data.size()):
+		if i % 10 >= 5:
+			var td: Array = trees_data[i]
+			autumn_tree_positions.append(Vector3(float(td[0]), 0, float(td[1])))
+	_setup_leaf_litter(buckets)
+	print("[Campus] R2 tree instances: ", trees_data.size(), "; mesh parts: ", tree_parts.size())
 
-		var white_mm := MultiMesh.new()
-		white_mm.transform_format = MultiMesh.TRANSFORM_3D
-		white_mm.mesh = w_cyl
-		white_mm.instance_count = b_count
-		var red_mm := MultiMesh.new()
-		red_mm.transform_format = MultiMesh.TRANSFORM_3D
-		red_mm.mesh = r_cyl
-		red_mm.instance_count = b_count
-		for j in range(b_count):
-			var td: Array = entries[j][1]
-			var sc := clampf(float(td[3]) / 3.4, 0.85, 1.25)
-			white_mm.set_instance_transform(j, Transform3D(Basis.from_scale(Vector3(sc, 1.0, sc)), Vector3(float(td[0]), 0.575, float(td[1]))))
-			red_mm.set_instance_transform(j, Transform3D(Basis.from_scale(Vector3(sc, 1.0, sc)), Vector3(float(td[0]), 1.18, float(td[1]))))
-		var w_mmi := MultiMeshInstance3D.new()
-		w_mmi.multimesh = white_mm
-		w_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		w_mmi.visibility_range_end = 190.0
-		var r_mmi := MultiMeshInstance3D.new()
-		r_mmi.multimesh = red_mm
-		r_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		r_mmi.visibility_range_end = 190.0
-		add_child(w_mmi)
-		add_child(r_mmi)
+
+func _fallen_leaf_mesh() -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([
+		Vector3(0, 0, -0.5), Vector3(-0.26, 0, -0.16),
+		Vector3(-0.22, 0, 0.25), Vector3(0, 0, 0.5),
+		Vector3(0.22, 0, 0.25), Vector3(0.26, 0, -0.16), Vector3(0, 0.07, 0),
+	])
+	arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array([Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP])
+	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 6, 1, 2, 6, 2, 3, 6, 3, 4, 6, 4, 5, 6, 5, 0, 6])
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color.WHITE
+	material.vertex_color_use_as_albedo = true
+	material.roughness = 0.94
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mesh.surface_set_material(0, material)
+	return mesh
+
+
+func _setup_leaf_litter(buckets: Dictionary) -> void:
+	leaf_litter.name = "R2AutumnLitter"
+	leaf_litter.visible = false
+	add_child(leaf_litter)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 42073
+	var mesh := _fallen_leaf_mesh()
+	var colors := [Color("82713c"), Color("ad913f"), Color("754f32"), Color("9f6740"), Color("77744b")]
+	for key in buckets.keys():
+		var positions: Array[Vector3] = []
+		for entry in buckets[key]:
+			var index: int = entry[0]
+			var td: Array = entry[1]
+			if index % 10 < 5:
+				continue
+			var x := float(td[0])
+			var z := float(td[1])
+			for _leaf in range(12 if is_mobile else 24):
+				var px := x + rng.randfn(0, 1.9)
+				var pz := z + rng.randfn(0, 1.8)
+				var ground := -1.0
+				# Original R2 mesh top faces, not the broader movement-height approximation.
+				if x >= -228 and x <= 214 and absf(z - 133.15) < 0.2:
+					pz = rng.randf_range(135.8, 138.4)
+					ground = 0.0995
+				elif x >= -228 and x <= 214 and absf(z - 156.25) < 0.2:
+					pz = rng.randf_range(150.8, 153.5)
+					ground = 0.0995
+				elif absf(x + 45.4) < 0.2 and z > 14 and z < 125:
+					px = rng.randf_range(-40.7, -39.6)
+					ground = 0.10695
+				elif absf(x - 47.64) < 0.2 and z > 14 and z < 125:
+					px = rng.randf_range(41.5, 42.5)
+					ground = 0.10695
+				elif absf(x + 54.38) < 0.2 and z > -180 and z < 126:
+					px = rng.randf_range(-55.6, -54.5)
+					ground = 0.0657
+				if ground >= 0:
+					positions.append(Vector3(px, ground + rng.randf_range(0.004, 0.009), pz))
+		if positions.is_empty():
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = mesh
+		mm.instance_count = positions.size()
+		for i in range(positions.size()):
+			var length := rng.randf_range(0.09, 0.18)
+			var basis := Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3(length, length, length))
+			mm.set_instance_transform(i, Transform3D(basis, positions[i]))
+			mm.set_instance_color(i, colors[i % colors.size()])
+		var instance := MultiMeshInstance3D.new()
+		instance.name = "R2Litter_%s" % str(key)
+		instance.multimesh = mm
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		instance.visibility_range_end = 32.0 if is_mobile else 58.0
+		leaf_litter.add_child(instance)
 
 
 func _count_mesh_instances(node: Node) -> int:
@@ -693,7 +754,7 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 			if is_tree and foliage_shader:
 				var fm := ShaderMaterial.new()
 				fm.shader = foliage_shader
-				fm.set_shader_parameter("is_foliage", nm.contains("Leaves") or nm.contains("Branches"))
+				fm.set_shader_parameter("is_foliage", nm.contains("Leaves"))
 				fm.set_shader_parameter("alpha_cutout", nm.contains("Leaves"))
 				fm.set_shader_parameter("has_albedo", bm.albedo_texture != null)
 				if bm.albedo_texture: fm.set_shader_parameter("albedo_tex", bm.albedo_texture)
@@ -701,6 +762,13 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 				fm.set_shader_parameter("sway_amp", 0.08 if nm.contains("Leaves") else 0.03)
 				mat_cache[cache_key] = fm
 				mesh.surface_set_material(s, fm)
+				continue
+
+			if bm.resource_name.begins_with("Mat_FacadePane"):
+				bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				bm.albedo_color = Color(0.32, 0.47, 0.58, 0.46)
+				bm.cull_mode = BaseMaterial3D.CULL_BACK
+				mat_cache[cache_key] = bm
 				continue
 
 			if bm.resource_name.begins_with("Mat_CyclesBaked_"):
@@ -863,7 +931,7 @@ func _setup_night_lights_and_rain() -> void:
 	leaf_particles.amount = 150 if (OS.has_feature("android") or OS.get_name() == "Android") else 260
 	leaf_particles.lifetime = 7.0
 	leaf_particles.preprocess = 7.0
-	leaf_particles.emitting = true
+	leaf_particles.emitting = false
 	var lpm := ParticleProcessMaterial.new()
 	lpm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
 	lpm.emission_box_extents = Vector3(24.0, 6.0, 24.0)
@@ -1619,6 +1687,18 @@ func _process(delta: float) -> void:
 
 	if rain_particles:
 		rain_particles.global_position = Vector3(camera.global_position.x, camera.global_position.y + 11.0, camera.global_position.z)
+	leaf_litter.visible = autumn_val >= 0.48
+	next_leaf_check -= dt
+	if leaf_particles and next_leaf_check <= 0.0:
+		next_leaf_check = 0.35
+		var nearby := false
+		if leaf_litter.visible and not is_mobile and quality_idx != 2:
+			for pos in autumn_tree_positions:
+				if pos.distance_squared_to(camera.global_position) < 225.0:
+					nearby = true
+					break
+		leaf_particles.emitting = nearby
+		leaf_particles.visible = nearby
 	if leaf_particles:
 		leaf_particles.global_position = Vector3(camera.global_position.x, camera.global_position.y + 7.0, camera.global_position.z)
 
@@ -1776,10 +1856,9 @@ func _is_blocked(wx: float, wz: float, fy: float) -> bool:
 	if interactions.lobby_door_open and px >= 777.5 and px <= 785.5 and pz >= 654.2 and pz <= 657.2:
 		return false
 
-	if px >= 481.0 and px <= 511.1 and pz >= 760.8 and pz <= 785.0:
-		return false
-	if interactions.classroom_door_open and px >= 503.4 and px <= 508.6 and pz >= 784.6 and pz <= 790.2:
-		return false
+	if px > 500 and px < 511 and pz > 778 and pz < 790 and fy < 2.48:
+		if _hits_classroom_door(Vector2(wx, wz), 0.36):
+			return true
 
 	var r := 0.36
 	for b in colliders:
@@ -1788,6 +1867,13 @@ func _is_blocked(wx: float, wz: float, fy: float) -> bool:
 		if wx + r > float(b["x0"]) and wx - r < float(b["x1"]) and wz + r > float(b["z0"]) and wz - r < float(b["z1"]):
 			return true
 	return false
+
+
+func _hits_classroom_door(point: Vector2, radius: float) -> bool:
+	var hinge := _px_to_world(503, 786.1)
+	var start := Vector2(hinge.x, hinge.z)
+	var end := start + Vector2(1.90, 0).rotated(-interactions.classroom_angle)
+	return point.distance_to(Geometry2D.get_closest_point_to_segment(point, start, end)) < radius + 0.035
 
 
 func _is_inside_campus(wx: float, wz: float) -> bool:
@@ -1814,6 +1900,17 @@ func _resolve_horizontal(dx: float, dz: float) -> void:
 
 func _camera_clearance(origin: Vector3, dir: Vector3, max_dist: float) -> float:
 	var best := max_dist
+	var location := _world_to_px(origin.x, origin.z)
+	if location.x > 465 and location.x < 527 and location.y > 744 and location.y < 804:
+		if location.y < 785.2 and location.x > 480 and location.x < 512 and dir.y > 0.001:
+			best = minf(best, maxf(0.2, (3.2 - origin.y) / dir.y))
+		var distance := 0.1
+		while distance < best:
+			var sample := origin + dir * distance
+			if sample.y < 2.62 and _hits_classroom_door(Vector2(sample.x, sample.z), 0.13):
+				best = maxf(0.15, distance - 0.15)
+				break
+			distance += 0.1
 	var inv_x := 1.0 / dir.x if absf(dir.x) > 1e-6 else 1e9
 	var inv_y := 1.0 / dir.y if absf(dir.y) > 1e-6 else 1e9
 	var inv_z := 1.0 / dir.z if absf(dir.z) > 1e-6 else 1e9
@@ -1831,7 +1928,7 @@ func _camera_clearance(origin: Vector3, dir: Vector3, max_dist: float) -> float:
 		tmin = maxf(tmin, minf(t1, t2))
 		tmax = minf(tmax, maxf(t1, t2))
 		if tmax >= maxf(0.05, tmin) and tmin > 0.05 and tmin < best:
-			best = maxf(0.55, tmin - 0.28)
+			best = maxf(0.15, tmin - 0.18)
 	return best
 
 

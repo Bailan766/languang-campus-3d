@@ -13,6 +13,7 @@ var audio: AudioManager
 var door_nodes: Array[Dictionary] = []
 var lobby_door_open: bool = false
 var classroom_door_open: bool = false
+var classroom_angle := 0.0
 
 var bell_pos := Vector3.ZERO
 var discovered: Dictionary = {}
@@ -111,6 +112,8 @@ func step(dt: float, player_pos: Vector3, camera: Camera3D, ground_fn: Callable)
 		var node: Node3D = d["node"]
 		d["angle"] = lerpf(float(d["angle"]), float(d["target"]), minf(1.0, dt * 8.0))
 		node.rotation.y = float(d["angle"])
+		if d["id"] == "classroom":
+			classroom_angle = node.rotation.y
 
 	# Auto-discover nearby landmarks within 18m
 	for lm in landmarks:
@@ -203,6 +206,11 @@ func trigger_interact(player_pos: Vector3, camera: Camera3D) -> bool:
 
 	for d in door_nodes:
 		if player_pos.distance_to(d["pos"]) < 3.8:
+			if d["id"] == "classroom" and d["open"]:
+				var hinge := _px_to_w(503, 786.1, 0.08)
+				var relative := Vector2(player_pos.x - hinge.x, player_pos.z - hinge.z)
+				if relative.y <= 0.4 and relative.x >= -0.68 and relative.length() < 2.3:
+					return true
 			d["open"] = not bool(d["open"])
 			d["target"] = deg_to_rad(98.0) if d["open"] else 0.0
 			if d["id"] == "lobby":

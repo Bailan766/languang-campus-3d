@@ -419,6 +419,77 @@ def save_podium_screen(path):
     img.save(path)
 
 
+def save_classroom_rear_banner(path):
+    """Photo 71: red lettering on a blue coastal banner above the back board."""
+    import math
+
+    w, h = 1400, 180
+    img = Image.new('RGB', (w, h))
+    draw = ImageDraw.Draw(img)
+    for y in range(h):
+        t = y / h
+        color = (int(14 + 150*t), int(88 + 155*t), int(158 + 125*t)) if t < 0.73 else (14, 100, 145)
+        draw.line((0, y, w, y), fill=color)
+    for y in range(134, h, 6):
+        draw.line([(x, y + 2*math.sin(x*0.08 + y)) for x in range(0, w, 4)], (56, 144, 174))
+    draw.rectangle((2, 2, w-3, h-3), outline=(205, 223, 217), width=4)
+    msg = '落实“背会、听懂、会做”    追求“学精、用熟、善成”'
+    draw.text((w//2, h//2), msg, font=load_font(53), fill=(159, 39, 32),
+              stroke_width=2, stroke_fill=(251, 241, 219), anchor='mm')
+    img.save(path)
+
+
+def save_classroom_daily_task_board(path):
+    """Keep the v8 daily assignments alongside a chalk-drawn class bulletin."""
+    w, h = 1024, 384
+    img = Image.new('RGB', (w, h), (38, 62, 48))
+    draw = ImageDraw.Draw(img)
+    draw.rectangle((0, 0, w-1, h-1), outline=(138, 132, 109), width=9)
+    cream, gold, pink, blue = (223, 227, 200), (211, 191, 114), (215, 149, 137), (143, 193, 193)
+    draw.line((597, 14, 597, 370), fill=gold, width=2)
+    draw.text((795, 54), '每日学习任务', font=load_font(36), fill=cream, anchor='mm')
+    lines = ('语文：古诗文默写 + 文言实词梳理', '数学：立体几何空间向量练习 1-8',
+             '英语：Unit 3 重点词汇与完形巩固', '物理：牛顿运动定律综合专题')
+    body = load_font(21)
+    for i, line in enumerate(lines):
+        y = 90 + i*67
+        draw.line((599, y, 1009, y), fill=(112, 138, 117), width=2)
+        draw.text((617, y+31), line, font=body, fill=cream, anchor='lm')
+    draw.text((312, 75), '习惯就是力量', font=load_font(46), fill=gold, anchor='mm')
+    draw.text((307, 135), '收心 · 拓新', font=load_font(30), fill=cream, anchor='mm')
+    for i, line in enumerate(('把目标写在纸上，把行动放在今天。', '安静阅读，专心听讲，勤于思考。', '每天进步一点，积小步而至千里。')):
+        y = 192 + i*53
+        draw.text((304, y), line, font=body, fill=(pink, blue, cream)[i], anchor='mm')
+        draw.line((117, y+19, 493, y+19), fill=(100, 129, 102))
+    for x, sign in ((75, 1), (526, -1)):
+        draw.line((x, 345, x+sign*9, 234, x-sign*11, 127), fill=gold, width=3)
+        for i in range(6):
+            y = 315-i*31
+            dx = sign*(1 if i % 2 else -1)
+            draw.line([(x, y), (x+dx*31, y-30), (x+dx*15, y-6), (x, y)], fill=blue, width=3)
+    img.save(path)
+
+
+def save_classroom_workbook(path):
+    """One spread shared by curved open books; keep a blank gutter for the fold."""
+    img = Image.new('RGB', (512, 320), (236, 229, 208))
+    draw = ImageDraw.Draw(img)
+    ink, teal = (64, 67, 66), (50, 109, 123)
+    heading, body = load_font(17), load_font(11)
+    for x, title in ((16, '01   解析几何'), (272, '02   课堂练习')):
+        draw.text((x, 14), title, fill=teal, font=heading)
+        draw.line((x, 43, x+220, 43), teal, 2)
+        for i, text in enumerate(('1. 求椭圆的长轴和短轴。', '2. 写出焦点坐标，标明离心率。', '3. 试用向量法求解。')):
+            y = 55+i*82
+            draw.text((x, y), text, fill=ink, font=body)
+            for line in range(3):
+                draw.line((x, y+26+line*14, x+(132 if i == 0 else 213), y+26+line*14), fill=(174, 177, 165))
+        draw.ellipse((x+150, 76, x+213, 107), outline=teal, width=2)
+        draw.line((x+142, 91, x+221, 91), ink)
+        draw.line((x+181, 69, x+181, 115), ink)
+    img.save(path)
+
+
 def main():
     walk_zip = PAYLOAD / 'walk-assets-v2.1.0.zip'
     raw = {}
@@ -504,6 +575,9 @@ def main():
     save_bulletin_png(signs / 'sign_bulletin.png')
     save_vending_png(signs / 'sign_vending.png')
     save_classroom_wall_charts(signs / 'classroom_wall_charts.png')
+    save_classroom_rear_banner(signs / 'classroom_rear_banner.png')
+    save_classroom_daily_task_board(signs / 'classroom_daily_task_board.png')
+    save_classroom_workbook(signs / 'classroom_workbook.png')
     save_podium_screen(signs / 'podium_screen.png')
 
     tex_dir = TEX_WORK / 'tex'

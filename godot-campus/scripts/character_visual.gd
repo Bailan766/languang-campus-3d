@@ -1,11 +1,7 @@
 extends Node3D
 class_name CharacterVisual
 
-## Switchable High-Precision Stylized-Realistic 3D Character Controller (v5.0.0).
-## Supports:
-##   0 = "蓝光冬装少女" (res://assets/hero_languang_girl.glb — glasses + navy/white/gold winter jacket)
-##   1 = "JK水手喵宝少女" (res://assets/hero_jk_girl.glb — sailor collar double crimson stripes + Hachiware cat charm)
-##   2 = "经典校园漫游者" (procedural articulated StudentAvatar fallback)
+## Uniform variants 0/2 use skinned joints. Older GLBs retain their part-node animation.
 
 const HERO_NAMES := ["蓝光冬装校服少女", "JK水手服喵宝少女", "蓝光冬装运动男生", "汤米 · 罪城夏威夷花衬衫", "经典校园漫游者"]
 const HERO_PATHS := [
@@ -32,6 +28,18 @@ var part_skirt: Node3D
 var classic_avatar: StudentAvatar
 
 var _base_torso_pos := Vector3(0.0, 0.86, 0.0)
+
+# Applied in the imported joint's rest frame; Blender bones do not all face the same axis.
+const STUDENT_JOINTS := [&"Hips", &"Torso", &"Head", &"HairBack", &"ArmL", &"ArmR", &"ForearmL", &"ForearmR", &"LegL", &"LegR", &"ShinL", &"ShinR", &"FootL", &"FootR"]
+var _rig: Skeleton3D
+var _joints: Dictionary = {}
+var _parent_axes: Dictionary = {}
+var _rest_axes: Dictionary = {}
+var _activity := ""
+var _motion := 0.0
+var _run_mix := 0.0
+var _idle_phase := 0.0
+var _sit_mix := 0.0
 
 
 func setup_hero(idx: int, companion_mode: bool = false) -> void:
@@ -81,6 +89,7 @@ func set_variant(idx: int) -> void:
 			if inst is Node3D:
 				current_root = inst as Node3D
 				add_child(current_root)
+				_bind_student(current_root)
 				_bind_parts(current_root)
 				return
 
@@ -99,10 +108,82 @@ func set_variant(idx: int) -> void:
 
 
 func _clear_visual() -> void:
+	_rig = null
+	_joints.clear()
+	_parent_axes.clear()
+	_rest_axes.clear()
+	_motion = 0.0
+	_run_mix = 0.0
+	_sit_mix = 0.0
 	if current_root and is_instance_valid(current_root):
+		current_root.hide()
 		current_root.queue_free()
 	current_root = null
 	classic_avatar = null
+
+
+func _bind_student(body: Node3D) -> void:
+	for skeleton: Skeleton3D in body.find_children("*", "Skeleton3D", true, false):
+		if skeleton.find_bone("ShinL") < 0:
+			continue
+		for joint in STUDENT_JOINTS:
+			var index := skeleton.find_bone(joint)
+			if index < 0:
+				push_error("Incomplete student skeleton: " + str(joint))
+				return
+			var parent := skeleton.get_bone_parent(index)
+			var axes := Basis.IDENTITY if parent < 0 else skeleton.get_bone_global_rest(parent).basis.orthonormalized()
+			_joints[joint] = index
+			_parent_axes[joint] = axes
+			_rest_axes[joint] = skeleton.get_bone_rest(index).basis.orthonormalized()
+		_rig = skeleton
+		_idle_phase = fmod(float(get_instance_id() % 1000), TAU)
+		return
+
+
+func has_student_rig() -> bool:
+	return is_instance_valid(_rig) and _joints.size() == STUDENT_JOINTS.size()
+
+
+func set_activity(activity: String) -> void:
+	_activity = activity
+
+
+func _bend(joint: StringName, pitch: float, twist: float = 0.0, roll: float = 0.0) -> void:
+	var axes: Basis = _parent_axes[joint]
+	var rest: Basis = _rest_axes[joint]
+	var rotation_delta := Basis.from_euler(Vector3(pitch, twist, roll))
+	var local := axes.transposed() * rotation_delta * axes * rest
+	_rig.set_bone_pose_rotation(_joints[joint], local.get_rotation_quaternion())
+
+
+func _animate_student(dt: float, speed: float, grounded: bool) -> void:
+	_idle_phase += dt * 2.2
+	var seated := _activity == "sit" and grounded and speed < 0.1
+	_sit_mix = move_toward(_sit_mix, 1.0 if seated else 0.0, dt * 3.0)
+	_motion = move_toward(_motion, clampf(speed / 2.8, 0.0, 1.0) if grounded else 0.0, dt * 8.0)
+	_run_mix = move_toward(_run_mix, clampf((speed - 3.1) / 3.3, 0.0, 1.0), dt * 6.0)
+	stride_phase = fmod(stride_phase + dt * clampf(speed * 2.9, 0.0, 13.0), TAU)
+	var breath := sin(_idle_phase)
+	var cycle := sin(stride_phase) * _motion
+	var stride := cycle * (0.50 + 0.31 * _run_mix)
+	var air := 0.0 if grounded else 1.0
+	var lift := absf(cos(stride_phase)) * _motion
+	current_root.position.y = 0.004 * breath + lift * (0.025 + 0.035 * _run_mix) - _sit_mix * (0.38 if variant_idx == 0 else 0.41)
+	_bend(&"Hips", 0, cycle * 0.065, 0.026 * cycle)
+	_bend(&"Torso", -0.045 * _motion - 0.17 * _run_mix - 0.09 * _sit_mix, -0.16 * cycle)
+	_bend(&"Head", 0.08 * _run_mix + 0.02 * breath, 0.09 * cycle + 0.09 * breath * (1.0 - _motion))
+	_bend(&"HairBack", -0.06 - 0.2 * _motion - lift * 0.08 + 0.025 * breath)
+	for left in [true, false]:
+		var side := 1.0 if left else -1.0
+		var swing := stride * side
+		var flex := maxf(0.0, side * cos(stride_phase)) * _motion * (0.62 + 0.63 * _run_mix)
+		var knee := flex + 0.41 * air + 1.52 * _sit_mix
+		_bend(&"LegL" if left else &"LegR", swing + 0.34 * flex + air * (0.42 + side * 0.2) + 1.48 * _sit_mix)
+		_bend(&"ShinL" if left else &"ShinR", -knee)
+		_bend(&"FootL" if left else &"FootR", 0.34 * flex - 0.23 * swing + 0.04 * _sit_mix)
+		_bend(&"ArmL" if left else &"ArmR", -swing * 0.86 + 0.31 * _sit_mix, 0.0, side * (0.065 + air * 0.45))
+		_bend(&"ForearmL" if left else &"ForearmR", 0.12 + 0.7 * _run_mix + 0.24 * absf(swing) + 0.95 * _sit_mix + 0.04 * breath)
 
 
 func _bind_parts(root_node: Node3D) -> void:
@@ -134,6 +215,9 @@ func update_pose(dt: float, speed: float, on_ground: bool, yaw_rot: float, first
 	if not visible:
 		return
 
+	if has_student_rig():
+		_animate_student(dt, speed, on_ground)
+		return
 	if classic_avatar and is_instance_valid(classic_avatar):
 		classic_avatar.update_motion(dt, speed, on_ground, 0.0, true)
 		return

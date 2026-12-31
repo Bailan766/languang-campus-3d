@@ -15,17 +15,22 @@ Outputs to <out_dir>:
   - mp4_frames/frame_%04d.png    (80-frame V3 aerial pull-back Cycles sequence for 10s MP4 showcase)
   - languang_campus_hq_v4.blend  (full scene + 698 trees + 21 60fps aerial cameras)
 """
-import base64
 import json
 import math
+import os
 import sys
 from pathlib import Path
 
 import bpy
 import bmesh
-import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
+
+# Blender's -P does not add the script directory to the module search path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import campus_foliage
+from campus_street_details import add_street_details
+from classroom_details import add_classroom_details
 
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 if len(argv) < 4:
@@ -37,6 +42,7 @@ TEX_WORK = Path(argv[2]).resolve()
 OUT = Path(argv[3]).resolve()
 OUT.mkdir(parents=True, exist_ok=True)
 
+TEST_BUILD = os.getenv('CAMPUS_TEST_BUILD') == '1'
 DATA_R2 = REPO / 'lab' / 'R2'
 LAYOUT = json.loads((DATA_R2 / 'layout.json').read_text(encoding='utf8'))
 REG = json.loads((DATA_R2 / 'registration.json').read_text(encoding='utf8'))
@@ -67,24 +73,24 @@ def load_img(path, non_color=False):
     return img
 
 
-def apply_metric_box_uv(obj, tile_m=2.8):
+def apply_metric_box_uv(obj, tile_m=2.6):
+    # R2 batches brick, paving, roof and glazing under one object; scale each
+    # face by its own material, not by slot zero. Project in Blender metres.
     mesh = obj.data
     if not mesh.uv_layers:
         mesh.uv_layers.new(name='UVMap')
     uv_layer = mesh.uv_layers.active.data
-    inv = 1.0 / tile_m
-    verts = mesh.vertices
+    scales = [1.0 / m.get('tile_m', tile_m) if m else 1.0 / tile_m for m in mesh.materials]
+    points = [obj.matrix_world @ v.co for v in mesh.vertices]
+    normals = obj.matrix_world.to_3x3().inverted_safe().transposed()
     for poly in mesh.polygons:
-        n = poly.normal
+        inv = scales[poly.material_index] if scales else 1.0 / tile_m
+        n = normals @ poly.normal
         ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+        u, v = (0, 1) if az >= max(ax, ay) else ((1, 2) if ax > ay else (0, 2))
         for li in poly.loop_indices:
-            v = verts[mesh.loops[li].vertex_index].co
-            if az > 0.62:
-                uv_layer[li].uv = (v.x * inv, v.y * inv)
-            elif ax > ay:
-                uv_layer[li].uv = (v.y * inv, v.z * inv)
-            else:
-                uv_layer[li].uv = (v.x * inv, v.z * inv)
+            p = points[mesh.loops[li].vertex_index]
+            uv_layer[li].uv = (p[u] * inv, p[v] * inv)
 
 
 def make_simple_mat(name, color, roughness=0.72, metallic=0.0, double_sided=False, emissive=None, em_str=0.0):
@@ -258,6 +264,7 @@ def make_textured_plane(name, png_path, px, h_raw, pz, w_m, h_m, yaw_deg=0.0, co
     obj.data.materials.append(mat)
     obj.location = px_to_blender_m(px, h_raw, pz) if height_is_meters else px_to_blender(px, h_raw, pz)
     obj.rotation_euler = (0.0, 0.0, math.radians(yaw_deg))
+    obj['preserve_uv'] = True  # Full 0..1 artwork, including rear boards and vending fronts.
     (collection or bpy.context.scene.collection).objects.link(obj)
     return obj
 
@@ -435,26 +442,11 @@ def add_walkable_rooms(detail_col):
     # Teacher podium platform & desk + rear storage cabinet + ceiling projector
     add_box_mesh(bm, 482.2, 485.8, 0.08, 0.24, 769.5, 779.5, 3)
     add_box_mesh(bm, 484.0, 485.6, 0.24, 1.08, 772.8, 776.2, 3)  # Lectern desk
-    add_box_mesh(bm, 509.6, 511.1, 0.08, 2.05, 766.0, 781.0, 3)  # Rear wooden cabinet
     add_box_mesh(bm, 491.5, 492.9, 2.75, 3.38, 774.1, 774.9, 2)  # Ceiling projector mount + body
     add_box_mesh(bm, 480.7, 480.9, 2.95, 3.25, 774.0, 775.0, 2)  # Front clock housing
 
-    # 3 columns x 4 rows of Languang student desks & chairs + stacked red/blue workbooks!
-    for row in range(4):
-        z_c = 764.5 + row * 5.6
-        for col in range(3):
-            x_c = 490.0 + col * 6.4
-            add_box_mesh(bm, x_c - 0.9, x_c + 0.9, 0.72, 0.77, z_c - 1.35, z_c + 1.35, 4)
-            add_box_mesh(bm, x_c - 0.8, x_c + 0.8, 0.08, 0.72, z_c - 1.25, z_c - 1.12, 2)
-            add_box_mesh(bm, x_c - 0.8, x_c + 0.8, 0.08, 0.72, z_c + 1.12, z_c + 1.25, 2)
-            add_box_mesh(bm, x_c + 1.1, x_c + 2.1, 0.42, 0.46, z_c - 0.95, z_c + 0.95, 3)
-            add_box_mesh(bm, x_c + 1.95, x_c + 2.12, 0.46, 0.82, z_c - 0.95, z_c + 0.95, 3)
-            add_box_mesh(bm, x_c - 0.4, x_c + 0.4, 0.77, 0.84, z_c - 0.55, z_c + 0.05, 5)
-            add_box_mesh(bm, x_c - 0.3, x_c + 0.35, 0.84, 0.90, z_c - 0.45, z_c - 0.05, 6)
-
-    for fx in (487.5, 496.5, 505.5):
-        for fz in (767.5, 780.5):
-            add_box_mesh(bm, fx - 1.8, fx + 1.8, 3.26, 3.34, fz - 0.5, fz + 0.5, 7)
+    # Desk groups, low cabinet and pendants are built once in classroom_details.
+    add_classroom_details(detail_col, px_to_blender_m, make_simple_mat, make_textured_plane, signs)
 
     cr_mesh = bpy.data.meshes.new('Classroom101_Interior')
     bm.to_mesh(cr_mesh)
@@ -928,6 +920,7 @@ def add_real_campus_details(detail_col):
     add_v5_san_andreas_precision(detail_col)
     add_southeast_gate_and_lights(detail_col)
     add_walkable_rooms(detail_col)
+    add_street_details(detail_col, px_to_blender_m, make_simple_mat, make_textured_plane, signs)
     add_v502_facade_details(detail_col)
 
 
@@ -937,6 +930,9 @@ def add_v502_facade_details(detail_col):
     bays (was see-through hollow), AC units on teaching wings, entrance steps/canopies,
     extra roof equipment. Merged into one mesh for mobile draw-call budget."""
     mat_glass = make_simple_mat('Mat_WindowGlass502', (0.14, 0.20, 0.38), roughness=0.08, metallic=0.45, double_sided=True)
+    mat_glass.name = 'Mat_FacadePane'
+    mat_glass.node_tree.nodes.get('Principled BSDF').inputs['Alpha'].default_value = 0.46
+    mat_glass.blend_method = 'BLEND'
     mat_frame = make_simple_mat('Mat_Frame502', (0.88, 0.89, 0.90), roughness=0.45, metallic=0.30)
     mat_ac = make_simple_mat('Mat_AC502', (0.84, 0.85, 0.84), roughness=0.58)
     mat_conc = make_simple_mat('Mat_Step502', (0.78, 0.77, 0.74), roughness=0.8)
@@ -956,15 +952,21 @@ def add_v502_facade_details(detail_col):
         bays = max(6, int(span_m / 3.6))
         for fl in range(floors):
             y0 = fl * 3.65
-            box(cx, y0 + 1.95, pz_f - 3.4, span_m * 0.98, 0.10, 1.70, 0)
-            box(cx, y0 + 2.84, pz_f - 3.4, span_m * 0.98, 0.14, 0.10, 1)
-            box(cx, y0 + 1.06, pz_f - 3.4, span_m * 0.98, 0.14, 0.10, 1)
-            for bi in range(bays + 1):
-                bx = x0 + (x1 - x0) * bi / bays
-                box(bx, y0 + 1.95, pz_f - 3.35, 0.09, 0.12, 1.70, 1)
-            for bi in range(0, bays, 2):
-                bx = x0 + (x1 - x0) * (bi + 0.5) / bays
-                box(bx, y0 + 0.72, pz_f - 2.6, 0.82, 0.34, 0.56, 2)
+            # Leave the carved 101 south wall and its hinged door unobstructed.
+            runs = [(x0, 479), (513, x1)] if x0 == 382 and fl == 0 else [(x0, x1)]
+            for start, end in runs:
+                mid = (start + end) / 2
+                width = (end - start) * M_PER_PX
+                count = max(1, round(width / 3.6))
+                box(mid, y0 + 1.95, pz_f - 3.4, width * 0.98, 0.10, 1.70, 0)
+                for offset in (2.84, 1.06):
+                    box(mid, y0 + offset, pz_f - 3.4, width * 0.98, 0.14, 0.10, 1)
+                for bi in range(count + 1):
+                    bx = start + (end - start) * bi / count
+                    box(bx, y0 + 1.95, pz_f - 3.35, 0.09, 0.12, 1.70, 1)
+                for bi in range(0, count, 2):
+                    bx = start + (end - start) * (bi + 0.5) / count
+                    box(bx, y0 + 0.72, pz_f - 2.6, 0.82, 0.34, 0.56, 2)
         for si in range(3):
             box(cx, 0.09 + si * 0.16, pz_f + 2.2 - si * 0.9, 6.4 - si * 0.8, 1.1, 0.18, 3)
         box(cx, 3.15, pz_f + 0.8, 7.2, 2.6, 0.16, 3)
@@ -1262,7 +1264,7 @@ def bake_cycles_gi_and_interiors(scene):
         bpy.ops.object.mode_set(mode='OBJECT')
 
     # 1. Bake 1024x1024 Cycles COMBINED Lightmaps for Walkable Classroom 101 & Main Lobby
-    scene.cycles.samples = 36
+    scene.cycles.samples = 5 if TEST_BUILD else 36
     scene.cycles.max_bounces = 5
     scene.cycles.diffuse_bounces = 3
     scene.cycles.glossy_bounces = 2
@@ -1357,6 +1359,9 @@ def bake_cycles_gi_and_interiors(scene):
         except Exception as exc:
             print(f'[WARN] Cycles interior bake skipped for {obj_name}: {exc}')
 
+    if TEST_BUILD:
+        return restore_interiors
+
     # 2. Bake Outdoor Cycles Full-RGB GI Irradiance into COLOR_0 ('Col') on major campus meshes
     scene.cycles.samples = 12
     scene.cycles.max_bounces = 3
@@ -1434,178 +1439,6 @@ def export_glb_safe(out_path):
         kw['export_colors'] = True
 
     bpy.ops.export_scene.gltf(**kw)
-
-
-def build_tree_template_meshes():
-    tree_json_path = TEX_WORK / 'tree_lod.json'
-    if not tree_json_path.is_file():
-        return []
-    tree_lod_json = json.loads(tree_json_path.read_text(encoding='utf8'))
-
-    leaf_rgba_p = TEX_WORK / 'tex' / 'leaf_cluster_rgba.png'
-    leaf_tex_p = leaf_rgba_p if leaf_rgba_p.is_file() else (TEX_WORK / 'tex' / 'tree_leaves.png')
-    mat_defs = [
-        ('Tree_Bark', TEX_WORK / 'tex' / 'tree_trunk.png', False, False),
-        ('Tree_Leaves', leaf_tex_p, True, leaf_rgba_p.is_file()),
-        ('Tree_Branches', TEX_WORK / 'tex' / 'tree_branches.png', False, False),
-    ]
-    mats = []
-    for name, path, double_sided, has_alpha in mat_defs:
-        m = bpy.data.materials.new(name)
-        m.use_nodes = True
-        m.use_backface_culling = not double_sided
-        nt = m.node_tree
-        bsdf = nt.nodes.get('Principled BSDF')
-        bsdf.inputs['Roughness'].default_value = 0.62 if has_alpha else 0.86
-        if has_alpha and 'Subsurface Weight' in bsdf.inputs:
-            bsdf.inputs['Subsurface Weight'].default_value = 0.25
-        if has_alpha:
-            if hasattr(m, 'blend_method'):
-                m.blend_method = 'CLIP'
-            if hasattr(m, 'alpha_threshold'):
-                m.alpha_threshold = 0.45
-        if path.is_file():
-            t = nt.nodes.new('ShaderNodeTexImage')
-            t.image = load_img(path, non_color=False)
-            nt.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
-            if has_alpha:
-                nt.links.new(t.outputs['Alpha'], bsdf.inputs['Alpha'])
-        mats.append(m)
-
-    lod = tree_lod_json['lods'][0]
-    b = tree_lod_json['bounds']
-    sx = 1.0 / max(0.01, b['width'])
-    sy = 1.0 / max(0.01, b['height'])
-    sz = 1.0 / max(0.01, b['depth'])
-
-    part_meshes = []
-    for idx, part in enumerate(lod['meshes']):
-        pos = np.frombuffer(base64.b64decode(part['position']), dtype='<f4').reshape(-1, 3)
-        uvs = np.frombuffer(base64.b64decode(part['uv']), dtype='<f4').reshape(-1, 2)
-        indices = np.frombuffer(base64.b64decode(part['indices']), dtype='<u4').reshape(-1, 3)
-
-        pts = np.stack([pos[:, 0] * sx, -pos[:, 2] * sz, pos[:, 1] * sy], axis=1)
-
-        if part['material'] == 1:
-            # v7.0: Lush botanical crossed-quad leaf cluster sprigs mapped to leaf_cluster_rgba.png!
-            keep = indices[::5]
-            tri_pts = pts[keep]
-            centroids = tri_pts.mean(axis=1)
-            radii = np.linalg.norm(tri_pts - centroids[:, None, :], axis=2).mean(axis=1)
-            verts = []
-            faces = []
-            quad_uvs = []
-            golden_a = 2.39996323
-            for i, c in enumerate(centroids):
-                hw = float(np.clip(radii[i] * 1.75, 0.048, 0.098))
-                hh = hw * 1.12
-                cx, cy, cz = float(c[0]), float(c[1]), float(c[2])
-                ang = i * golden_a
-                tilt = ((i % 7) - 3) * 0.11
-                ca, sa = math.cos(ang), math.sin(ang)
-                ct, st = math.cos(tilt), math.sin(tilt)
-                for q in range(2):
-                    # Crossed pair: second quad rotated 90 deg + slight alternate pitch
-                    ca_q = ca if q == 0 else -sa
-                    sa_q = sa if q == 0 else ca
-                    ux, uy, uz = ca_q * hw, sa_q * hw, st * hw * 0.35
-                    vx, vy, vz = -sa_q * st * hh * 0.45, ca_q * st * hh * 0.45, ct * hh
-                    b_vi = len(verts)
-                    verts.extend([
-                        (cx - ux - vx, cy - uy - vy, cz - uz - vz),
-                        (cx + ux - vx, cy + uy - vy, cz + uz - vz),
-                        (cx + ux + vx, cy + uy + vy, cz + uz + vz),
-                        (cx - ux + vx, cy - uy + vy, cz - uz + vz),
-                    ])
-                    faces.append((b_vi, b_vi + 1, b_vi + 2, b_vi + 3))
-                    quad_uvs.extend([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)])
-            mesh = bpy.data.meshes.new(f'TreePart_{idx}_Botanical')
-            mesh.from_pydata(verts, [], faces)
-            mesh.uv_layers.new(name='UVMap')
-            uv_data = mesh.uv_layers.active.data
-            for poly in mesh.polygons:
-                for li in poly.loop_indices:
-                    vi = mesh.loops[li].vertex_index
-                    uv_data[li].uv = quad_uvs[vi]
-            mesh.update()
-            mesh.materials.append(mats[part['material']])
-        else:
-            verts = [tuple(map(float, p)) for p in pts]
-            faces = [(int(f[0]), int(f[1]), int(f[2])) for f in indices]
-            mesh = bpy.data.meshes.new(f'TreePart_{idx}')
-            mesh.from_pydata(verts, [], faces)
-            mesh.uv_layers.new(name='UVMap')
-            uv_data = mesh.uv_layers.active.data
-            for poly in mesh.polygons:
-                for li in poly.loop_indices:
-                    vi = mesh.loops[li].vertex_index
-                    uv_data[li].uv = (float(uvs[vi][0]), float(1.0 - uvs[vi][1]))
-            mesh.update()
-            mesh.materials.append(mats[part['material']])
-            if part['material'] == 2:
-                tmp = bpy.data.objects.new(f'_TmpDecimate_{idx}', mesh)
-                bpy.context.scene.collection.objects.link(tmp)
-                mod = tmp.modifiers.new('Decimate', 'DECIMATE')
-                mod.ratio = 0.55
-                deps = bpy.context.evaluated_depsgraph_get()
-                eval_obj = tmp.evaluated_get(deps)
-                new_mesh = bpy.data.meshes.new_from_object(eval_obj)
-                new_mesh.name = f'TreePart_{idx}_Opt'
-                bpy.data.objects.remove(tmp, do_unlink=True)
-                bpy.data.meshes.remove(mesh, do_unlink=True)
-                mesh = new_mesh
-
-        part_meshes.append(mesh)
-    return part_meshes
-
-
-def populate_campus_trees_in_cycles(scene, tree_meshes):
-    trees_path = REPO / 'walk-src' / 'r2-trees-data.json'
-    if not trees_path.is_file() or not tree_meshes:
-        return
-    trees_data = json.loads(trees_path.read_text(encoding='utf8'))
-    tree_col = bpy.data.collections.new('Campus_Trees_698')
-    scene.collection.children.link(tree_col)
-
-    bm_w = bmesh.new()
-    bmesh.ops.create_cone(bm_w, cap_ends=True, cap_tris=False, segments=8, radius1=0.22, radius2=0.18, depth=1.15)
-    m_white_mesh = bpy.data.meshes.new('TrunkWhiteMesh')
-    bm_w.to_mesh(m_white_mesh)
-    bm_w.free()
-    m_white_mesh.materials.append(make_simple_mat('Mat_TreeWhitewash', (0.91, 0.92, 0.90), roughness=0.92))
-
-    bm_r = bmesh.new()
-    bmesh.ops.create_cone(bm_r, cap_ends=True, cap_tris=False, segments=8, radius1=0.186, radius2=0.186, depth=0.095)
-    m_red_mesh = bpy.data.meshes.new('TrunkRedMesh')
-    bm_r.to_mesh(m_red_mesh)
-    bm_r.free()
-    m_red_mesh.materials.append(make_simple_mat('Mat_TreeRedRing', (0.72, 0.14, 0.14), roughness=0.80))
-
-    for i, td in enumerate(trees_data):
-        tx, tz, th, tr = float(td[0]), float(td[1]), float(td[2]), float(td[3])
-        bx, by = tx, -tz
-        rot_z = (i * 2.39996) % (2.0 * math.pi)
-        sc_xy = tr * 2.05
-        sc_z = th + tr * 0.82
-        for pi, pm in enumerate(tree_meshes):
-            ob = bpy.data.objects.new(f'Tree_{i}_{pi}', pm)
-            ob.location = (bx, by, -0.05)
-            ob.rotation_euler = (0.0, 0.0, rot_z)
-            ob.scale = (sc_xy, sc_xy, sc_z)
-            tree_col.objects.link(ob)
-
-        w_sc = max(0.85, min(1.25, tr / 3.4))
-        ob_w = bpy.data.objects.new(f'TrunkW_{i}', m_white_mesh)
-        ob_w.location = (bx, by, 0.575)
-        ob_w.scale = (w_sc, w_sc, 1.0)
-        tree_col.objects.link(ob_w)
-
-        ob_r = bpy.data.objects.new(f'TrunkR_{i}', m_red_mesh)
-        ob_r.location = (bx, by, 1.18)
-        ob_r.scale = (w_sc, w_sc, 1.0)
-        tree_col.objects.link(ob_r)
-
-    print(f'Instanced {len(trees_data)} real 3D scanned trees + whitewashed trunks into Cycles scene.')
 
 
 def setup_overcast_cycles_world(scene):
@@ -1912,7 +1745,7 @@ def add_aerial_cameras_to_blend(scene):
 def export_scanned_tree_glb():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
-    part_meshes = build_tree_template_meshes()
+    part_meshes = campus_foliage.build_tree_template_meshes(TEX_WORK, load_img)
     if not part_meshes:
         return
     for idx, mesh in enumerate(part_meshes):
@@ -1947,15 +1780,19 @@ def main():
     for mat in list(bpy.data.materials):
         if mat.users == 0:
             continue
-        mat_tile[mat.name] = build_realistic_material(mat)
+        mat_tile[mat.name] = build_realistic_material(mat) or 2.6
+        mat['tile_m'] = mat_tile[mat.name]
 
     detail_col = bpy.data.collections.new('Campus_RealPhoto_Details')
     scene.collection.children.link(detail_col)
     add_real_campus_details(detail_col)
+    bpy.context.view_layer.update()
 
     # Apply metric box UVs after doorway carving so newly bisected wall borders map seamlessly
     for obj in list(scene.objects):
         if obj.type != 'MESH':
+            continue
+        if obj.get('preserve_uv'):
             continue
         if obj.name.startswith(('Sign_', 'Banner_', 'Board_', 'Mural_', 'Classroom_Chalkboard', 'Classroom_Slogan', 'Classroom_PodiumScreen', 'Classroom_WallCharts', 'Lobby_Ethos', 'Gate_')):
             if obj.name == 'Gate_MonumentWall' or obj.name == 'Gate_MonumentHedge' or obj.name == 'Gate_TensileCanopy' or obj.name == 'Gate_TrussColumns':
@@ -1970,7 +1807,8 @@ def main():
     sun, world_bg = setup_overcast_cycles_world(scene)
 
     # Bake ray-traced hemisphere AO baseline + Cycles Full-RGB GI + 1024x1024 Interior COMBINED lightmaps
-    bake_architectural_ao(scene)
+    if not TEST_BUILD:
+        bake_architectural_ao(scene)
     restore_interiors = bake_cycles_gi_and_interiors(scene)
 
     out_glb = OUT / 'campus_hq.glb'
@@ -1999,8 +1837,11 @@ def main():
             (OUT / ep.name).write_bytes(ep.read_bytes())
 
     # Populate all 698 lush botanical 3D trees + subtle distant horizon apron for Cycles verification
-    tree_meshes = build_tree_template_meshes()
-    populate_campus_trees_in_cycles(scene, tree_meshes)
+    if TEST_BUILD:
+        export_scanned_tree_glb()
+        return
+    tree_meshes = campus_foliage.build_tree_template_meshes(TEX_WORK, load_img)
+    campus_foliage.populate_campus_trees_in_cycles(scene, tree_meshes, REPO)
 
     bpy.ops.mesh.primitive_plane_add(size=3600.0, location=(0.0, 0.0, -0.35))
     apron = bpy.context.active_object

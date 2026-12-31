@@ -16,10 +16,12 @@ uniform bool is_flag = false;
 uniform bool is_bunting = false;
 
 varying vec3 v_world;
+varying vec2 season;
 
 void vertex() {
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world = w;
+	season = INSTANCE_CUSTOM.xy;
 	float t = TIME * 1.85;
 	float w_str = max(0.0, campus_wind);
 	if (is_flag) {
@@ -55,7 +57,7 @@ void fragment() {
 		float h_var = fract(sin(dot(floor(v_world.xz * 0.25), vec2(12.9898, 78.233))) * 43758.5453);
 		vec3 gold_leaf = mix(vec3(0.92, 0.72, 0.16), vec3(0.84, 0.42, 0.14), h_var * 0.65);
 		float lum = dot(col, vec3(0.299, 0.587, 0.114));
-		col = mix(col, gold_leaf * (0.68 + lum * 0.75), campus_autumn * 0.86);
+		col = mix(col, gold_leaf * (0.68 + lum * 0.75), campus_autumn * step(0.5, season.x) * (0.78 + 0.19 * season.y));
 	}
 	ALBEDO = col * mix(1.0, 0.82, clamp(campus_wetness, 0.0, 1.0) * 0.5);
 	if (is_foliage) {

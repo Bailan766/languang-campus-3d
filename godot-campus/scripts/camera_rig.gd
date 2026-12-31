@@ -296,7 +296,7 @@ func _sync_camera(dt: float, camera: Camera3D, actual_speed: float, sprint: bool
 	var dist := tp_distance if app_mode == "fly" else float(clearance_fn.call(pivot, dir, tp_distance))
 	var target_cpos := pivot + dir * dist
 	target_cpos.y = maxf(float(ground_fn.call(target_cpos.x, target_cpos.z)) + 0.38, target_cpos.y)
-	if not tp_initialized:
+	if not tp_initialized or tp_current_pos.distance_to(pivot) > dist + 0.01:
 		tp_current_pos = target_cpos
 		tp_initialized = true
 	else:

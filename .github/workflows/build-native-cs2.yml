@@ -1,12 +1,17 @@
-name: Build Cycles Photoreal Campus v7.0 (Blender 4.2 Cycles GI + 4K Media + Godot 4.3 Win64 & Android APK)
+name: Build Languang Campus (Blender 4.2 + Godot 4.3 Win64 & Android)
 
 on:
   workflow_dispatch:
     inputs:
+      publish:
+        description: "Publish a NEW release (off: fresh, silent test artifacts and runtime checks only)"
+        required: false
+        default: false
+        type: boolean
       release_tag:
-        description: "GitHub Release tag to publish"
-        required: true
-        default: "v7.0.0"
+        description: "New version tag for publishing only, e.g. v8.1.0"
+        required: false
+        default: ""
       reuse_blender_run_id:
         description: "Optional Run ID to reuse full blender-hq-assets-v5 artifact"
         required: false
@@ -18,11 +23,36 @@ on:
 
 permissions:
   actions: read
-  contents: write
+  contents: read
+
+env:
+  CAMPUS_TEST_BUILD: ${{ inputs.publish && '0' || '1' }}
+  BUILD_LABEL: ${{ inputs.publish && inputs.release_tag || format('test-{0}', github.run_id) }}
+  BLENDER_ARTIFACT: ${{ inputs.publish && 'blender-hq-assets-v5' || 'campus-test-assets' }}
+  REUSE_CAMPUS: ${{ inputs.reuse_campus_run_id }}
+  REUSE_BLENDER: ${{ inputs.reuse_blender_run_id }}
 
 jobs:
+  check_inputs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require fresh test assets or an explicit new release tag
+        shell: bash
+        env:
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          if [[ "$CAMPUS_TEST_BUILD" == 1 ]]; then
+            [[ -z "$REUSE_CAMPUS$REUSE_BLENDER" ]] || { echo 'Test builds always regenerate assets'; exit 1; }
+          else
+            [[ "$GITHUB_REF" != refs/heads/feat/languang-v8-refinement ]] || { echo 'Refinement branch is test-only'; exit 1; }
+            [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][a-zA-Z0-9.-]+)?$ ]] || { echo 'Supply a new version tag'; exit 1; }
+            [[ -z "$REUSE_CAMPUS" || -z "$REUSE_BLENDER" ]] || exit 1
+            [[ "$REUSE_CAMPUS$REUSE_BLENDER" =~ ^[0-9]*$ ]] || exit 1
+          fi
+
   blender_bake:
-    name: "1. Cloud PBR, 5x Campus/Character Sculpt, Radio & Cycles Proofs"
+    name: "1. Rebuild campus, trees, characters and vehicles"
+    needs: check_inputs
     if: ${{ inputs.reuse_blender_run_id == '' }}
     runs-on: ubuntu-latest
     steps:
@@ -45,7 +75,9 @@ jobs:
 
       - name: Install Blender 4.2.3 LTS (headless Linux x64)
         run: |
-          curl -fsSL https://download.blender.org/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz -o blender.tar.xz
+          base=https://download.blender.org/release/Blender4.2
+          curl --retry 3 -fsSL "$base/blender-4.2.3-linux-x64.tar.xz" -o blender.tar.xz
+          curl --retry 3 -fsSL "$base/blender-4.2.3.sha256" | awk '/linux-x64.tar.xz$/ {print $1 "  blender.tar.xz"}' | sha256sum -c -
           tar -xf blender.tar.xz
           rm -f blender.tar.xz
           ./blender-4.2.3-linux-x64/blender --version
@@ -53,11 +85,14 @@ jobs:
       - name: Fetch Poly Haven CC0 PBR maps & 2K HDRI (best effort)
         run: python3 blender_build/fetch_cc0_pbr.py tex_work
 
-      - name: Generate CJK signage, HD 2048px character/plate textures & GTA radio/SFX WAVs
+      - name: Generate signage and character textures
         run: |
           python3 blender_build/gen_signs.py payload tex_work
           python3 blender_build/gen_character_textures.py tex_work
-          python3 blender_build/gen_audio.py blender_out/audio
+
+      - name: Prepare original release audio
+        if: ${{ inputs.publish }}
+        run: python3 blender_build/gen_audio.py blender_out/audio
 
       - name: Optionally reuse static campus_hq.glb & MP4 from previous Run ID
         if: ${{ inputs.reuse_campus_run_id != '' }}
@@ -65,7 +100,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p reused_campus
-          gh run download "${{ inputs.reuse_campus_run_id }}" -n blender-hq-assets-v5 -D reused_campus || gh run download "${{ inputs.reuse_campus_run_id }}" -n blender-hq-assets-v4 -D reused_campus
+          gh run download "$REUSE_CAMPUS" -n blender-hq-assets-v5 -D reused_campus || gh run download "$REUSE_CAMPUS" -n blender-hq-assets-v4 -D reused_campus
           for f in campus_hq.glb campus_tree_hq.glb interior_room_atlas.png languang_campus_hq_v4.blend \
                    cycles_v1_aligned.jpg cycles_v2_aligned.jpg cycles_v3_aligned.jpg \
                    cycles_ground_plaza.jpg cycles_campus_sa_plaza.jpg cycles_classroom.jpg cycles_night_study.jpg \
@@ -85,8 +120,8 @@ jobs:
           ./blender-4.2.3-linux-x64/blender --background --python-exit-code 1 \
             --python blender_build/build_gta_assets.py -- tex_work blender_out
 
-      - name: Encode 12s 1080p/24fps 3-Shot Cycles Cinema MP4 & cleanup raw frames
-        if: ${{ inputs.reuse_campus_run_id == '' }}
+      - name: Encode release previews
+        if: ${{ inputs.publish && inputs.reuse_campus_run_id == '' }}
         run: |
           ffmpeg -y -framerate 4 -i blender_out/mp4_frames/frame_%04d.png \
             -vf "framerate=fps=24,scale=1920:1080:flags=lanczos" \
@@ -95,7 +130,28 @@ jobs:
           cp blender_out/cycles_cinema_1080p_v7.mp4 blender_out/cycles_aerial_showcase_v4.mp4
           rm -rf blender_out/mp4_frames
 
-      - name: Verify all v7.0.0 Blender assets, 4K stills & 1080p Cycles Cinema MP4 exist
+      - name: Check test GLBs, textures and bound student skins
+        if: ${{ !inputs.publish }}
+        run: |
+          cd blender_out
+          for f in campus_hq.glb campus_tree_hq.glb interior_room_atlas.png detail_noise.png \
+                   sky_day_2k.jpg sky_sunset_2k.jpg sky_night_2k.jpg leaf_cluster_rgba.png \
+                   hero_languang_girl.glb hero_jk_girl.glb hero_boy_uniform.glb hero_vice_tommy.glb campus_vehicles.glb; do
+            test -s "$f" || { echo "Missing or empty: $f"; exit 1; }
+          done
+          python3 - <<'PY'
+          import json, struct
+          for name in ('hero_languang_girl.glb', 'hero_boy_uniform.glb'):
+              with open(name, 'rb') as f:
+                  f.seek(12)
+                  length, kind = struct.unpack('<I4s', f.read(8))
+                  data = json.loads(f.read(length))
+              assert data['skins'] and any('skin' in node for node in data['nodes'])
+              assert {'ForearmR','ShinL','Hips','HairBack'} <= {n.get('name') for n in data['nodes']}
+          PY
+
+      - name: Verify full release media
+        if: ${{ inputs.publish }}
         run: |
           for f in campus_hq.glb campus_tree_hq.glb interior_room_atlas.png \
                    sky_day_2k.jpg sky_sunset_2k.jpg sky_night_2k.jpg detail_noise.png leaf_cluster_rgba.png \
@@ -113,14 +169,14 @@ jobs:
       - name: Upload Blender v5 HQ assets, audio & Cycles renders
         uses: actions/upload-artifact@v4
         with:
-          name: blender-hq-assets-v5
+          name: ${{ env.BLENDER_ARTIFACT }}
           path: blender_out/
           retention-days: 7
 
   godot_build:
     name: "2A. Compile Windows x64 Forward+ Client (Godot 4.3)"
-    needs: blender_bake
-    if: ${{ always() && (needs.blender_bake.result == 'success' || (needs.blender_bake.result == 'skipped' && inputs.reuse_blender_run_id != '')) }}
+    needs: [check_inputs, blender_bake]
+    if: ${{ always() && needs.check_inputs.result == 'success' && (needs.blender_bake.result == 'success' || (needs.blender_bake.result == 'skipped' && inputs.reuse_blender_run_id != '')) }}
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -130,7 +186,7 @@ jobs:
         if: ${{ inputs.reuse_blender_run_id == '' }}
         uses: actions/download-artifact@v4
         with:
-          name: blender-hq-assets-v5
+          name: ${{ env.BLENDER_ARTIFACT }}
           path: blender_out
 
       - name: Reuse Blender v5 assets from Run ID
@@ -140,7 +196,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path blender_out | Out-Null
-          gh run download "${{ inputs.reuse_blender_run_id }}" -n blender-hq-assets-v5 -D blender_out
+          gh run download "$env:REUSE_BLENDER" -n blender-hq-assets-v5 -D blender_out
 
       - name: Stage GLBs, panoramas, detail noise, audio WAVs & R2 coordinate/aerial data into Godot project
         shell: pwsh
@@ -150,7 +206,8 @@ jobs:
           Copy-Item blender_out/interior_room_atlas.png godot-campus/assets/interior_room_atlas.png
           Copy-Item blender_out/detail_noise.png godot-campus/assets/detail_noise.png
           Copy-Item blender_out/sky_*_2k.jpg godot-campus/assets/
-          Copy-Item blender_out/audio/*.wav godot-campus/audio/
+          if ($env:CAMPUS_TEST_BUILD -eq '0') { Copy-Item blender_out/audio/*.wav godot-campus/audio/ }
+          else { python tools/stage_test_build.py }
           Copy-Item lab/R2/layout.json godot-campus/data/layout.json
           Copy-Item lab/R2/registration.json godot-campus/data/registration.json
           Copy-Item "lab/R2/航拍相机.json" godot-campus/data/aerial_tracks.json
@@ -266,7 +323,10 @@ jobs:
           ) -join "`r`n"
           [System.IO.File]::WriteAllText((Join-Path (Get-Location) "build\README.txt"), $readme, [System.Text.UTF8Encoding]::new($false))
 
-          $zipName = "LanguangCampus-GTA-Win64-${{ inputs.release_tag }}.zip"
+          if ($env:CAMPUS_TEST_BUILD -eq '1') {
+            Set-Content -LiteralPath build/README.txt -Value "蓝光中学 V8 测试包（无音频） $env:GITHUB_SHA`r`n运行 LanguangCampusCS2.exe。WASD 移动，Shift 奔跑，V 切换视角，U 换装，E 开门，K 切换季节。"
+          }
+          $zipName = "LanguangCampus-GTA-Win64-$env:BUILD_LABEL.zip"
           Compress-Archive -Path build\* -DestinationPath $zipName -Force
           $zipSizeMB = [math]::Round((Get-Item $zipName).Length / 1MB, 2)
           Write-Host "Packaged $zipName ($zipSizeMB MB)"
@@ -277,14 +337,14 @@ jobs:
       - name: Upload Win64 Native Release ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: godot-win64-release-v5
+          name: ${{ inputs.publish && 'godot-win64-release-v5' || 'campus-test-win64' }}
           path: LanguangCampus-GTA-Win64-*.zip
           retention-days: 7
 
   android_build:
     name: "2B. Compile Android arm64-v8a Snapdragon APK (Godot 4.3)"
-    needs: blender_bake
-    if: ${{ always() && (needs.blender_bake.result == 'success' || (needs.blender_bake.result == 'skipped' && inputs.reuse_blender_run_id != '')) }}
+    needs: [check_inputs, blender_bake]
+    if: ${{ always() && needs.check_inputs.result == 'success' && (needs.blender_bake.result == 'success' || (needs.blender_bake.result == 'skipped' && inputs.reuse_blender_run_id != '')) }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -294,7 +354,7 @@ jobs:
         if: ${{ inputs.reuse_blender_run_id == '' }}
         uses: actions/download-artifact@v4
         with:
-          name: blender-hq-assets-v5
+          name: ${{ env.BLENDER_ARTIFACT }}
           path: blender_out
 
       - name: Reuse Blender v5 assets from Run ID
@@ -303,7 +363,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p blender_out
-          gh run download "${{ inputs.reuse_blender_run_id }}" -n blender-hq-assets-v5 -D blender_out
+          gh run download "$REUSE_BLENDER" -n blender-hq-assets-v5 -D blender_out
 
       - name: Stage GLBs, panoramas, detail noise, audio WAVs & R2 data into Godot project
         run: |
@@ -312,7 +372,8 @@ jobs:
           cp blender_out/interior_room_atlas.png godot-campus/assets/interior_room_atlas.png
           cp blender_out/detail_noise.png godot-campus/assets/detail_noise.png
           cp blender_out/sky_*_2k.jpg godot-campus/assets/
-          cp blender_out/audio/*.wav godot-campus/audio/
+          if [[ "$CAMPUS_TEST_BUILD" == 0 ]]; then cp blender_out/audio/*.wav godot-campus/audio/
+          else python3 tools/stage_test_build.py; fi
           cp lab/R2/layout.json godot-campus/data/layout.json
           cp lab/R2/registration.json godot-campus/data/registration.json
           cp "lab/R2/航拍相机.json" godot-campus/data/aerial_tracks.json
@@ -322,12 +383,12 @@ jobs:
       - name: Install Godot 4.3-stable Linux Headless & Android Export Templates
         run: |
           mkdir -p godot_bin templates_tmp "$HOME/.local/share/godot/export_templates/4.3.stable"
-          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip"
+          curl --retry 3 -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip"
           unzip -q godot.zip -d godot_bin
           rm -f godot.zip
           chmod +x godot_bin/Godot_v4.3-stable_linux.x86_64
 
-          curl -fsSL -o templates.zip "https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz"
+          curl --retry 3 -fsSL -o templates.zip "https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz"
           unzip -q templates.zip -d templates_tmp
           rm -f templates.zip
           mv templates_tmp/templates/* "$HOME/.local/share/godot/export_templates/4.3.stable/"
@@ -366,7 +427,7 @@ jobs:
               'export/android/debug_keystore_pass = "android"\n',
               encoding="utf-8",
           )
-          print(cfg.read_text())
+          print("Configured Android SDK")
           PY
           ls -l "$HOME/.android/debug.keystore" "${BT_DIR:-/none}"
 
@@ -378,7 +439,7 @@ jobs:
             exit 1
           fi
 
-          APK_OUT="build_android/LanguangCampus-GTA-${{ inputs.release_tag }}.apk"
+          APK_OUT="build_android/LanguangCampus-GTA-${BUILD_LABEL}.apk"
           ./godot_bin/Godot_v4.3-stable_linux.x86_64 --headless --verbose --path godot-campus \
             --export-debug "Android" "../${APK_OUT}" 2>&1 | tee export_android.log
           if grep -E "SCRIPT ERROR:|Parse Error:|Failed to load script|SHADER ERROR" export_android.log; then
@@ -387,6 +448,7 @@ jobs:
           fi
           test -s "${APK_OUT}" || { echo "Missing APK output!"; exit 1; }
           unzip -t "${APK_OUT}" > /dev/null
+          apksigner verify "${APK_OUT}"
           SIZE_MB=$(du -m "${APK_OUT}" | cut -f1)
           echo "Built valid signed APK: ${APK_OUT} (${SIZE_MB} MB)"
           if [ "${SIZE_MB}" -gt 145 ]; then
@@ -397,14 +459,61 @@ jobs:
       - name: Upload Android Snapdragon arm64-v8a APK
         uses: actions/upload-artifact@v4
         with:
-          name: godot-android-apk-v5
+          name: ${{ inputs.publish && 'godot-android-apk-v5' || 'campus-test-android' }}
           path: build_android/LanguangCampus-GTA-*.apk
           retention-days: 7
 
+  scene_checks:
+    name: Walk the campus and capture gameplay
+    if: ${{ !inputs.publish }}
+    needs: blender_bake
+    timeout-minutes: 35
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.BLENDER_ARTIFACT }}
+          path: blender_out
+      - name: Import the real project and exercise it in X11
+        run: |
+          set -eo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth libgl1-mesa-dri fonts-noto-cjk
+          curl --retry 3 -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          engine=./Godot_v4.3-stable_linux.x86_64
+          chmod +x "$engine"
+          mkdir -p godot-campus/assets shots
+          cp blender_out/{*.glb,interior_room_atlas.png,detail_noise.png,sky_*_2k.jpg} godot-campus/assets/
+          cp lab/R2/{layout,registration}.json godot-campus/data/
+          cp lab/R2/航拍相机.json godot-campus/data/aerial_tracks.json
+          cp walk-src/r2-trees-data.json godot-campus/data/
+          python3 tools/stage_test_build.py
+          export XDG_DATA_HOME="$RUNNER_TEMP/campus-user" LIBGL_ALWAYS_SOFTWARE=1
+          "$engine" --headless --path godot-campus --import 2>&1 | tee import.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|SHADER ERROR' import.log || exit 1
+          cp tools/verify_campus_runtime.gd godot-campus/ci_probe.gd
+          timeout 25m xvfb-run -a -s "-screen 0 1920x1080x24" "$engine" --path godot-campus \
+            --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 15 \
+            --windowed --resolution 1920x1080 --script res://ci_probe.gd -- --output="$PWD/shots" 2>&1 | tee runtime.log
+          grep -F '[CampusQA] PASS' runtime.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|SHADER ERROR' runtime.log || exit 1
+          test -s shots/runtime_metadata.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: campus-test-screenshots
+          path: shots/
+          retention-days: 14
+
   publish_release:
     name: "3. Publish Dual-Platform Release (APK + Win64 ZIP)"
-    needs: [blender_bake, godot_build, android_build]
-    if: ${{ always() && needs.godot_build.result == 'success' && needs.android_build.result == 'success' }}
+    permissions:
+      contents: write
+      actions: read
+    needs: [check_inputs, blender_bake, godot_build, android_build]
+    if: ${{ always() && inputs.publish && needs.check_inputs.result == 'success' && needs.godot_build.result == 'success' && needs.android_build.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -424,9 +533,9 @@ jobs:
           mkdir -p dist_artifacts/godot-win64-release-v5 dist_artifacts/godot-android-apk-v5 dist_artifacts/blender-hq-assets-v5
           gh run download "${{ github.run_id }}" -n godot-win64-release-v5 -D dist_artifacts/godot-win64-release-v5
           gh run download "${{ github.run_id }}" -n godot-android-apk-v5 -D dist_artifacts/godot-android-apk-v5
-          gh run download "${{ inputs.reuse_blender_run_id }}" -n blender-hq-assets-v5 -D dist_artifacts/blender-hq-assets-v5
+          gh run download "$REUSE_BLENDER" -n blender-hq-assets-v5 -D dist_artifacts/blender-hq-assets-v5
 
-      - name: Create or update GitHub Release
+      - name: Create a new GitHub Release only
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.release_tag }}
@@ -440,17 +549,8 @@ jobs:
           cp dist_artifacts/blender-hq-assets-v5/cycles_aerial_showcase_v4.mp4 release_files/
           ls -lh release_files
 
-          cat > release_notes.md <<'EOF'
-          ## 蓝光中学 · Cycles 光追烘焙全写实 × 罪恶都市双端旗舰版 (`v7.0.0`)
-
-          全面接入 **Blender 4.2 Cycles 路径追踪全校漫反射 GI 烘焙 + 101光追教室与主楼大厅 `1024px COMBINED` 光照贴图 + 3840×2160 四张 4K 实景壁纸 + 1080p/24fps 三镜头 Cycles 电影级宣传短片 + `512px RGBA` 交叉叶簇树冠（零尖刺三角形）+ 建筑清漆高反真实玻璃与红砖石材**，在 **Windows 独显版 & 安卓骁龙/天玑/麒麟三芯片 APK** 中完整保留 Veloce 拟真驾控、罪恶都市玩法与极简 4 区 60 帧稳态架构！
-          EOF
-
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" release_files/* --clobber
-            gh release edit "${TAG}" --title "蓝光中学 · Cycles光追全写实双端旗舰版 (${TAG})" --notes-file release_notes.md
-          else
-            gh release create "${TAG}" release_files/* \
-              --title "蓝光中学 · Cycles光追全写实双端旗舰版 (${TAG})" \
-              --notes-file release_notes.md
+          if gh release view "$TAG" >/dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/$TAG"; then
+            echo "Existing version, refusing to overwrite"; exit 1
           fi
+          gh release create "$TAG" release_files/* --target "$GITHUB_SHA" \
+            --title "蓝光中学 · 双端版 ($TAG)" --generate-notes

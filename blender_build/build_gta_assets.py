@@ -8,6 +8,7 @@ Fixes from Round-1 Visual Audit:
   5. Full head-to-shoe studio showcase framing + clean 68mm dual-hero close-up portrait proof.
 """
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -514,6 +515,87 @@ def build_sneaker(bm_shoe, bm_sole, cx=0.0, z_sole=0.0):
     loft_rings(bm_shoe, rings_up, cap_bottom=True, cap_top=True)
 
 
+def bind_student(col, hip):
+    """Bind the sculpt in world space. Blend weights across each bending joint."""
+    bpy.context.view_layer.update()
+    parts = list(col.objects)
+    armature = bpy.data.armatures.new("StudentSkeleton")
+    rig = bpy.data.objects.new("StudentRig", armature)
+    col.objects.link(rig)
+    bpy.context.view_layer.objects.active = rig
+    rig.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+
+    def bone(name, head, tail, parent=None):
+        b = armature.edit_bones.new(name)
+        b.head, b.tail = head, tail
+        if parent:
+            b.parent = armature.edit_bones[parent]
+
+    def pivot(name):
+        return col.objects[name].matrix_world.translation.copy()
+
+    bone("Hips", (0, 0, hip - .09), (0, 0, hip))
+    bone("Torso", pivot("Torso"), pivot("Head"), "Hips")
+    bone("Head", pivot("Head"), pivot("Head") + Vector((0, 0, .21)), "Torso")
+    bone("HairBack", pivot("HairBack"), pivot("HairBack") + Vector((0, -.03, -.17)), "Head")
+    knee = (hip + .09) * .5
+    elbow = hip + .225
+    for side in "LR":
+        shoulder = pivot("Arm" + side)
+        joint = Vector((shoulder.x * 1.12, .006, elbow))
+        bone("Arm" + side, shoulder, joint, "Torso")
+        bone("Forearm" + side, joint, (shoulder.x * 1.26, .014, hip - .06), "Arm" + side)
+        thigh = pivot("Leg" + side)
+        shin = (thigh.x, .002, knee)
+        ankle = (thigh.x, 0, .09)
+        bone("Leg" + side, thigh, shin, "Hips")
+        bone("Shin" + side, shin, ankle, "Leg" + side)
+        bone("Foot" + side, ankle, (thigh.x, .14, .05), "Shin" + side)
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    def ramp(h, center, span):
+        return max(0., min(1., .5 + (center - h) / span))
+
+    for obj in parts:
+        if obj.type != "MESH":
+            continue
+        owner = obj.parent
+        while owner and owner.name not in armature.bones:
+            owner = owner.parent
+        name = owner.name if owner else "Hips"
+        world = obj.matrix_world.copy()
+        obj.parent = rig
+        obj.matrix_parent_inverse = Matrix.Identity(4)
+        obj.matrix_world = Matrix.Identity(4)
+        obj.data.transform(world)
+        groups = {}
+        for v in obj.data.vertices:
+            x, _, h = v.co
+            weights = {name: 1.}
+            if name.startswith("Arm"):
+                w = ramp(h, elbow, .115)
+                weights = {name: 1-w, "Forearm"+name[-1]: w}
+            elif name.startswith("Leg"):
+                w = ramp(h, knee, .145)
+                foot = ramp(h, .117, .06)
+                weights = {name: 1-w, "Shin"+name[-1]: w-foot, "Foot"+name[-1]: foot}
+            elif obj.name == "Skirt":
+                w = .83 * ramp(h, hip-.13, .24)
+                left = max(0., min(1., .5 + x * 4))
+                weights = {"Hips": 1-w, "LegL": left*w, "LegR": (1-left)*w}
+            for joint_name, weight in weights.items():
+                if weight > 0:
+                    if joint_name not in groups:
+                        groups[joint_name] = obj.vertex_groups.new(name=joint_name)
+                    groups[joint_name].add([v.index], weight, "REPLACE")
+        obj.modifiers.new("Skin", "ARMATURE").object = rig
+    for obj in parts:
+        if obj.type == "EMPTY":
+            bpy.data.objects.remove(obj, do_unlink=True)
+    bpy.context.view_layer.update()
+
+
 def build_languang_uniform_person(is_boy: bool = False, is_tommy: bool = False) -> None:
     clear_scene()
     if is_tommy:
@@ -522,6 +604,8 @@ def build_languang_uniform_person(is_boy: bool = False, is_tommy: bool = False) 
     col = ensure_collection(tag)
 
     face_img = load_img("face_boy.png" if is_boy else "face_girl.png")
+    if not is_tommy:
+        face_img = load_img("student_boy.png" if is_boy else "student_girl.png")
     hair_img = load_img("hair_strand.png")
     uni_img = load_img("tex_tommy_shirt.png" if is_tommy else ("uniform_boy_languang.png" if is_boy else "uniform_languang_winter.png"))
     pants_img = load_img("pants_denim.png" if is_tommy else "pants_languang.png")
@@ -659,6 +743,8 @@ def build_languang_uniform_person(is_boy: bool = False, is_tommy: bool = False) 
         for poly in skirt.data.polygons:
             poly.use_smooth = True
 
+    if not is_tommy:
+        bind_student(col, hip_h)
     out_glb = OUT_DIR / ("hero_vice_tommy.glb" if is_tommy else ("hero_boy_uniform.glb" if is_boy else "hero_languang_girl.glb"))
     bpy.ops.export_scene.gltf(filepath=str(out_glb), export_format="GLB", export_yup=True)
     print(f"Exported {out_glb}")
@@ -1384,7 +1470,8 @@ def main() -> None:
     build_languang_uniform_person(is_boy=True, is_tommy=False)
     build_languang_uniform_person(is_boy=True, is_tommy=True)
     build_campus_vehicles()
-    render_showcases()
+    if os.getenv("CAMPUS_TEST_BUILD") != "1":
+        render_showcases()
 
 
 if __name__ == "__main__":

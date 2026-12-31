@@ -51,11 +51,31 @@ func spawn_npcs(px_to_world: Callable, ground_fn: Callable, is_mobile: bool = fa
 			"pause_timer": 0.0,
 		})
 
+	# Bench centres and seat height match the stone sets in campus_street_details.
+	for px in [696, 866]:
+		if is_mobile and px == 866:
+			continue
+		for side in [-1, 1]:
+			var student := CharacterVisual.new()
+			student.setup_hero(0 if side == 1 else 2, true)
+			var seat: Vector3 = px_to_world.call(px, 842)
+			seat.z += side * 0.84
+			seat.y = ground_fn.call(seat.x, seat.z)
+			student.position = seat
+			student.set_activity("sit")
+			add_child(student)
+			var facing := 0.0 if side == 1 else PI
+			student.update_pose(1.0, 0.0, true, facing)
+			npcs.append({"visual": student, "yaw": facing, "seated": true})
+
 
 func step_npcs(dt: float, ground_fn: Callable, blocked_fn: Callable) -> void:
 	for n in npcs:
 		var hero: CharacterVisual = n["visual"] as CharacterVisual
 		if not hero or not is_instance_valid(hero):
+			continue
+		if n.get("seated", false):
+			hero.update_pose(dt, 0.0, true, float(n["yaw"]))
 			continue
 		var pt: float = float(n["pause_timer"])
 		if pt > 0.0:

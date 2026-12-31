@@ -157,7 +157,11 @@ func update_pose(dt: float, world_pos: Vector3, target_yaw: float, speed: float,
 	if not visible:
 		return
 	global_position = Vector3(world_pos.x, world_pos.y - (1.5 if fly_mode else 0.0), world_pos.z)
+	update_motion(dt, speed, on_ground, target_yaw, sprinting, fly_mode)
 
+
+# A child of CharacterVisual inherits world position and yaw; do not move its parent.
+func update_motion(dt: float, speed: float, on_ground: bool, target_yaw: float, sprinting: bool, fly_mode: bool = false) -> void:
 	var diff := wrapf(target_yaw - facing_yaw, -PI, PI)
 	facing_yaw += diff * minf(1.0, dt * 12.0)
 	body_root.rotation.y = facing_yaw
