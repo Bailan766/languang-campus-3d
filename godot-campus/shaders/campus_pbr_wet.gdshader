@@ -83,21 +83,21 @@ void fragment() {
 		base *= stone_var * (0.90 + 0.18 * grit);
 	}
 
-	// 2. Lush Makoto Shinkai / Alpine vivid grass & mowed sports pitch (Ref #2 & #4)
+	// 2. Lush Makoto Shinkai / Alpine emerald grass & mowed sports pitch (Ref #2 & #4)
 	if (is_grass) {
 		float patch_big = value_noise(wpos.xz * 0.032);
 		float patch_mid = value_noise(wpos.xz * 0.14);
 		float blade_fine = value_noise(wpos.xz * 3.8);
 		float grass_luma = dot(base, vec3(0.299, 0.587, 0.114));
-		base = mix(vec3(grass_luma), base, 1.32);
-		// Sunlit chartreuse-emerald vs deep cool meadow teal
-		vec3 lush_cool = mix(vec3(0.76, 1.02, 0.82), vec3(0.70, 0.84, 0.86), dusk);
-		vec3 lush_warm = mix(vec3(1.16, 1.24, 0.78), vec3(1.26, 1.08, 0.66), dusk);
-		base *= mix(lush_cool, lush_warm, patch_big * 0.62 + patch_mid * 0.38) * (0.88 + 0.24 * blade_fine);
+		base = mix(vec3(grass_luma), base, 1.12);
+		// Rich alpine emerald-olive sunlit meadow vs cool forest-teal shade (never neon lime)
+		vec3 lush_cool = mix(vec3(0.68, 0.86, 0.72), vec3(0.66, 0.78, 0.80), dusk);
+		vec3 lush_warm = mix(vec3(0.98, 1.04, 0.66), vec3(1.18, 1.00, 0.60), dusk);
+		base *= mix(lush_cool, lush_warm, patch_big * 0.62 + patch_mid * 0.38) * (0.86 + 0.24 * blade_fine);
 		if (is_pitch) {
-			// Crisp subtle mowed stadium stripes along the football field
-			float mow = smoothstep(-0.25, 0.25, sin(wpos.z * 0.92));
-			base *= mix(0.91, 1.09, mow);
+			// Crisp mowed stadium stripes along the football field
+			float mow = smoothstep(-0.22, 0.22, sin(wpos.z * 0.92));
+			base *= mix(0.86, 1.10, mow);
 		}
 	}
 

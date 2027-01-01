@@ -211,7 +211,7 @@ def _grade_day_sky(folder: Path) -> None:
     graded = graded * (1.0 - cloud_hi * 0.25) + np.array([255.0, 253.0, 248.0], dtype=np.float32) * (cloud_hi * 0.25)
     above = np.clip((h * 0.5 + 18.0 - y) / 24.0, 0.0, 1.0)[..., None]
     result = day * (1.0 - above) + graded * above
-    Image.fromarray(np.clip(result, 0, 255).astype(np.uint8)).save(folder / 'sky_day_2k.jpg', quality=94)
+    Image.fromarray(np.clip(result, 0, 255).astype(np.uint8)).save(folder / 'sky_day_2k.jpg', quality=96, subsampling=0)
 
 
 def _dusk_clouds(folder: Path) -> None:
@@ -231,17 +231,17 @@ def _dusk_clouds(folder: Path) -> None:
     def blend(a,b,amount):
         return a + (b-a)*amount[...,None]
 
-    # Deep cobalt-indigo zenith -> luminous violet-magenta mid -> coral-gold horizon (Ref #3 & #5)
-    sky = blend(np.array([152,102,174]),np.array([22,42,126]),np.clip(altitude*1.42,0,1))
-    sky = blend(sky,np.array([252,126,96]),warm*np.exp(-altitude*3.5))
-    color = blend(np.array([88,78,158]),np.array([255,148,128]),warm)
+    # Deep cobalt-indigo zenith -> twilight violet-blue mid -> golden-coral horizon (Ref #3 & #5)
+    sky = blend(np.array([138,108,168]),np.array([18,40,122]),np.clip(altitude*1.48,0,1))
+    sky = blend(sky,np.array([254,148,88]),warm*np.exp(-altitude*3.3))
+    color = blend(np.array([76,82,152]),np.array([255,164,116]),warm)
     color *= .70+.44*source[...,0:1]/255.
-    color += np.clip(cloud-np.roll(cloud,-4,axis=0),0,1)[...,None]*[92,54,28]
+    color += np.clip(cloud-np.roll(cloud,-4,axis=0),0,1)[...,None]*[98,64,28]
     sky = blend(sky,color,cloud*.94)
-    sky += (sun**4*np.exp(-altitude*3.3))[...,None]*[110,82,52]
+    sky += (sun**4*np.exp(-altitude*3.1))[...,None]*[118,92,52]
     ground = dusk*[.34,.32,.46]
     result = blend(ground,sky,np.clip((h*.5+42-y[:,None])/42,0,1))
-    Image.fromarray(np.clip(result,0,255).astype(np.uint8)).save(folder/'sky_sunset_2k.jpg',quality=94)
+    Image.fromarray(np.clip(result,0,255).astype(np.uint8)).save(folder/'sky_sunset_2k.jpg',quality=96,subsampling=0)
 
 
 def _generate_detail_noise(out_path: Path) -> None:

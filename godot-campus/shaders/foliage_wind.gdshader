@@ -130,13 +130,14 @@ void fragment() {
 			q.xz += vec2(2.65, 3.8) * (grain - 0.90);
 			vec3 bark = sample_bark(q.zy) * weights.x + sample_bark(q.xy) * weights.z;
 			bark += sample_bark(q.xz) * weights.y;
-			col = mix(col, bark * vec3(0.88, 0.83, 0.76), 0.84);
+			col = mix(col, bark * vec3(1.04, 0.92, 0.78), 0.84);
 		}
 		float pore = texture(grain_tex, grain_uv * vec2(5.4, 2.2)).r;
 		col *= clamp(1.0 + (pore - 0.9) * 2.5, 0.70, 1.28);
-		col *= (0.70 + 0.50 * grain) * mix(0.52, 1.02, smoothstep(0.0, 0.78, v_world.y));
-		// Subtle cool sky bounce on shadow sides of bark
-		col += campus_sky_tint * 0.025;
+		col *= (0.72 + 0.48 * grain) * mix(0.54, 1.06, smoothstep(0.0, 0.82, v_world.y));
+		// Warm sunlit bark undertone + subtle cool sky bounce in deep crevices
+		col *= mix(vec3(0.96, 0.98, 1.04), vec3(1.10, 1.01, 0.90), smoothstep(1.2, 6.5, v_world.y));
+		col += campus_sky_tint * 0.018;
 	}
 
 	ALBEDO = col * mix(1.0, 0.82, clamp(campus_wetness, 0.0, 1.0) * 0.5);

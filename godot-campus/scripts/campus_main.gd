@@ -1360,22 +1360,22 @@ func _apply_lighting(idx: int) -> void:
 			hor_tint = Vector3(1.0, 0.50, 0.62)
 		else:
 			_configure_sky_shader("sunset",
-				Color(0.07, 0.14, 0.46), Color(0.56, 0.30, 0.64), Color(1.0, 0.52, 0.38), Color(0.20, 0.16, 0.28),
-				Color(1.0, 0.64, 0.46), Color(0.36, 0.28, 0.58), Color(1.0, 0.80, 0.50), sun_dir,
-				0.74, 1.28, 1.16, 1.12, 1.10, 2.15, 0.46, 0.44, 0.18)
-			sky_tint = Vector3(0.34, 0.34, 0.74)
-			hor_tint = Vector3(1.0, 0.58, 0.44)
+				Color(0.05, 0.14, 0.48), Color(0.46, 0.34, 0.68), Color(1.0, 0.60, 0.36), Color(0.20, 0.16, 0.28),
+				Color(1.0, 0.72, 0.46), Color(0.32, 0.30, 0.60), Color(1.0, 0.84, 0.52), sun_dir,
+				0.72, 1.22, 1.12, 1.10, 1.15, 2.25, 0.48, 0.46, 0.15)
+			sky_tint = Vector3(0.28, 0.34, 0.76)
+			hor_tint = Vector3(1.0, 0.64, 0.42)
 		env_res.ambient_light_sky_contribution = 0.42
-		env_res.ambient_light_color = Color(0.44, 0.44, 0.86) if not is_vice_grade else Color(0.52, 0.38, 0.88)
+		env_res.ambient_light_color = Color(0.42, 0.46, 0.84) if not is_vice_grade else Color(0.52, 0.38, 0.88)
 		env_res.ambient_light_energy = 0.84
-		env_res.tonemap_exposure = 0.99
-		env_res.fog_light_color = Color(0.92, 0.52, 0.66) if is_vice_grade else Color(0.86, 0.54, 0.66)
-		env_res.fog_density = 0.00090
+		env_res.tonemap_exposure = 0.98
+		env_res.fog_light_color = Color(0.92, 0.52, 0.66) if is_vice_grade else Color(0.90, 0.62, 0.56)
+		env_res.fog_density = 0.00088
 		env_res.fog_aerial_perspective = 0.74
-		env_res.adjustment_contrast = 1.10
-		env_res.adjustment_saturation = 1.26 if is_vice_grade else 1.22
-		env_res.adjustment_brightness = 1.03
-		sun.light_color = Color(1.0, 0.66, 0.58) if is_vice_grade else Color(1.0, 0.74, 0.48)
+		env_res.adjustment_contrast = 1.09
+		env_res.adjustment_saturation = 1.24 if is_vice_grade else 1.18
+		env_res.adjustment_brightness = 1.02
+		sun.light_color = Color(1.0, 0.66, 0.58) if is_vice_grade else Color(1.0, 0.76, 0.48)
 		sun.light_energy = 1.08 if is_compat else 1.72
 	else:
 		# 3: Starry Evening Self-Study Night | 5: Vice City 1986 Neon Night

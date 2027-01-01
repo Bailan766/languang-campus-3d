@@ -542,11 +542,11 @@ def main():
         ('slab',    'paving_color',  (0.64, 0.67, 0.68), 0.38, 0.90),
         ('road',    'asphalt_color', (0.81, 0.83, 0.86), 0.25, 1.05),
         ('soil',    'asphalt_color', (0.74, 0.69, 0.62), 0.50, 0.92),
-        ('lawn',    'grass_color',   (0.66, 0.92, 0.52), 1.12, 1.04),
-        ('green',   'grass_color',   (0.56, 0.84, 0.44), 1.14, 1.00),
-        ('fern',    'grass_color',   (0.48, 0.78, 0.40), 1.14, 0.96),
-        ('pitch',   'grass_color',   (0.52, 0.90, 0.46), 1.18, 1.05),
-        ('stripe',  'grass_color',   (0.60, 0.96, 0.52), 1.18, 1.08),
+        ('lawn',    'grass_color',   (0.64, 0.84, 0.50), 0.96, 0.98),
+        ('green',   'grass_color',   (0.54, 0.78, 0.44), 0.98, 0.95),
+        ('fern',    'grass_color',   (0.46, 0.72, 0.39), 0.98, 0.92),
+        ('pitch',   'grass_color',   (0.50, 0.80, 0.44), 1.00, 0.96),
+        ('stripe',  'grass_color',   (0.58, 0.88, 0.50), 1.00, 1.00),
     ]
     for name, src_key, rgb, sat, br in tint_specs:
         tint_image(raw[src_key], tinted / f'{name}.png', rgb, sat, br)

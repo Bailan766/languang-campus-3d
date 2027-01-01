@@ -76,23 +76,24 @@ void sky() {
 	vec3 col = grad;
 	float cloud_mask = 0.0;
 
-	// 2. Blend real 2K cloud panorama with artistic sky grading
+	// 2. Extract photographic cloud masses from 2K panorama while keeping clear sky
+	// & upper zenith 100% mathematically smooth (eliminates JPEG chroma blocks at zenith).
 	if (has_panorama) {
 		float u = atan(dir.x, -dir.z) / 6.2831853 + 0.5;
 		float v = acos(clamp(h, -1.0, 1.0)) / 3.14159265;
 		vec3 pano = texture(panorama_tex, vec2(u, v)).rgb;
 		pano = grade_color(pano, panorama_sat, panorama_contrast, panorama_exposure);
-		// Detect bright cloud masses vs clear sky in the panorama so we keep
-		// crisp photographic clouds while infusing vivid Makoto Shinkai sky hues.
 		float pano_luma = dot(pano, vec3(0.299, 0.587, 0.114));
 		float blue_excess = max(0.0, pano.b - max(pano.r, pano.g));
-		float clear_sky = smoothstep(0.02, 0.24, blue_excess) * smoothstep(-0.02, 0.14, h);
-		cloud_mask = clamp((pano_luma - 0.28) * 1.45 * (1.0 - clear_sky * 0.75), 0.0, 1.0);
-		vec3 tinted_pano = mix(pano, grad * (0.72 + 0.55 * pano_luma), clear_sky * 0.62);
-		// Infuse sunlit cloud rim & cool shadow harmony
-		vec3 styl_cloud = mix(cloud_shadow_color, cloud_lit_color, smoothstep(0.25, 0.85, pano_luma + pow(sun_dot, 5.0) * 0.35));
-		tinted_pano = mix(tinted_pano, styl_cloud, cloud_mask * cloud_tint_mix * smoothstep(-0.02, 0.06, h));
-		col = mix(grad, tinted_pano, panorama_mix * smoothstep(-0.08, 0.03, h));
+		float clear_sky = smoothstep(0.015, 0.16, blue_excess) * smoothstep(-0.02, 0.10, h);
+		float zenith_fade = 1.0 - smoothstep(0.46, 0.82, h);
+		cloud_mask = clamp((pano_luma - 0.30) * 1.55 * (1.0 - clear_sky * 0.88), 0.0, 1.0);
+		vec3 styl_cloud = mix(cloud_shadow_color, cloud_lit_color, smoothstep(0.24, 0.84, pano_luma + pow(sun_dot, 5.0) * 0.38));
+		vec3 blended_cloud = mix(pano, styl_cloud, clamp(cloud_tint_mix + 0.22, 0.0, 0.92));
+		// Use analytical smooth gradient for clear sky; blend photographic clouds seamlessly on top
+		float cloud_blend = clamp(cloud_mask * (0.65 + 0.35 * panorama_mix) * smoothstep(-0.02, 0.05, h), 0.0, 0.94);
+		float low_pano_blend = panorama_mix * (1.0 - clear_sky) * zenith_fade * 0.42 * smoothstep(-0.06, 0.04, h);
+		col = mix(grad, blended_cloud, max(cloud_blend, low_pano_blend));
 	}
 
 	// 3. Crisp high-altitude procedural wispy clouds for extra anime-film depth
