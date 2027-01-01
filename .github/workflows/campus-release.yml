@@ -129,7 +129,7 @@ jobs:
           sudo apt-get install -y -qq xvfb xauth libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers python3-pil
           mkdir -p shots logs
           cp campus-qa/*.gd tools/verify_journal.gd godot-campus/
-          bash campus-qa/test_game.sh
+          xvfb-run -a -s '-screen 0 1440x900x24' bash campus-qa/test_game.sh
       - name: Capture release views in Godot
         if: ${{ !cancelled() && hashFiles('logs/import-ok') != '' }}
         run: |
@@ -261,12 +261,27 @@ jobs:
           bt=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1 | xargs dirname)
           "$bt/apksigner" verify --verbose --print-certs "$apk" | tee signature.txt
           grep -F 'certificate SHA-256 digest: f23c30b8632298fbe1484b38674a3e797c7d05e1d31a36ffecf4637e8a5d6490' signature.txt
-          "$bt/aapt" dump badging "$apk" > manifest.txt
-          grep -F "name='com.languang.campus3d.shiguang' versionCode='830' versionName='8.3.0'" manifest.txt
-          grep -F "native-code: 'arm64-v8a'" manifest.txt
-          if grep -E 'application-debuggable|android.permission.INTERNET' manifest.txt; then exit 1; fi
-          unzip -tq "$apk"
-          unzip -Z1 "$apk" | grep -Fx 'assets/data/trackside.json'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$apk" > manifest.xml
+          python3 - "$apk" <<'PY'
+          import sys
+          from zipfile import ZipFile
+          from xml.etree import ElementTree as ET
+          root = ET.parse('manifest.xml').getroot()
+          android = '{http://schemas.android.com/apk/res/android}'
+          assert root.get('package') == 'com.languang.campus3d.shiguang'
+          assert root.get(android+'versionCode') == '830'
+          assert root.get(android+'versionName') == '8.3.0'
+          assert root.find('application').get(android+'debuggable', 'false') == 'false'
+          assert all(p.get(android+'name') != 'android.permission.INTERNET' for p in root if p.tag.startswith('uses-permission'))
+          for feature in root.findall('uses-feature'):
+              assert feature.get(android+'required', 'true') in ('true', 'false')
+          with ZipFile(sys.argv[1]) as apk:
+              assert apk.testzip() is None
+              abis = {p.split('/')[1] for p in apk.namelist() if p.startswith('lib/') and p.endswith('.so')}
+              assert abis == {'arm64-v8a'}, abis
+              assert apk.getinfo('assets/data/trackside.json').file_size > 0
+          print(root.get('package'), root.get(android+'versionName'), abis, 'release manifest verified')
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: android-arm64
@@ -298,7 +313,7 @@ jobs:
           mkdir -p "$templates"
           cp macos.zip "$templates/"
           editor="$PWD/Godot.app/Contents/MacOS/Godot"
-          "$editor" --audio-driver Dummy --rendering-method gl_compatibility --path godot-campus --import > import.log 2>&1 || { tail -45 import.log; exit 1; }
+          bash campus-qa/import_game.sh import.log "$editor"
           "$editor" --headless --path godot-campus --export-release macOS "$PWD/LanguangCampus.app" > export.log 2>&1 || { tail -50 export.log; exit 1; }
           if grep -Ei 'SCRIPT ERROR|SHADER ERROR|ERROR:|Parse Error' import.log export.log; then exit 1; fi
           zip="LanguangCampus-macOS-Universal-$VERSION.zip"

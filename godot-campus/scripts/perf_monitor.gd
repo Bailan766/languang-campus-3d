@@ -46,18 +46,17 @@ func _ready() -> void:
 	RenderingServer.viewport_set_measure_render_time(vp_rid, true)
 	_detect_soc_chip()
 
-	if OS.get_name() == "Windows":
+	if OS.get_name() == "Windows" and DisplayServer.get_name() != "headless":
 		for cand in [
-			"C:/Windows/System32/nvidia-smi.exe",
-			"C:/Program Files/NVIDIA Corporation/NVSMI/nvidia-smi.exe",
-			"nvidia-smi"
+			OS.get_environment("SystemRoot").path_join("System32/nvidia-smi.exe"),
+			OS.get_environment("ProgramFiles").path_join("NVIDIA Corporation/NVSMI/nvidia-smi.exe")
 		]:
-			if cand == "nvidia-smi" or FileAccess.file_exists(cand):
+			if cand.is_absolute_path() and FileAccess.file_exists(cand):
 				smi_path = cand
 				break
 
-		mutex = Mutex.new()
 		if not smi_path.is_empty():
+			mutex = Mutex.new()
 			worker = Thread.new()
 			worker.start(_poll_nvidia_loop)
 
