@@ -125,7 +125,7 @@ func _validate_world() -> String:
 		missing.erase(str(mi.name))
 		for i in mi.mesh.get_surface_count():
 			var finish := mi.get_active_material(i) as ShaderMaterial
-			if finish and finish.shader == preload("res://shaders/classroom_finish.gdshader"):
+			if finish and finish.shader == game.classroom_finish:
 				baked = finish.get_shader_parameter("irradiance") is Texture2D and finish.get_shader_parameter("grain") is Texture2D
 				if not baked:
 					return "Missing teaching shell textures"
@@ -322,6 +322,10 @@ func _details() -> bool:
 	_pose(1372, 612, 1152, 370, 0.081)
 	if not await _view("campus_horizon"):
 		return false
+	game._apply_lighting(2)
+	if not await _view("horizon_sunset"):
+		return false
+	game._apply_lighting(0)
 	_pose(390, 832, 387, 845, -0.2)
 	if not await _view("scooters"):
 		return false

@@ -44,6 +44,13 @@ void vertex() {
 	}
 }
 
+// Mirror the interior of the scanned bark island. The surrounding atlas
+// padding is stretched to the outermost texel and must never be projected.
+vec3 sample_bark(vec2 coord) {
+	vec2 tile = 1.0 - abs(fract(coord * 0.5) * 2.0 - 1.0);
+	return texture(albedo_tex, vec2(0.064,0.47)+tile*vec2(0.102,0.398)).rgb;
+}
+
 void fragment() {
 	vec4 tex = albedo_tint;
 	if (has_albedo) {
@@ -69,6 +76,16 @@ void fragment() {
 	} else if (is_wood) {
 		vec2 grain_uv = vec2(v_world.x*1.2 + v_world.z*1.7, v_world.y*0.28);
 		float grain = texture(grain_tex, grain_uv).r;
+		if (has_albedo) {
+			vec3 n = abs((INV_VIEW_MATRIX * vec4(NORMAL,0.0)).xyz);
+			vec3 weights = n*n*n*n;
+			weights /= max(dot(weights,vec3(1.0)),0.001);
+			vec3 q = v_world * vec3(1.9,0.52,1.9);
+			q.xz += vec2(2.65,3.8)*(grain-0.90);
+			vec3 bark = sample_bark(q.zy)*weights.x + sample_bark(q.xy)*weights.z;
+			bark += sample_bark(q.xz)*weights.y;
+			col = mix(col, bark * vec3(0.85,0.83,0.77),0.84);
+		}
 		float pore = texture(grain_tex, grain_uv*vec2(5.4, 2.2)).r;
 		col *= clamp(1.0+(pore-0.9)*2.5,0.71,1.27);
 		col *= (0.67 + 0.52*grain) * mix(0.42, 1.0, smoothstep(0.0, 0.74, v_world.y));

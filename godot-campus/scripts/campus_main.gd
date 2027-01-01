@@ -75,6 +75,7 @@ var input_binder: InputBinder
 var vice: ViceCitySystem
 var layout_editor: UiLayoutEditor
 
+var classroom_finish: Shader
 var pbr_shader: Shader
 var foliage_shader: Shader
 var interior_tex: Texture2D
@@ -109,6 +110,7 @@ func _ready() -> void:
 	teaching.metres = m_per_px
 	teaching.configure(self, _read_json("res://data/teaching.json", {}))
 
+	classroom_finish = load("res://shaders/classroom_finish.gdshader")
 	pbr_shader = load("res://shaders/campus_pbr_wet.gdshader")
 	foliage_shader = load("res://shaders/foliage_wind.gdshader")
 	if ResourceLoader.exists("res://assets/interior_room_atlas.png"):
@@ -829,7 +831,7 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 
 			if bm.resource_name.begins_with("Mat_CyclesBaked_Classroom101") and bm.albedo_texture and detail_tex and not is_mobile:
 				var surface := ShaderMaterial.new()
-				surface.shader = preload("res://shaders/classroom_finish.gdshader")
+				surface.shader = classroom_finish
 				surface.set_shader_parameter("irradiance", bm.albedo_texture)
 				surface.set_shader_parameter("grain", detail_tex)
 				surface.set_shader_parameter("plan_origin", origin_px)
