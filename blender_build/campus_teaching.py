@@ -136,7 +136,12 @@ def populate(collection, layout, convert, signs, load_img, make_mat):
     lift = make_mat('Mat_TeachingLift', (.27,.30,.31), .39, .48)
     numbers = _material('Mat_TeachingNumber', (.2,.3,.4), load_img(signs/'teaching_numbers.png'))
     boards = [_material('Mat_Lesson_%d'%i, (.05,.1,.08), load_img(signs/f'lesson_{i}.png')) for i in range(len(LESSONS))]
-    pane = bpy.data.materials['Mat_FacadePane']
+    pane = bpy.data.materials.get('Mat_FacadePane')
+    if pane is None:
+        pane = make_mat('Mat_FacadePane', (0.14, 0.20, 0.38), 0.08, 0.45, double_sided=True)
+        pane.node_tree.nodes.get('Principled BSDF').inputs['Alpha'].default_value = 0.46
+        if hasattr(pane, 'blend_method'):
+            pane.blend_method = 'BLEND'
     bag_meshes = _schoolbags(convert, make_mat)
     board_meshes = []
     for material in boards:
@@ -239,6 +244,8 @@ def populate(collection, layout, convert, signs, load_img, make_mat):
                     box(brick,a,b,h+low,h+high,-27.85,-27.53)
                 count += 1
         box(stone,edges[0],end,16.03,16.47,-28,7.7)
+        box(dark,edges[0]-.15,end+.15,16.44,16.59,7.60,8.02)
+        box(dark,edges[0]-.15,end+.15,16.44,16.59,-28.32,-27.95)
         box(brick,edges[0],edges[0]+.35,.0,16.40,-28,0)
         section.link(f'TeachingWing_{key}', collection)
         signs_batch.link(f'Sign_Teaching_{key}', collection, numbers)

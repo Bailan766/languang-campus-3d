@@ -107,18 +107,19 @@ func setup(spawns: Array, blocks: Dictionary, origin_px: Vector2, m_per_px: floa
 	walk_button.focus_mode = Control.FOCUS_NONE
 	walk_button.theme = ui_theme
 	walk_button.position = Vector2(_safe_left + 6, _safe_top + 6)
-	walk_button.custom_minimum_size = Vector2(0, 50)
-	walk_button.add_theme_font_size_override("font_size", 17)
-	walk_button.add_theme_color_override("font_color", Color("f7fbff"))
+	walk_button.custom_minimum_size = Vector2(0, 46)
+	walk_button.add_theme_font_size_override("font_size", 16)
+	walk_button.add_theme_color_override("font_color", Color(0.95, 0.97, 0.99, 0.96))
 	for state in ["normal", "hover", "pressed"]:
 		var panel := StyleBoxFlat.new()
-		panel.bg_color = Color(0.05, 0.13, 0.24, 0.80) if state == "normal" else Color(0.09, 0.22, 0.38, 0.88)
-		panel.set_corner_radius_all(12)
+		panel.bg_color = Color(0.05, 0.08, 0.13, 0.56) if state == "normal" else Color(0.09, 0.14, 0.22, 0.72)
+		panel.set_corner_radius_all(14)
 		panel.set_border_width_all(1)
-		panel.border_width_left = 4
-		panel.border_color = Color(0.50, 0.86, 1.0, 0.85)
-		panel.content_margin_left = 18
-		panel.content_margin_right = 18
+		panel.border_color = Color(0.76, 0.86, 0.96, 0.22) if state == "normal" else Color(0.84, 0.92, 1.0, 0.38)
+		panel.content_margin_left = 20
+		panel.content_margin_right = 20
+		panel.content_margin_top = 8
+		panel.content_margin_bottom = 8
 		walk_button.add_theme_stylebox_override(state, panel)
 	walk_button.pressed.connect(func() -> void: quick_action_triggered.emit("tour"))
 	add_child(walk_button)
@@ -157,12 +158,14 @@ func setup(spawns: Array, blocks: Dictionary, origin_px: Vector2, m_per_px: floa
 	fps_pill.focus_mode = Control.FOCUS_NONE
 	fps_pill.theme = ui_theme
 	var pill_sb := StyleBoxFlat.new()
-	pill_sb.bg_color = Color(0.04, 0.09, 0.14, 0.78)
-	pill_sb.border_color = Color(0.26, 0.86, 1.0, 0.55)
+	pill_sb.bg_color = Color(0.05, 0.08, 0.13, 0.58)
+	pill_sb.border_color = Color(0.74, 0.85, 0.96, 0.20)
 	pill_sb.set_border_width_all(1)
 	pill_sb.set_corner_radius_all(18)
-	pill_sb.content_margin_left = 12
-	pill_sb.content_margin_right = 12
+	pill_sb.content_margin_left = 14
+	pill_sb.content_margin_right = 14
+	pill_sb.content_margin_top = 5
+	pill_sb.content_margin_bottom = 5
 	fps_pill.add_theme_stylebox_override("normal", pill_sb)
 	fps_pill.add_theme_stylebox_override("hover", pill_sb)
 	fps_pill.add_theme_stylebox_override("pressed", pill_sb)
@@ -288,11 +291,11 @@ func setup(spawns: Array, blocks: Dictionary, origin_px: Vector2, m_per_px: floa
 	pill_row.add_theme_constant_override("separation", 8)
 	vc_box.add_child(pill_row)
 
-	btn_menu_pill = _make_glass_pill("菜单", Color("163b39df"))
+	btn_menu_pill = _make_glass_pill("菜单", Color(0.05, 0.08, 0.13, 0.58))
 	btn_menu_pill.pressed.connect(func() -> void: menu_requested.emit())
 	pill_row.add_child(btn_menu_pill)
 
-	btn_quick_pill = _make_glass_pill("快捷操作", Color("163b39df"))
+	btn_quick_pill = _make_glass_pill("快捷操作", Color(0.05, 0.08, 0.13, 0.58))
 	btn_quick_pill.pressed.connect(func() -> void: toggle_quick_drawer())
 	pill_row.add_child(btn_quick_pill)
 
@@ -346,9 +349,14 @@ func setup(spawns: Array, blocks: Dictionary, origin_px: Vector2, m_per_px: floa
 	toast_panel.theme = ui_theme
 	toast_panel.visible = false
 	var tsb := glass_sb.duplicate()
-	tsb.bg_color = Color(0.08, 0.12, 0.20, 0.88)
-	tsb.border_color = Color(1.0, 0.78, 0.26, 0.92)
-	tsb.set_border_width_all(2)
+	tsb.bg_color = Color(0.05, 0.08, 0.13, 0.72)
+	tsb.border_color = Color(0.95, 0.80, 0.44, 0.38)
+	tsb.set_border_width_all(1)
+	tsb.set_corner_radius_all(14)
+	tsb.content_margin_left = 18
+	tsb.content_margin_right = 18
+	tsb.content_margin_top = 8
+	tsb.content_margin_bottom = 8
 	toast_panel.add_theme_stylebox_override("panel", tsb)
 	toast_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	toast_panel.offset_left = -230
@@ -360,7 +368,7 @@ func setup(spawns: Array, blocks: Dictionary, origin_px: Vector2, m_per_px: floa
 	toast_label = Label.new()
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	toast_label.add_theme_font_size_override("font_size", 15)
-	toast_label.add_theme_color_override("font_color", Color(1.0, 0.90, 0.44))
+	toast_label.add_theme_color_override("font_color", Color(0.98, 0.92, 0.72, 0.96))
 	toast_panel.add_child(toast_label)
 
 
@@ -486,12 +494,20 @@ func _make_glass_pill(txt: String, bg: Color) -> Button:
 	b.custom_minimum_size = Vector2(124, 42)
 	var st := StyleBoxFlat.new()
 	st.bg_color = bg
-	st.border_color = Color(0.36, 0.88, 1.0, 0.65)
+	st.border_color = Color(0.76, 0.86, 0.96, 0.22)
 	st.set_border_width_all(1)
 	st.set_corner_radius_all(18)
+	st.content_margin_left = 16
+	st.content_margin_right = 16
+	st.content_margin_top = 6
+	st.content_margin_bottom = 6
+	var st_hi := st.duplicate() as StyleBoxFlat
+	st_hi.bg_color = Color(bg.r + 0.05, bg.g + 0.07, bg.b + 0.10, minf(0.82, bg.a + 0.16))
+	st_hi.border_color = Color(0.82, 0.90, 1.0, 0.36)
 	b.add_theme_stylebox_override("normal", st)
-	b.add_theme_stylebox_override("hover", st)
-	b.add_theme_stylebox_override("pressed", st)
+	b.add_theme_stylebox_override("hover", st_hi)
+	b.add_theme_stylebox_override("pressed", st_hi)
+	b.add_theme_color_override("font_color", Color(0.94, 0.97, 1.0, 0.95))
 	b.add_theme_font_size_override("font_size", 14)
 	return b
 

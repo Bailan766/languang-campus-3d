@@ -181,7 +181,7 @@ func set_quality_mode(qual_idx: int) -> void:
 	else:
 		# Extreme 60-120FPS Adaptive / Kirin & Dimensity Fast Mode
 		auto_fsr_enabled = true
-		res_scale = bounds.x + 0.04
+		res_scale = clampf(bounds.x + 0.04, bounds.x, bounds.y)
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR if is_mob or RenderingServer.get_rendering_device() == null else Viewport.SCALING_3D_MODE_FSR
 		vp.scaling_3d_scale = res_scale
 		vp.fsr_sharpness = 0.20

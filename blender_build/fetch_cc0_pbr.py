@@ -116,17 +116,40 @@ def _decode_rgbe_hdr(raw: bytes) -> np.ndarray | None:
     return rgb * scale
 
 
-def _tonemap_hdr_to_srgb(hdr_rgb: np.ndarray, exposure: float = 1.15) -> Image.Image:
-    """Smooth Filmic/ACES-like tonemap preserving natural cloud highlight rolloff -> 2048x1024 JPEG."""
+def _smooth_mask(mask: np.ndarray, sigma: float = 1.2) -> np.ndarray:
+    """Separable 2D Gaussian filter (periodic along panorama U, clamped along V) to prevent blockiness."""
+    rad = max(1, int(math.ceil(sigma * 2.5)))
+    offsets = np.arange(-rad, rad + 1, dtype=np.float32)
+    kernel = np.exp(-0.5 * (offsets / sigma) ** 2)
+    kernel /= kernel.sum()
+    horiz = np.zeros_like(mask, dtype=np.float32)
+    for idx, w in zip(offsets.astype(int), kernel):
+        horiz += np.roll(mask, idx, axis=1) * w
+    padded = np.pad(horiz, ((rad, rad), (0, 0)), mode="edge")
+    vert = np.zeros_like(mask, dtype=np.float32)
+    for i, w in enumerate(kernel):
+        vert += padded[i : i + mask.shape[0]] * w
+    return vert
+
+
+def _tonemap_hdr_to_srgb(hdr_rgb: np.ndarray, exposure: float = 1.15) -> np.ndarray:
+    """Smooth Filmic/ACES-like tonemap preserving natural cloud highlight rolloff -> 2048x1024 float32 RGB [0..255]."""
     x = np.maximum(0.0, hdr_rgb * exposure)
     # Filmic curve keeping sky blue rich while gently rolling off sun/cloud highlights
     mapped = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)
     mapped = np.clip(mapped, 0.0, 1.0)
     srgb = np.where(mapped <= 0.0031308, mapped * 12.92, 1.055 * np.power(mapped, 1.0 / 2.4) - 0.055)
-    img = Image.fromarray((np.clip(srgb, 0.0, 1.0) * 255.0).astype(np.uint8), "RGB")
-    if img.size != (2048, 1024):
-        img = img.resize((2048, 1024), Image.Resampling.LANCZOS)
-    return img
+    arr = np.clip(srgb, 0.0, 1.0) * 255.0
+    if arr.shape[:2] != (1024, 2048):
+        chans = [
+            np.asarray(
+                Image.fromarray(arr[..., c].astype(np.float32), mode="F").resize((2048, 1024), Image.Resampling.LANCZOS),
+                dtype=np.float32,
+            )
+            for c in range(3)
+        ]
+        arr = np.stack(chans, axis=-1)
+    return np.clip(arr, 0.0, 255.0).astype(np.float32)
 
 
 def _tileable_fbm(h: int, w: int, octaves=(6, 12, 24, 48), weights=(0.48, 0.28, 0.16, 0.08), seed: int = 17) -> np.ndarray:
@@ -141,7 +164,7 @@ def _tileable_fbm(h: int, w: int, octaves=(6, 12, 24, 48), weights=(0.48, 0.28, 
     return acc / max(1e-5, sum(weights))
 
 
-def _gen_fallback_sky(variant: str) -> Image.Image:
+def _gen_fallback_sky(variant: str) -> np.ndarray:
     """Photorealistic procedural 2048x1024 equirectangular fallback sky if Poly Haven is unreachable."""
     w, h = 2048, 1024
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
@@ -188,60 +211,59 @@ def _gen_fallback_sky(variant: str) -> Image.Image:
         for y_i, x_i, b_v in zip(sy, sx, br):
             col[y_i, x_i] = np.clip(col[y_i, x_i] + b_v, 0.0, 255.0)
 
-    return Image.fromarray(np.clip(col, 0.0, 255.0).astype(np.uint8), "RGB")
+    return np.clip(col, 0.0, 255.0).astype(np.float32)
 
 
-def _grade_day_sky(folder: Path) -> None:
-    """Infuse Makoto Shinkai cobalt-cerulean zenith & crisp luminous clouds into the daylight dome."""
-    day = np.asarray(Image.open(folder / 'sky_day_2k.jpg'), dtype=np.float32)
+def _grade_day_sky(day: np.ndarray) -> np.ndarray:
+    """Infuse Makoto Shinkai cobalt-cerulean zenith & crisp luminous clouds in-memory (no 4:2:0 JPEG roundtrip)."""
     h = day.shape[0]
     y = np.arange(h, dtype=np.float32)[:, None]
     altitude = np.clip(1.0 - 2.0 * y / h, 0.0, 1.0)
-    # Identify clear blue sky pixels vs bright white clouds
-    blue_excess = np.clip((day[..., 2] - np.maximum(day[..., 0], day[..., 1])) / 90.0, 0.0, 1.0)
+    # Identify clear blue sky pixels vs bright white clouds; smooth mask to avoid macroblock/chroma edges
+    raw_blue_excess = np.clip((day[..., 2] - np.maximum(day[..., 0], day[..., 1])) / 90.0, 0.0, 1.0)
+    blue_excess = _smooth_mask(raw_blue_excess, sigma=1.4)
     luma = (day[..., 0] * 0.299 + day[..., 1] * 0.587 + day[..., 2] * 0.114)[..., None]
-    vivid = luma + (day - luma) * 1.32
-    cobalt_zenith = np.array([12.0, 92.0, 238.0], dtype=np.float32)
-    cyan_horizon = np.array([164.0, 224.0, 255.0], dtype=np.float32)
+    vivid = luma + (day - luma) * 1.24
+    cobalt_zenith = np.array([18.0, 96.0, 232.0], dtype=np.float32)
+    cyan_horizon = np.array([168.0, 222.0, 252.0], dtype=np.float32)
     sky_grad = cyan_horizon + (cobalt_zenith - cyan_horizon) * (altitude ** 0.72)[..., None]
     # Push clear sky toward vibrant cobalt while keeping sunlit clouds crisp luminous white
-    sky_blend = (blue_excess * np.clip(altitude * 4.5, 0.0, 1.0))[..., None] * 0.55
+    sky_blend = (blue_excess * np.clip(altitude * 4.5, 0.0, 1.0))[..., None] * 0.52
     graded = vivid * (1.0 - sky_blend) + sky_grad * sky_blend
-    cloud_hi = np.clip((luma - 170.0) / 85.0, 0.0, 1.0) * (1.0 - blue_excess[..., None])
+    cloud_hi = _smooth_mask(np.clip((luma[..., 0] - 170.0) / 85.0, 0.0, 1.0) * (1.0 - blue_excess), sigma=1.1)[..., None]
     graded = graded * (1.0 - cloud_hi * 0.25) + np.array([255.0, 253.0, 248.0], dtype=np.float32) * (cloud_hi * 0.25)
     above = np.clip((h * 0.5 + 18.0 - y) / 24.0, 0.0, 1.0)[..., None]
-    result = day * (1.0 - above) + graded * above
-    Image.fromarray(np.clip(result, 0, 255).astype(np.uint8)).save(folder / 'sky_day_2k.jpg', quality=96, subsampling=0)
+    return np.clip(day * (1.0 - above) + graded * above, 0.0, 255.0).astype(np.float32)
 
 
-def _dusk_clouds(folder: Path) -> None:
-    """Combine the two CC0 domes into a Makoto Shinkai / film-grade pink-violet-gold dusk dome."""
-    day = np.asarray(Image.open(folder/'sky_day_2k.jpg'), dtype=np.float32)
-    dusk = np.asarray(Image.open(folder/'sky_sunset_2k.jpg'), dtype=np.float32)
+def _dusk_clouds(day: np.ndarray, dusk: np.ndarray) -> np.ndarray:
+    """Combine the two in-memory CC0 domes into a Makoto Shinkai / film-grade pink-violet-gold dusk dome."""
     h = day.shape[0]
     y = np.arange(h, dtype=np.float32)
-    altitude = np.clip(1.0-2.0*y/h, 0, 1)
-    source = day[(h*.5*(1.0-altitude**.78)).astype(int)]
-    cloud = np.clip((source[...,0]/np.maximum(source[...,2],1)-.46)*2.15,0,1)
-    altitude = altitude[:,None]
-    cloud *= np.clip(altitude*12,0,1)
-    sun = np.clip((dusk[...,0]-182)/73,0,1)
-    warm = np.clip(.54*sun + np.exp(-((altitude-.12)/.20)**2)*.72,0,1)
+    altitude = np.clip(1.0 - 2.0 * y / h, 0.0, 1.0)
+    source = day[(h * 0.5 * (1.0 - altitude ** 0.78)).astype(int)]
+    raw_cloud = np.clip((source[..., 0] / np.maximum(source[..., 2], 1.0) - 0.46) * 2.15, 0.0, 1.0)
+    cloud = _smooth_mask(raw_cloud, sigma=1.3)
+    altitude = altitude[:, None]
+    cloud *= np.clip(altitude * 12.0, 0.0, 1.0)
+    sun = _smooth_mask(np.clip((dusk[..., 0] - 182.0) / 73.0, 0.0, 1.0), sigma=1.0)
+    warm = np.clip(0.54 * sun + np.exp(-((altitude - 0.12) / 0.20) ** 2) * 0.72, 0.0, 1.0)
 
-    def blend(a,b,amount):
-        return a + (b-a)*amount[...,None]
+    def blend(a, b, amount):
+        return a + (b - a) * amount[..., None]
 
     # Deep cobalt-indigo zenith -> twilight violet-blue mid -> golden-coral horizon (Ref #3 & #5)
-    sky = blend(np.array([138,108,168]),np.array([18,40,122]),np.clip(altitude*1.48,0,1))
-    sky = blend(sky,np.array([254,148,88]),warm*np.exp(-altitude*3.3))
-    color = blend(np.array([76,82,152]),np.array([255,164,116]),warm)
-    color *= .70+.44*source[...,0:1]/255.
-    color += np.clip(cloud-np.roll(cloud,-4,axis=0),0,1)[...,None]*[98,64,28]
-    sky = blend(sky,color,cloud*.94)
-    sky += (sun**4*np.exp(-altitude*3.1))[...,None]*[118,92,52]
-    ground = dusk*[.34,.32,.46]
-    result = blend(ground,sky,np.clip((h*.5+42-y[:,None])/42,0,1))
-    Image.fromarray(np.clip(result,0,255).astype(np.uint8)).save(folder/'sky_sunset_2k.jpg',quality=96,subsampling=0)
+    sky = blend(np.array([138.0, 108.0, 168.0], dtype=np.float32), np.array([18.0, 40.0, 122.0], dtype=np.float32), np.clip(altitude * 1.48, 0.0, 1.0))
+    sky = blend(sky, np.array([254.0, 148.0, 88.0], dtype=np.float32), warm * np.exp(-altitude * 3.3))
+    color = blend(np.array([76.0, 82.0, 152.0], dtype=np.float32), np.array([255.0, 164.0, 116.0], dtype=np.float32), warm)
+    color *= 0.70 + 0.44 * source[..., 0:1] / 255.0
+    rim = _smooth_mask(np.clip(cloud - np.roll(cloud, -4, axis=0), 0.0, 1.0), sigma=0.9)
+    color += rim[..., None] * np.array([98.0, 64.0, 28.0], dtype=np.float32)
+    sky = blend(sky, color, cloud * 0.94)
+    sky += (sun ** 4 * np.exp(-altitude * 3.1))[..., None] * np.array([118.0, 92.0, 52.0], dtype=np.float32)
+    ground = dusk * np.array([0.34, 0.32, 0.46], dtype=np.float32)
+    result = blend(ground, sky, np.clip((h * 0.5 + 42.0 - y[:, None]) / 42.0, 0.0, 1.0))
+    return np.clip(result, 0.0, 255.0).astype(np.float32)
 
 
 def _generate_detail_noise(out_path: Path) -> None:
@@ -288,9 +310,9 @@ def main() -> None:
             print(f"[PolyHaven CC0] Fallback for {asset_id}: {exc}")
 
     # 3x 2K Real Sky Panoramas (day, sunset, night) + Cycles HDRI
+    # Keep all sky buffers in float32 memory until final save (4:4:4 subsampling=0, quality=97)
+    sky_arrays: dict[str, np.ndarray] = {}
     for variant, (asset_id, exposure) in SKY_ASSETS.items():
-        jpg_path = tex_work / f"sky_{variant}_2k.jpg"
-        saved_sky = False
         try:
             meta = json.loads(_fetch_bytes(f"https://api.polyhaven.com/files/{asset_id}", timeout=15))
             hdr_url = meta.get("hdri", {}).get("2k", {}).get("hdr", {}).get("url")
@@ -301,20 +323,25 @@ def main() -> None:
                     print(f"[PolyHaven CC0] Saved Cycles 2K HDRI {asset_id} ({len(hdr_bytes) / 1024 / 1024:.2f} MB)")
                 decoded = _decode_rgbe_hdr(hdr_bytes)
                 if decoded is not None:
-                    sky_img = _tonemap_hdr_to_srgb(decoded, exposure=exposure)
-                    sky_img.save(jpg_path, "JPEG", quality=92, optimize=True)
-                    print(f"[PolyHaven CC0] Tonemapped {asset_id} -> {jpg_path.name} ({jpg_path.stat().st_size / 1024:.1f} KB)")
-                    saved_sky = True
+                    sky_arrays[variant] = _tonemap_hdr_to_srgb(decoded, exposure=exposure)
+                    print(f"[PolyHaven CC0] Tonemapped {asset_id} -> in-memory 2K buffer ({variant})")
         except Exception as exc:
             print(f"[PolyHaven CC0] Sky {variant} ({asset_id}) network/decode fallback: {exc}")
 
-        if not saved_sky:
-            fb_img = _gen_fallback_sky(variant)
-            fb_img.save(jpg_path, "JPEG", quality=92, optimize=True)
-            print(f"[Fallback Sky] Generated procedural 2K panorama -> {jpg_path.name}")
+        if variant not in sky_arrays:
+            sky_arrays[variant] = _gen_fallback_sky(variant)
+            print(f"[Fallback Sky] Generated procedural 2K panorama buffer ({variant})")
 
-    _grade_day_sky(tex_work)
-    _dusk_clouds(tex_work)
+    sky_arrays["day"] = _grade_day_sky(sky_arrays["day"])
+    sky_arrays["sunset"] = _dusk_clouds(sky_arrays["day"], sky_arrays["sunset"])
+
+    for variant, arr in sky_arrays.items():
+        jpg_path = tex_work / f"sky_{variant}_2k.jpg"
+        Image.fromarray(np.clip(arr, 0.0, 255.0).astype(np.uint8), "RGB").save(
+            jpg_path, "JPEG", quality=97, subsampling=0, optimize=True
+        )
+        print(f"[Sky Export] Saved {jpg_path.name} ({jpg_path.stat().st_size / 1024:.1f} KB, q=97, 4:4:4)")
+
     _generate_detail_noise(tex_work / "detail_noise.png")
     print(f"Finished Poly Haven CC0 fetch ({ok_sets}/{len(PBR_ASSETS)} PBR sets, 3x 2K skies, detail_noise.png).")
 

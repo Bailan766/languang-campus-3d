@@ -40,6 +40,18 @@ var _motion := 0.0
 var _run_mix := 0.0
 var _idle_phase := 0.0
 var _sit_mix := 0.0
+var _contact_shadow: MeshInstance3D
+
+static var _rim_shader: Shader = null
+static var _rim_shader_checked: bool = false
+
+
+static func _get_rim_shader() -> Shader:
+	if not _rim_shader_checked:
+		_rim_shader_checked = true
+		if ResourceLoader.exists("res://shaders/character_rim.gdshader"):
+			_rim_shader = load("res://shaders/character_rim.gdshader")
+	return _rim_shader
 
 
 func setup_hero(idx: int, companion_mode: bool = false) -> void:
@@ -49,19 +61,21 @@ func setup_hero(idx: int, companion_mode: bool = false) -> void:
 
 
 func _ensure_contact_shadow() -> void:
-	if find_child("HeroContactShadow", false, false) != null:
+	var existing := find_child("HeroContactShadow", false, false) as MeshInstance3D
+	if existing != null:
+		_contact_shadow = existing
 		return
 	var disc := MeshInstance3D.new()
 	disc.name = "HeroContactShadow"
 	var footprint := PlaneMesh.new()
-	footprint.size = Vector2(0.81, 0.56)
+	footprint.size = Vector2(0.86, 0.60)
 	disc.mesh = footprint
 	disc.position = Vector3(0.0, 0.012, 0.0)
 	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mat := StandardMaterial3D.new()
 	var fade := Gradient.new()
-	fade.offsets = PackedFloat32Array([0.0, 0.32, 0.68, 1.0])
-	fade.colors = PackedColorArray([Color(0.02, 0.025, 0.04, 0.43), Color(0.02, 0.025, 0.04, 0.28), Color(0.02, 0.025, 0.04, 0.08), Color(0, 0, 0, 0)])
+	fade.offsets = PackedFloat32Array([0.0, 0.30, 0.66, 1.0])
+	fade.colors = PackedColorArray([Color(0.02, 0.025, 0.04, 0.52), Color(0.02, 0.025, 0.04, 0.34), Color(0.02, 0.025, 0.04, 0.10), Color(0, 0, 0, 0)])
 	var mask := GradientTexture2D.new()
 	mask.gradient = fade
 	mask.fill = GradientTexture2D.FILL_RADIAL
@@ -72,6 +86,7 @@ func _ensure_contact_shadow() -> void:
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	disc.material_override = mat
 	add_child(disc)
+	_contact_shadow = disc
 
 
 func cycle_variant() -> int:
@@ -115,7 +130,9 @@ func set_variant(idx: int) -> void:
 
 
 func _polish_materials(node: Node) -> void:
-	# Soften cloth/skin shading & add sunlit anime-film rim light so students blend into the sunlit world.
+	# Soften cloth/skin shading & apply sunlit warm rim shader on desktop/compat (BaseMaterial3D rim on Android).
+	var is_android := OS.has_feature("android") or OS.get_name() == "Android"
+	var rim_sh: Shader = null if is_android else _get_rim_shader()
 	if node is MeshInstance3D and node.mesh != null:
 		var mi := node as MeshInstance3D
 		var low_name := mi.name.to_lower()
@@ -123,26 +140,40 @@ func _polish_materials(node: Node) -> void:
 			var mat := mi.get_active_material(s)
 			if not (mat is BaseMaterial3D):
 				continue
-			var bm := (mat as BaseMaterial3D).duplicate() as BaseMaterial3D
-			var mat_low := (bm.resource_name + " " + low_name).to_lower()
-			if mat_low.contains("hair"):
-				bm.roughness = clampf(bm.roughness, 0.42, 0.58)
-				bm.metallic_specular = 0.34
-				bm.rim_enabled = true
-				bm.rim = 0.36
+			var src := mat as BaseMaterial3D
+			var mat_low := (src.resource_name + " " + low_name).to_lower()
+			var is_hair := mat_low.contains("hair")
+			var is_skin := mat_low.contains("skin") or mat_low.contains("face")
+			var rough := clampf(src.roughness, 0.42, 0.58) if is_hair else (clampf(src.roughness, 0.62, 0.76) if is_skin else clampf(maxf(src.roughness, 0.76), 0.76, 0.90))
+			var spec := 0.34 if is_hair else (0.18 if is_skin else 0.20)
+			var is_transparent := src.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or src.albedo_color.a < 0.99
+			var is_special := src.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED or src.emission_enabled
+
+			if rim_sh != null and not is_transparent and not is_special:
+				var sm := ShaderMaterial.new()
+				sm.shader = rim_sh
+				sm.set_shader_parameter("has_albedo", src.albedo_texture != null)
+				if src.albedo_texture != null:
+					sm.set_shader_parameter("albedo_tex", src.albedo_texture)
+				sm.set_shader_parameter("albedo_tint", src.albedo_color)
+				sm.set_shader_parameter("roughness_val", rough)
+				sm.set_shader_parameter("metallic_val", src.metallic)
+				sm.set_shader_parameter("specular_val", spec)
+				sm.set_shader_parameter("rim_power", 2.6 if is_hair else (3.2 if is_skin else 2.8))
+				sm.set_shader_parameter("rim_amount", 0.85 if is_hair else (0.55 if is_skin else 0.78))
+				mi.set_surface_override_material(s, sm)
+				continue
+
+			var bm := src.duplicate() as BaseMaterial3D
+			bm.roughness = rough
+			bm.metallic_specular = spec
+			bm.rim_enabled = true
+			if is_skin:
+				bm.rim = 0.34
 				bm.rim_tint = 0.55
-			elif mat_low.contains("skin") or mat_low.contains("face"):
-				bm.roughness = clampf(bm.roughness, 0.62, 0.76)
-				bm.metallic_specular = 0.18
-				bm.rim_enabled = true
-				bm.rim = 0.22
-				bm.rim_tint = 0.45
 			else:
-				bm.roughness = clampf(maxf(bm.roughness, 0.76), 0.76, 0.90)
-				bm.metallic_specular = 0.20
-				bm.rim_enabled = true
-				bm.rim = 0.30
-				bm.rim_tint = 0.38
+				bm.rim = 0.48
+				bm.rim_tint = 0.65
 			mi.set_surface_override_material(s, bm)
 	for child in node.get_children():
 		_polish_materials(child)
@@ -255,6 +286,9 @@ func update_pose(dt: float, speed: float, on_ground: bool, yaw_rot: float, first
 	visible = not first_person_hide
 	if not visible:
 		return
+	if _contact_shadow and is_instance_valid(_contact_shadow):
+		var sh_scale := 1.0 if on_ground else 0.76
+		_contact_shadow.scale = Vector3(sh_scale, 1.0, sh_scale)
 
 	if has_student_rig():
 		_animate_student(dt, speed, on_ground)

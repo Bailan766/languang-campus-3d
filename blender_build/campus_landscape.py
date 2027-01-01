@@ -11,7 +11,7 @@ def generate_atlases(folder):
     from PIL import Image, ImageDraw, ImageFilter
     import numpy as np
     rng = random.Random(8210)
-    atlas = Image.new('RGBA', (1024, 1024), (71, 94, 44, 0))
+    atlas = Image.new('RGBA', (1024, 1024), (58, 82, 42, 0))
     draw = ImageDraw.Draw(atlas)
 
     def shade(rgb, t):
@@ -42,9 +42,9 @@ def generate_atlases(folder):
                 x, y = bx+(ex-bx)*t, by+(ey-by)*t
                 for side in (-1, 1):
                     a = -math.pi/2 + side*rng.uniform(.54, 1.45)+branch*.13
-                    rgb = ((92, 148, 46), (58, 118, 48), (104, 146, 54))[cell]
+                    rgb = ((66, 118, 48), (48, 96, 44), (78, 120, 52))[cell]
                     leaf(x, y, a, rng.uniform(42, 78), rng.uniform(11, 19),
-                         shade(rgb, rng.uniform(.66, 1.28)*(.54+.62*t)))
+                         shade(rgb, rng.uniform(.66, 1.24)*(.54+.62*t)))
             if cell == 2:
                 for _ in range(20):
                     x, y = ex+rng.uniform(-42, 42), ey+rng.uniform(-34, 30)
@@ -57,7 +57,7 @@ def generate_atlases(folder):
         x = rng.uniform(645, 891)
         lean, h = rng.uniform(-121, 121), rng.uniform(172, 469)
         pts = [(x+lean*(i/8)**1.6, 1013-h*i/8) for i in range(9)]
-        color = rng.choice(((94, 119, 44), (112, 135, 57), (163, 147, 78), (58, 94, 42)))
+        color = rng.choice(((74, 102, 44), (88, 114, 54), (138, 126, 68), (48, 82, 38)))
         for i in range(8):
             draw.line(pts[i:i+2], fill=shade(color, .45+i*.094), width=10-i)
     atlas.filter(ImageFilter.GaussianBlur(.48)).save(folder/'botanical.png')
@@ -80,8 +80,8 @@ def generate_atlases(folder):
             draw.ellipse((x-r*.8,y-r*.8,x+.66*r,y+.15*r),fill=shade((250,249,234),rng.uniform(.84,1.0)))
     crown.filter(ImageFilter.GaussianBlur(.58)).save(folder/'canopy.png')
 
-    # A repeat spans eight 3.6 m bays and eight floors. Alternate laid-back
-    # balconies with double windows, curtains, sunshades and condenser units.
+    # 1024x1024 high-contrast distant residential/urban tower facade (8x8 bays):
+    # crisp recessed frames, dark glazing with curtain/reflection variation, balcony shadow & AC grilles.
     facade = Image.new('RGB', (1024, 1024))
     draw = ImageDraw.Draw(facade)
     for i in range(8):
@@ -89,37 +89,75 @@ def generate_atlases(folder):
             def box(a, b, c, d, rgb):
                 draw.rectangle((i*128+a, j*128+b, i*128+c, j*128+d), fill=rgb)
 
-            wall = shade((177, 160, 145) if i%4 != 2 else (130, 111, 99), rng.uniform(.94, 1.03))
+            base_wall = (182, 168, 154) if i % 4 not in (2, 3) else ((150, 156, 164) if i % 4 == 3 else (138, 120, 108))
+            wall = shade(base_wall, rng.uniform(.93, 1.04))
             box(0, 0, 127, 127, wall)
-            box(0, 0, 127, 4, shade(wall, .76))
-            box(1, 0, 3, 127, shade(wall, .81))
+            # Crisp floor-slab belt course + under-ledge shadow
+            box(0, 0, 127, 3, shade(wall, 1.12))
+            box(0, 4, 127, 8, shade(wall, .66))
+            box(0, 0, 3, 127, shade(wall, .78))
+            box(125, 0, 127, 127, shade(wall, .86))
+
             balcony = i in (0, 3, 4, 7)
-            a = 6 if balcony else 24
-            end = 111 if balcony else 86
-            box(a-4, 16, 131-a, end+3, (79, 72, 66))
-            box(a, 19, 127-a, end, (155, 154, 143))
+            a = 7 if balcony else 20
+            end = 112 if balcony else 86
+            # Outer recessed reveal shadow + bright window frame trim
+            box(a - 4, 14, 131 - a, end + 4, (44, 46, 52))
+            box(a, 18, 127 - a, end, (186, 184, 176))
+            # Balcony/window top soffit overhang shadow
+            box(a, 18, 127 - a, 24, (36, 38, 44))
+
             count = 4 if balcony else 3
             for n in range(count):
-                u = a+3+int(n*(128-2*a)/count)
-                v = a-3+int((n+1)*(128-2*a)/count)
-                glass = shade((59, 73, 87), rng.uniform(.52, 1.50))
-                box(u, 21, v, end-2, glass)
-                if rng.random() < .42:
-                    box(u, 21, v, rng.randint(36, end-4), shade((144, 142, 131), rng.uniform(.72, 1.12)))
-            box(a, 38, 127-a, 40, (154, 156, 153))
-            box(a, 19, 127-a, 23, (54, 54, 54))
+                u = a + 3 + int(n * (128 - 2 * a) / count)
+                v = a - 3 + int((n + 1) * (128 - 2 * a) / count)
+                # Deep dark reflective panes with occasional warm/cool interior lights & sky sheen
+                roll = rng.random()
+                if roll < 0.16:
+                    glass = shade((196, 164, 114), rng.uniform(.78, 1.08))  # Subtle warm lit room
+                elif roll < 0.34:
+                    glass = shade((76, 98, 124), rng.uniform(.85, 1.18))   # Sky reflection tint
+                else:
+                    glass = shade((28, 40, 56), rng.uniform(.72, 1.18))    # Deep crisp dark glass
+                box(u, 22, v, end - 2, glass)
+                # Diagonal sky sheen across pane
+                if roll >= 0.16:
+                    draw.line([(i*128 + u + 2, j*128 + 25), (i*128 + v - 2, j*128 + 52)],
+                              fill=shade(glass, 1.48), width=2)
+                # Interior curtains / blinds variation
+                if rng.random() < 0.52:
+                    curt_c = shade((196, 190, 178) if rng.random() < 0.6 else (132, 144, 158), rng.uniform(.78, 1.05))
+                    if rng.random() < 0.5:
+                        box(u, 22, v, rng.randint(42, end - 8), curt_c)
+                    else:
+                        cw = max(3, (v - u) // 3)
+                        box(u, 22, u + cw, end - 2, curt_c)
+
+            # Horizontal transom bar & crisp mullion divider
+            box(a, 40, 127 - a, 43, (172, 174, 170))
+            box(a, 43, 127 - a, 45, (38, 42, 48))
+
             if balcony:
-                box(3, 86, 125, 90, (53, 52, 48))
-                for k in range(5, 126, 9):
-                    box(k, 90, k+1, 112, (54, 54, 52))
-                box(0, 113, 127, 124, shade(wall, 1.19))
-                box(0, 125, 127, 127, shade(wall, .5))
-            elif rng.random() < .7:
-                box(60, 95, 105, 119, (79, 74, 69))
-                box(65, 95, 107, 115, (174, 175, 165))
-                box(69, 98, 88, 112, (98, 101, 98))
+                # Deep balcony floor recess + railing shadow + crisp guardrail bars
+                box(4, 78, 124, 112, (58, 60, 66))
+                box(4, 84, 124, 88, (36, 38, 42))
+                box(3, 86, 125, 90, (178, 180, 176))
+                for k in range(6, 124, 9):
+                    box(k + 2, 90, k + 4, 112, (32, 34, 38))   # Cast bar shadow
+                    box(k, 90, k + 2, 112, (72, 76, 82))       # Metal baluster
+                box(0, 112, 127, 123, shade(wall, 1.16))
+                box(0, 123, 127, 127, shade(wall, .46))
+            else:
+                # Window sill shadow + louvered AC condenser alcove
+                box(a - 2, end + 1, 129 - a, end + 5, shade(wall, .54))
+                if rng.random() < 0.78:
+                    box(56, 92, 108, 121, (48, 52, 58))
+                    box(60, 94, 104, 116, (186, 188, 184))
+                    box(64, 97, 86, 113, (42, 46, 52))
+                    for lx in range(67, 85, 4):
+                        box(lx, 98, lx + 1, 112, (98, 104, 110))
     data = np.asarray(facade).astype(np.float32)
-    data += np.random.default_rng(82).normal(0, 3.2, (1024, 1024, 1))
+    data += np.random.default_rng(82).normal(0, 2.8, (1024, 1024, 1))
     Image.fromarray(data.clip(0, 255).astype('uint8')).save(folder/'residential.png')
 
 
@@ -219,8 +257,14 @@ def _district(collection, wall, roof):
 
         def building(cx, cy, bays, floors, depth, base=-1, mechanical=False):
             height, width = (3.07*floors, 3.6*bays)
-            dark = rng.uniform(.57, .95)
-            tint = tuple(dark*c for c in rng.choice(((.99,.97,.96), (.85,.92,1.), (.98,.84,.77))))
+            dark = rng.uniform(.62, .96)
+            palette = (
+                (.98, .94, .89),   # Warm cream limestone
+                (.80, .88, 1.00),  # Cool blue-slate concrete
+                (.97, .83, .74),   # Warm terracotta / peach
+                (.88, .91, .94),   # Crisp cool architectural grey
+            )
+            tint = tuple(dark*c for c in rng.choice(palette))
             points = []
             for x, y in ((-1,-1), (1,-1), (1,1), (-1,1)):
                 u, v = cx+x*width/2, cy+y*depth/2
@@ -231,7 +275,7 @@ def _district(collection, wall, roof):
                 u = rng.randrange(4)*.25
                 surface = caps if mechanical else blocks
                 surface.quad(((*p,base), (*q,base), (*q,base+height), (*p,base+height)),
-                             (u, 0, u+n/8, floors/8), tuple(c*.62 for c in tint), tint)
+                             (u, 0, u+n/8, floors/8), tuple(c*.54 for c in tint), tint)
             caps.quad([(*p, base+height) for p in points], (0,0,1,1), tint, tint)
             if not mechanical:
                 building(cx+width*.15, cy, 2, 1, 5.6, base+height, True)
@@ -257,14 +301,15 @@ def _district(collection, wall, roof):
 
 
 def _distant_mountains(collection, mountain_mat):
-    """Add a 360-degree layered distant mountain horizon ring (Ref #2 & #4 atmospheric depth)."""
+    """Add a 360-degree 3-tier layered distant mountain horizon ring (Ref #2 & #4 atmospheric depth)."""
     ridges = _Surface()
     segs = 96
-    for layer, (radius, base_h, peak_h, phase, col_low, col_high) in enumerate((
-        (980.0, 26.0, 86.0, 0.4, (0.28, 0.38, 0.54), (0.44, 0.56, 0.72)),
-        (1340.0, 52.0, 178.0, 1.9, (0.36, 0.48, 0.68), (0.76, 0.84, 0.96)),
-    )):
-        pts_bot, pts_top = [], []
+    for radius, base_h, peak_h, phase, col_low, col_mid, col_high in (
+        (890.0, 18.0, 62.0, 0.4, (0.24, 0.34, 0.48), (0.32, 0.43, 0.58), (0.44, 0.56, 0.72)),
+        (1240.0, 38.0, 128.0, 1.9, (0.32, 0.43, 0.60), (0.46, 0.58, 0.75), (0.66, 0.76, 0.90)),
+        (1660.0, 62.0, 205.0, 3.3, (0.42, 0.54, 0.72), (0.62, 0.72, 0.88), (0.82, 0.88, 0.98)),
+    ):
+        pts_bot, pts_mid, pts_top = [], [], []
         for i in range(segs):
             a = i * math.tau / segs
             # Dramatic multi-harmonic mountain peaks (stronger alpine ridge to the north/east)
@@ -274,16 +319,19 @@ def _distant_mountains(collection, mountain_mat):
                 0.18 * math.sin(a * 13.0 + phase * 2.1) +
                 0.12 * math.cos(a * 21.0 - phase * 0.7)
             )
-            ridge = max(0.0, ridge * 0.5 + 0.5) ** 1.35
+            ridge = max(0.0, ridge * 0.5 + 0.5) ** 1.32
             north_boost = 0.72 + 0.55 * max(0.0, math.sin(a + 0.5))
             h = base_h + peak_h * ridge * north_boost
             ca, sa = math.cos(a), math.sin(a)
             pts_bot.append((ca * radius, sa * radius, -6.0))
+            pts_mid.append((ca * radius, sa * radius, h * 0.52))
             pts_top.append((ca * radius, sa * radius, h))
         for i in range(segs):
             ni = (i + 1) % segs
-            ridges.quad((pts_bot[i], pts_bot[ni], pts_top[ni], pts_top[i]),
-                        (0.0, 0.0, 1.0, 1.0), col_low, col_high)
+            ridges.quad((pts_bot[i], pts_bot[ni], pts_mid[ni], pts_mid[i]),
+                        (0.0, 0.0, 1.0, 0.52), col_low, col_mid)
+            ridges.quad((pts_mid[i], pts_mid[ni], pts_top[ni], pts_top[i]),
+                        (0.0, 0.52, 1.0, 1.0), col_mid, col_high)
     ridges.link('District_Mountains', collection, mountain_mat)
 
 

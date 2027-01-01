@@ -189,27 +189,151 @@ def save_chalkboard_png(path):
 
 
 def save_interior_atlas_png(path):
-    """2x2 interior classroom texture atlas (fluorescent ceiling + desks + wall/board) for window parallax."""
-    s = 512
-    im = Image.new('RGB', (s, s), (222, 220, 212))
-    draw = ImageDraw.Draw(im)
-    for gy in range(2):
-        for gx in range(2):
-            x0, y0 = gx * 256, gy * 256
-            # Warm/cool lit classroom back wall & chalkboard silhouette
-            wall_col = (232, 228, 214) if (gx + gy) % 2 == 0 else (218, 226, 234)
-            draw.rectangle([x0, y0, x0 + 255, y0 + 255], fill=wall_col)
-            # Ceiling fluorescent tubes
-            draw.rectangle([x0 + 26, y0 + 18, x0 + 114, y0 + 30], fill=(255, 254, 248))
-            draw.rectangle([x0 + 142, y0 + 18, x0 + 230, y0 + 30], fill=(255, 254, 248))
-            # Chalkboard & red slogan strip
-            draw.rectangle([x0 + 48, y0 + 74, x0 + 208, y0 + 90], fill=(176, 36, 34))
-            draw.rectangle([x0 + 42, y0 + 96, x0 + 214, y0 + 158], fill=(32, 68, 52))
-            # Desks silhouette + dark floor
-            draw.rectangle([x0, y0 + 188, x0 + 255, y0 + 255], fill=(116, 120, 126))
-            for dx in (32, 92, 152, 200):
-                draw.rectangle([x0 + dx, y0 + 174, x0 + dx + 38, y0 + 204], fill=(164, 156, 142))
-    im.save(path)
+    """1024x1024 (4x4 = 16 cells) detailed interior classroom/office/library atlas for Parallax Interior Mapping."""
+    import random
+    import numpy as np
+
+    s = 1024
+    cell = 256
+    im = Image.new('RGB', (s, s), (40, 44, 52))
+    draw = ImageDraw.Draw(im, 'RGBA')
+    rng = random.Random(202604)
+
+    # 16 cells across 4x4 grid: mix of warm tungsten, cool daylight, and dark unlit rooms
+    modes = [
+        'warm', 'cool', 'warm', 'dark',
+        'cool', 'warm', 'dark', 'warm',
+        'dark', 'cool', 'warm', 'dark',
+        'cool', 'warm', 'dark', 'cool',
+    ]
+
+    for gy in range(4):
+        for gx in range(4):
+            idx = gy * 4 + gx
+            mode = modes[idx]
+            x0, y0 = gx * cell, gy * cell
+            x1, y1 = x0 + cell, y0 + cell
+
+            if mode == 'warm':
+                ceil_c = (212, 198, 174)
+                back_c = (224, 206, 178)
+                side_c = (182, 162, 138)
+                floor_c = (122, 102, 82)
+                lamp_c = (255, 244, 214, 255)
+                halo_c = (255, 224, 160, 72)
+            elif mode == 'cool':
+                ceil_c = (206, 214, 222)
+                back_c = (214, 222, 230)
+                side_c = (172, 182, 194)
+                floor_c = (112, 118, 126)
+                lamp_c = (244, 250, 255, 255)
+                halo_c = (200, 228, 255, 64)
+            else:  # dark / unlit room
+                ceil_c = (62, 68, 82)
+                back_c = (52, 58, 72)
+                side_c = (38, 44, 56)
+                floor_c = (30, 34, 44)
+                lamp_c = (94, 102, 116, 255)
+                halo_c = (60, 70, 88, 24)
+
+            # Back wall + recessed perspective ceiling, side walls, floor
+            draw.rectangle([x0, y0, x1 - 1, y1 - 1], fill=back_c)
+            draw.polygon([(x0, y0), (x1, y0), (x1 - 30, y0 + 44), (x0 + 30, y0 + 44)], fill=ceil_c)
+            draw.polygon([(x0, y0), (x0 + 30, y0 + 44), (x0 + 30, y1 - 66), (x0, y1)], fill=side_c)
+            draw.polygon([(x1, y0), (x1 - 30, y0 + 44), (x1 - 30, y1 - 66), (x1, y1)], fill=side_c)
+            draw.polygon([(x0 + 30, y1 - 66), (x1 - 30, y1 - 66), (x1, y1), (x0, y1)], fill=floor_c)
+            # Subtle corner crease lines for interior box depth
+            draw.line([(x0 + 30, y0 + 44), (x0 + 30, y1 - 66), (x1 - 30, y1 - 66), (x1 - 30, y0 + 44), (x0 + 30, y0 + 44)],
+                      fill=(0, 0, 0, 36), width=2)
+
+            # Ceiling lighting strips + soft glow halo
+            for lx in (44, 144):
+                draw.rectangle([x0 + lx - 10, y0 + 8, x0 + lx + 78, y0 + 34], fill=halo_c)
+                draw.rectangle([x0 + lx, y0 + 14, x0 + lx + 68, y0 + 25], fill=lamp_c)
+
+            # Room interior furniture silhouettes
+            room_kind = idx % 4
+            if room_kind in (0, 2):
+                # Classroom: red motto header + green chalkboard + desk silhouettes
+                draw.rectangle([x0 + 54, y0 + 68, x0 + 202, y0 + 82], fill=(154, 34, 32) if mode != 'dark' else (68, 30, 34))
+                draw.rectangle([x0 + 48, y0 + 86, x0 + 208, y0 + 144], fill=(28, 62, 48) if mode != 'dark' else (24, 38, 36))
+                # Subtle chalk marks
+                if mode != 'dark':
+                    draw.line([(x0 + 64, y0 + 104), (x0 + 142, y0 + 104)], fill=(214, 224, 210, 160), width=2)
+                    draw.line([(x0 + 64, y0 + 118), (x0 + 178, y0 + 118)], fill=(214, 224, 210, 130), width=2)
+                # Student desks & chairs
+                desk_col = (146, 128, 104) if mode != 'dark' else (42, 44, 52)
+                leg_col = (74, 72, 76) if mode != 'dark' else (24, 26, 32)
+                for dx in (38, 92, 146, 192):
+                    draw.rectangle([x0 + dx, y0 + 174, x0 + dx + 32, y0 + 186], fill=desk_col)
+                    draw.rectangle([x0 + dx + 4, y0 + 186, x0 + dx + 28, y0 + 210], fill=leg_col)
+            elif room_kind == 1:
+                # Library / Study office: tall bookshelf with book spines + desk & warm lamp
+                bx0 = x0 + 42
+                draw.rectangle([bx0, y0 + 58, bx0 + 82, y0 + 184], fill=(92, 68, 48) if mode != 'dark' else (32, 30, 36))
+                spine_cols = [(168, 56, 48), (48, 92, 146), (192, 152, 64), (58, 126, 84), (210, 204, 188)]
+                for shelf in range(4):
+                    sy = y0 + 64 + shelf * 28
+                    draw.rectangle([bx0 + 4, sy, bx0 + 78, sy + 22], fill=(48, 38, 30) if mode != 'dark' else (22, 22, 28))
+                    for bi in range(11):
+                        sc = spine_cols[(shelf + bi) % len(spine_cols)]
+                        if mode == 'dark':
+                            sc = tuple(int(c * 0.35) for c in sc)
+                        draw.rectangle([bx0 + 6 + bi * 6, sy + 3, bx0 + 11 + bi * 6, sy + 21], fill=sc)
+                # Desk + lamp
+                draw.rectangle([x0 + 140, y0 + 162, x0 + 216, y0 + 174], fill=(138, 114, 86) if mode != 'dark' else (38, 38, 46))
+                draw.rectangle([x0 + 148, y0 + 174, x0 + 208, y0 + 208], fill=(64, 62, 66) if mode != 'dark' else (24, 24, 30))
+                if mode == 'warm':
+                    draw.ellipse([x0 + 158, y0 + 124, x0 + 196, y0 + 162], fill=(255, 226, 148, 120))
+                    draw.polygon([(x0 + 168, y0 + 142), (x0 + 186, y0 + 142), (x0 + 190, y0 + 150), (x0 + 164, y0 + 150)], fill=(250, 232, 180))
+            else:
+                # Lab / Reading room: counter + cabinet + pendant lights
+                draw.rectangle([x0 + 44, y0 + 152, x0 + 212, y0 + 166], fill=(166, 168, 166) if mode != 'dark' else (44, 48, 56))
+                draw.rectangle([x0 + 50, y0 + 166, x0 + 206, y0 + 204], fill=(98, 106, 114) if mode != 'dark' else (30, 34, 42))
+                for px_p in (88, 168):
+                    draw.line([(x0 + px_p, y0 + 22), (x0 + px_p, y0 + 72)], fill=(48, 52, 58), width=2)
+                    p_col = (255, 240, 198) if mode == 'warm' else ((236, 246, 255) if mode == 'cool' else (72, 76, 86))
+                    draw.polygon([(x0 + px_p - 12, y0 + 72), (x0 + px_p + 12, y0 + 72), (x0 + px_p + 18, y0 + 84), (x0 + px_p - 18, y0 + 84)], fill=p_col)
+
+            # Window treatments: half-drawn blinds or dual-side curtains
+            treat = (idx + gx) % 3
+            if treat == 0:
+                # Half-drawn venetian blinds
+                blind_h = rng.choice((84, 108, 128))
+                slat_c = (218, 214, 204, 225) if mode != 'dark' else (72, 78, 90, 220)
+                slat_sh = (96, 98, 104, 140)
+                for sy in range(6, blind_h, 9):
+                    draw.rectangle([x0 + 4, y0 + sy, x1 - 5, y0 + sy + 5], fill=slat_c)
+                    draw.line([(x0 + 4, y0 + sy + 6), (x1 - 5, y0 + sy + 6)], fill=slat_sh, width=1)
+            elif treat == 1:
+                # Dual-side fabric curtains with vertical folds
+                cur_c = (158, 168, 178, 232) if mode == 'cool' else ((176, 156, 134, 232) if mode == 'warm' else (48, 54, 68, 235))
+                fold_c = (86, 92, 104, 140)
+                cw = rng.choice((40, 48, 56))
+                draw.rectangle([x0, y0, x0 + cw, y1 - 1], fill=cur_c)
+                draw.rectangle([x1 - cw, y0, x1 - 1, y1 - 1], fill=cur_c)
+                for fx in range(10, cw, 12):
+                    draw.line([(x0 + fx, y0), (x0 + fx, y1 - 1)], fill=fold_c, width=2)
+                    draw.line([(x1 - fx, y0), (x1 - fx, y1 - 1)], fill=fold_c, width=2)
+            else:
+                # Subtle diagonal glass sheen
+                draw.polygon([(x0 + 18, y0), (x0 + 74, y0), (x0 + 148, y1), (x0 + 92, y1)], fill=(255, 255, 255, 22))
+
+    # Apply smooth recessed window depth shadow & corner vignette per 256x256 cell
+    arr = np.asarray(im, dtype=np.float32)
+    yy, xx = np.mgrid[0:cell, 0:cell].astype(np.float32)
+    u = xx / (cell - 1)
+    v = yy / (cell - 1)
+    top_sh = 0.46 + 0.54 * np.clip(v / 0.16, 0.0, 1.0)
+    bot_sh = 0.68 + 0.32 * np.clip((1.0 - v) / 0.12, 0.0, 1.0)
+    side_dist = np.minimum(u, 1.0 - u)
+    side_sh = 0.60 + 0.40 * np.clip(side_dist / 0.11, 0.0, 1.0)
+    rad = np.sqrt((u - 0.5) ** 2 + (v - 0.5) ** 2)
+    corner_vig = np.clip(1.06 - 0.38 * (rad ** 1.6), 0.58, 1.0)
+    cell_vig = (top_sh * bot_sh * side_sh * corner_vig)[..., None]
+    vig_full = np.tile(cell_vig, (4, 4, 1))
+    arr *= vig_full
+    Image.fromarray(np.clip(arr, 0.0, 255.0).astype(np.uint8), 'RGB').save(path)
 
 
 def save_tuckshop_sign_png(path):
@@ -528,31 +652,31 @@ def main():
     _plaster_src = 'plaster_color' if 'plaster_color' in raw else 'brick_color'
     _brick_src = 'brick_color' if 'brick_color' in raw else _plaster_src
     tint_specs = [
-        ('front_brick', _brick_src, (1.03, 0.75, 0.59), 0.72, 1.03),
-        ('brick',   _brick_src,    (0.95, 0.79, 0.69), 0.84, 0.97),
-        ('warm',    _plaster_src,  (0.97, 0.90, 0.79), 0.58, 1.00),
-        ('peach',   _plaster_src,  (0.92, 0.79, 0.67), 0.60, 0.94),
-        ('rust',    _brick_src,    (0.92, 0.67, 0.55), 0.86, 0.94),
-        ('wine',    _brick_src,    (0.86, 0.61, 0.56), 0.82, 0.90),
-        ('pink',    _plaster_src,  (0.96, 0.87, 0.83), 0.52, 0.99),
-        ('rose',    _plaster_src,  (0.94, 0.79, 0.74), 0.62, 0.96),
+        ('front_brick', _brick_src, (1.00, 0.74, 0.58), 0.78, 0.98),
+        ('brick',   _brick_src,    (0.94, 0.78, 0.67), 0.84, 0.95),
+        ('warm',    _plaster_src,  (0.93, 0.87, 0.78), 0.60, 0.94),
+        ('peach',   _plaster_src,  (0.90, 0.78, 0.66), 0.64, 0.92),
+        ('rust',    _brick_src,    (0.91, 0.66, 0.54), 0.86, 0.93),
+        ('wine',    _brick_src,    (0.85, 0.60, 0.55), 0.82, 0.89),
+        ('pink',    _plaster_src,  (0.92, 0.83, 0.79), 0.54, 0.94),
+        ('rose',    _plaster_src,  (0.91, 0.77, 0.71), 0.64, 0.93),
         ('terrace', 'paving_color',  (0.75, 0.76, 0.78), 0.34, 0.84),
         ('pave',    'paving_color',  (0.64, 0.66, 0.70), 0.32, 0.82),
         ('roof',    'paving_color',  (0.65, 0.67, 0.68), 0.38, 0.88),
         ('slab',    'paving_color',  (0.64, 0.67, 0.68), 0.38, 0.90),
         ('road',    'asphalt_color', (0.81, 0.83, 0.86), 0.25, 1.05),
         ('soil',    'asphalt_color', (0.74, 0.69, 0.62), 0.50, 0.92),
-        ('lawn',    'grass_color',   (0.64, 0.84, 0.50), 0.96, 0.98),
-        ('green',   'grass_color',   (0.54, 0.78, 0.44), 0.98, 0.95),
-        ('fern',    'grass_color',   (0.46, 0.72, 0.39), 0.98, 0.92),
-        ('pitch',   'grass_color',   (0.50, 0.80, 0.44), 1.00, 0.96),
-        ('stripe',  'grass_color',   (0.58, 0.88, 0.50), 1.00, 1.00),
+        ('lawn',    'grass_color',   (0.64, 0.80, 0.50), 0.88, 0.94),
+        ('green',   'grass_color',   (0.54, 0.74, 0.44), 0.90, 0.92),
+        ('fern',    'grass_color',   (0.46, 0.68, 0.40), 0.90, 0.90),
+        ('pitch',   'grass_color',   (0.50, 0.75, 0.45), 0.90, 0.93),
+        ('stripe',  'grass_color',   (0.58, 0.82, 0.50), 0.90, 0.96),
     ]
     for name, src_key, rgb, sat, br in tint_specs:
         tint_image(raw[src_key], tinted / f'{name}.png', rgb, sat, br)
 
     if 'tree_leaves' in raw:
-        tint_image(raw['tree_leaves'], raw['tree_leaves'], (0.84, 1.12, 0.70), sat=1.22, bright=1.10)
+        tint_image(raw['tree_leaves'], raw['tree_leaves'], (0.90, 1.03, 0.84), sat=1.05, bright=1.02)
 
     signs = TEX_WORK / 'signs'
     signs.mkdir(exist_ok=True)

@@ -44,8 +44,8 @@ void fragment() {
 	float dusk = clamp(campus_dusk, 0.0, 1.0);
 	float daylight = 1.0 - night * 0.80;
 	float window_fill = (1.0 - smoothstep(760.5, 782.0, p.y)) * daylight;
-	// Cool ambient shadow side -> crisp sunlit daylight or warm golden dusk by the window
-	vec3 cool_side = mix(vec3(0.80, 0.85, 0.94), vec3(0.76, 0.78, 0.92), dusk);
+	// Neutral slightly-warm ambient shadow side -> crisp sunlit daylight or warm golden dusk by the window
+	vec3 cool_side = mix(vec3(0.92, 0.92, 0.91), vec3(0.86, 0.83, 0.88), dusk);
 	vec3 warm_side = mix(vec3(1.06, 1.03, 0.97), vec3(1.16, 0.92, 0.74), dusk);
 	color *= mix(cool_side, warm_side, window_fill);
 	color *= mix(0.97, 1.035, room_tone);

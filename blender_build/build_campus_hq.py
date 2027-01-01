@@ -717,7 +717,7 @@ def add_v41_architectural_polish(detail_col):
             for f in v.link_faces:
                 f.material_index = mat_idx
 
-    # 1. Batched Campus_WindowSills (Main Building + WS + ES horizontal stone sills & lintels)
+    # 1. Batched Campus_WindowSills (Main Building stone sills, lintels, cornice eaves & corner pilasters)
     bm_s = bmesh.new()
     for l_px, r_px in [(642, 734), (829, 921)]:
         span_m = (r_px - l_px) * M_PER_PX
@@ -726,6 +726,12 @@ def add_v41_architectural_polish(detail_col):
             y_base = (fl + 0.14) * (22.2 * FAC / 6.0)
             box(bm_s, cx, y_base, 655.45, span_m, 0.28, 0.14, 0)
             box(bm_s, cx, y_base + 1.55, 655.38, span_m, 0.18, 0.10, 0)
+        # Projecting cornice coping eave along A1/A2 south roofline
+        box(bm_s, cx, 22.2 * FAC + 0.08, 655.35, span_m + 1.8, 0.56, 0.28, 0)
+    # Central A3 top cornice eave + vertical flanking pier pilasters
+    box(bm_s, 781.5, 25.0 * FAC + 0.10, 663.25, 29.6, 0.64, 0.32, 0)
+    for pil_px in (640.5, 735.5, 827.5, 922.5):
+        box(bm_s, pil_px, 11.1 * FAC, 655.28, 0.46, 0.22, 22.2 * FAC, 0)
     ms = bpy.data.meshes.new('Campus_WindowSills')
     bm_s.to_mesh(ms)
     bm_s.free()
@@ -733,20 +739,41 @@ def add_v41_architectural_polish(detail_col):
     obs.data.materials.append(mat_concrete)
     detail_col.objects.link(obs)
 
-    # 2. Batched Campus_RoofProps (stairwell penthouses, rooftop HVAC chillers, parapet trim)
+    # 2. Batched Campus_RoofProps (stairwell penthouses, rooftop HVAC chillers, water tanks, MEP louvers & parapet trim)
     bm_r = bmesh.new()
-    # Main building roof stairwell penthouses & chillers
-    for cx_r, cz_r, sx_r, sy_r, sz_r in [
-        (672, 622, 6.2, 4.4, 2.8), (892, 622, 6.2, 4.4, 2.8),
-        (781.5, 616, 8.4, 4.2, 2.4),
-        (457, 772, 5.4, 4.0, 2.3), (1112, 782, 5.4, 4.0, 2.3),
-        (506, 250, 7.2, 4.6, 2.2),
+    # Main building & wing roof stairwell penthouses, chillers, water tanks & MEP louver units
+    for cx_r, cz_r, sx_r, sy_r, sz_r, h_raw in [
+        (672, 622, 6.2, 4.4, 2.8, 22.2), (892, 622, 6.2, 4.4, 2.8, 22.2),
+        (781.5, 616, 8.4, 4.2, 2.4, 25.0),
+        (457, 772, 5.4, 4.0, 2.3, 15.4), (1112, 782, 5.4, 4.0, 2.3, 15.4),
+        (506, 250, 7.2, 4.6, 2.2, 13.1),
     ]:
-        h_top = 22.2 * FAC if cx_r > 630 and cx_r < 930 and cz_r < 660 else (13.1 * FAC if cz_r < 360 else 15.4 * FAC)
+        h_top = h_raw * FAC
         box(bm_r, cx_r, h_top + sz_r * 0.5, cz_r, sx_r, sy_r, sz_r, 0)
-        # Paired rooftop AC condenser boxes beside each penthouse
+        # Penthouse roof cap & dark MEP louver band
+        box(bm_r, cx_r, h_top + sz_r + 0.12, cz_r, sx_r + 0.36, sy_r + 0.36, 0.22, 0)
+        box(bm_r, cx_r, h_top + sz_r * 0.62, cz_r + (sy_r * 0.5 + 0.04) / M_PER_PX, sx_r * 0.55, 0.10, 0.72, 2)
+        # Paired rooftop AC condenser boxes & stainless water tank assembly
         box(bm_r, cx_r + 14.0, h_top + 0.65, cz_r, 1.8, 1.4, 1.3, 1)
         box(bm_r, cx_r - 14.0, h_top + 0.65, cz_r, 1.8, 1.4, 1.3, 1)
+        box(bm_r, cx_r + 22.0, h_top + 0.30, cz_r + 6.0, 2.4, 1.8, 0.55, 0)
+        box(bm_r, cx_r + 22.0, h_top + 1.25, cz_r + 6.0, 2.1, 1.5, 1.35, 1)
+        box(bm_r, cx_r + 22.0, h_top + 1.25, cz_r + 6.0 + 0.78 / M_PER_PX, 1.5, 0.08, 0.90, 2)
+    # Main building parapet copings (A1, A2, A3) for crisp skyline silhouette
+    for px_l, px_r, pz_n, pz_s, h_raw in [
+        (638.0, 736.0, 609.0, 655.0, 22.2),
+        (827.0, 925.0, 609.0, 655.0, 22.2),
+        (736.0, 827.0, 606.0, 663.0, 25.0),
+    ]:
+        h_top = h_raw * FAC
+        w_m = (px_r - px_l) * M_PER_PX
+        d_m = (pz_s - pz_n) * M_PER_PX
+        cx_m = (px_l + px_r) * 0.5
+        cz_m = (pz_n + pz_s) * 0.5
+        box(bm_r, cx_m, h_top + 0.42, pz_n, w_m, 0.36, 0.84, 0)
+        box(bm_r, cx_m, h_top + 0.42, pz_s, w_m, 0.36, 0.84, 0)
+        box(bm_r, px_l, h_top + 0.42, cz_m, 0.36, d_m, 0.84, 0)
+        box(bm_r, px_r, h_top + 0.42, cz_m, 0.36, d_m, 0.84, 0)
 
     mr = bpy.data.meshes.new('Campus_RoofProps')
     bm_r.to_mesh(mr)
@@ -754,6 +781,7 @@ def add_v41_architectural_polish(detail_col):
     obr = bpy.data.objects.new('Campus_RoofProps', mr)
     obr.data.materials.append(mat_concrete)
     obr.data.materials.append(mat_roof_unit)
+    obr.data.materials.append(mat_dark_metal)
     detail_col.objects.link(obr)
 
     # 3. Batched Campus_PlazaGateMicro (portico stone columns, stair planters, plaza benches, electric gate, court backboards)
@@ -921,14 +949,12 @@ def add_real_campus_details(detail_col):
 
 
 def add_v502_facade_details(detail_col):
-    """v5.0.2 batched facade infill: dark glass window bands + frames behind open corridor
-    bays (was see-through hollow), AC units on teaching wings, entrance steps/canopies,
-    extra roof equipment. Merged into one mesh for mobile draw-call budget."""
-    mat_glass = make_simple_mat('Mat_WindowGlass502', (0.14, 0.20, 0.38), roughness=0.08, metallic=0.45, double_sided=True)
-    mat_glass.name = 'Mat_FacadePane'
-    mat_glass.node_tree.nodes.get('Principled BSDF').inputs['Alpha'].default_value = 0.46
-    mat_glass.blend_method = 'BLEND'
-    mat_frame = make_simple_mat('Mat_Frame502', (0.88, 0.89, 0.90), roughness=0.45, metallic=0.30)
+    """v5.0.2/v8.3 batched facade infill: dedicated Mat_MainFacadeGlass curtain-wall bands +
+    proud vertical mullions/transoms on Main Building side wings (pz=655.24..655.34, clear of A1/A2
+    south wall at pz=655.0), keeping Mat_FacadePane strictly for transparent teaching-wing clerestories."""
+    mat_glass = make_simple_mat('Mat_MainFacadeGlass', (0.12, 0.20, 0.34), roughness=0.08, metallic=0.38, double_sided=True)
+    mat_glass['tile_m'] = 3.2
+    mat_frame = make_simple_mat('Mat_Frame502', (0.86, 0.87, 0.88), roughness=0.45, metallic=0.32)
     mat_ac = make_simple_mat('Mat_AC502', (0.84, 0.85, 0.84), roughness=0.58)
     mat_conc = make_simple_mat('Mat_Step502', (0.78, 0.77, 0.74), roughness=0.8)
     bm = bmesh.new()
@@ -945,10 +971,11 @@ def add_v502_facade_details(detail_col):
         cx = (l_px + r_px) * 0.5
         for fl in range(6):
             y_base = (fl + 0.14) * (22.2 * FAC / 6.0)
-            box(cx, y_base + 0.85, 654.6, span_m * 0.97, 0.10, 1.45, 0)
+            box(cx, y_base + 0.85, 655.24, span_m * 0.97, 0.08, 1.45, 0)
+            box(cx, y_base + 1.15, 655.34, span_m * 0.97, 0.10, 0.07, 1)
             for bi in range(9):
                 bx = l_px + (r_px - l_px) * bi / 8.0
-                box(bx, y_base + 0.85, 654.7, 0.09, 0.12, 1.45, 1)
+                box(bx, y_base + 0.85, 655.34, 0.11, 0.11, 1.48, 1)
 
     for cx_r, cz_r in [(457, 772), (1112, 782), (548, 740), (1026, 750)]:
         h_top = 15.4 * FAC
@@ -1084,11 +1111,30 @@ def add_v5_san_andreas_precision(detail_col):
         box(bm_sf, gx_p, 3.10, 200.0, 5.8, 5.8, 0.45, 1)
         box(bm_sf, gx_p, 3.65, 200.0, 3.6, 3.6, 0.65, 1)
         box(bm_sf, gx_p, 0.62, 200.0, 2.4, 2.4, 0.45, 0)
-    # 4 Campus Bike Sheds (steel frames + dark canopy roofs)
-    for sh_x, sh_z, sw, sd in ((395.0, 845.0, 10.5, 3.8), (1165.0, 845.0, 10.5, 3.8), (620.0, 960.0, 4.2, 10.0), (945.0, 960.0, 4.2, 10.0)):
-        box(bm_sf, sh_x, 2.25, sh_z, sw, sd, 0.12, 5)
-        box(bm_sf, sh_x - sw * 0.42 / M_PER_PX, 1.12, sh_z, 0.14, 0.14, 2.25, 0)
-        box(bm_sf, sh_x + sw * 0.42 / M_PER_PX, 1.12, sh_z, 0.14, 0.14, 2.25, 0)
+    # 4 Campus Bike Sheds (dark steel perimeter frame + tinted blue-grey polycarbonate canopy roof)
+    mat_shed_roof = make_simple_mat('Mat_ShedCanopy', (0.16, 0.23, 0.31), roughness=0.32, metallic=0.36, double_sided=True)
+    mat_shed_frame = make_simple_mat('Mat_ShedFrame', (0.17, 0.19, 0.22), roughness=0.45, metallic=0.62)
+    for sh_x, sh_z, sw, sd in ((386.5, 845.0, 9.4, 3.8), (1165.0, 845.0, 10.5, 3.8), (620.0, 960.0, 4.2, 10.0), (945.0, 960.0, 4.2, 10.0)):
+        hw_px = (sw * 0.45) / M_PER_PX
+        hd_px = (sd * 0.45) / M_PER_PX
+        # Tinted blue-grey polycarbonate canopy panel
+        box(bm_sf, sh_x, 2.28, sh_z, sw - 0.10, sd - 0.10, 0.08, 7)
+        # Perimeter edge fascia beams + central purlin in dark steel
+        box(bm_sf, sh_x, 2.28, sh_z - hd_px, sw, 0.12, 0.16, 8)
+        box(bm_sf, sh_x, 2.28, sh_z + hd_px, sw, 0.12, 0.16, 8)
+        box(bm_sf, sh_x - hw_px, 2.28, sh_z, 0.12, sd, 0.16, 8)
+        box(bm_sf, sh_x + hw_px, 2.28, sh_z, 0.12, sd, 0.16, 8)
+        if sw >= sd:
+            box(bm_sf, sh_x, 2.27, sh_z, sw - 0.14, 0.09, 0.14, 8)
+            post_pts = [(-hw_px * 0.90, -hd_px * 0.85), (hw_px * 0.90, -hd_px * 0.85), (0.0, -hd_px * 0.85),
+                        (-hw_px * 0.90, hd_px * 0.85), (hw_px * 0.90, hd_px * 0.85), (0.0, hd_px * 0.85)]
+        else:
+            box(bm_sf, sh_x, 2.27, sh_z, 0.09, sd - 0.14, 0.14, 8)
+            post_pts = [(-hw_px * 0.85, -hd_px * 0.90), (hw_px * 0.85, -hd_px * 0.90), (-hw_px * 0.85, 0.0),
+                        (hw_px * 0.85, 0.0), (-hw_px * 0.85, hd_px * 0.90), (hw_px * 0.85, hd_px * 0.90)]
+        for dx_p, dz_p in post_pts:
+            box(bm_sf, sh_x + dx_p, 1.14, sh_z + dz_p, 0.13, 0.13, 2.28, 8)
+            box(bm_sf, sh_x + dx_p, 0.06, sh_z + dz_p, 0.24, 0.24, 0.12, 0)
     # Rooftop Solar Water Heater Tanks on Dorms B3-B8
     for rz_d in (290.0, 405.0, 515.0, 625.0, 735.0, 845.0):
         for rx_o in (-26.0, 0.0, 26.0):
@@ -1099,34 +1145,34 @@ def add_v5_san_andreas_precision(detail_col):
     bm_sf.to_mesh(m_sf)
     bm_sf.free()
     o_sf = bpy.data.objects.new('Campus_StreetFurniture', m_sf)
-    for m in (mat_concrete, mat_gazebo_roof, mat_bin_blue, mat_bin_green, mat_red_frame, mat_solar_tank, mat_solar_tube):
+    for m in (mat_concrete, mat_gazebo_roof, mat_bin_blue, mat_bin_green, mat_red_frame, mat_solar_tank, mat_solar_tube, mat_shed_roof, mat_shed_frame):
         o_sf.data.materials.append(m)
     detail_col.objects.link(o_sf)
 
-    # 4. Campus_TuckShop & Illuminated Vending / Bulletin Props
+    # 4. Campus_TuckShop & Illuminated Vending Props
     bm_tk = bmesh.new()
     # Dining Hall Tuck Shop Pavilion (px 506, pz 356)
     box(bm_tk, 506.0, 0.18, 356.0, 7.6, 5.0, 0.34, 0)     # Deck
     box(bm_tk, 506.0, 1.55, 351.0, 7.2, 1.2, 2.6, 2)      # Back counter booth
     box(bm_tk, 506.0, 0.85, 354.5, 7.0, 0.75, 1.05, 1)    # Service counter
     box(bm_tk, 506.0, 3.05, 355.5, 7.8, 5.4, 0.18, 1)     # Blue/White roof canopy
-    # 6 Vending Machine housings across campus
+    # 6 Vending Machine housings across campus (WS 1F machine moved clear of lift at 522.25 to 534.5, 791.0, seated flush on COURT_Y)
     vend_spots = [
-        (522.0, 790.0, 0.0), (1046.0, 801.0, 0.0), (500.0, 356.0, 90.0),
-        (736.0, 668.0, 0.0), (827.0, 668.0, 0.0), (1325.0, 838.0, 90.0),
+        (534.5, 791.0, 0.0, 1.03), (1046.0, 801.0, 0.0, 1.05), (500.0, 356.0, 90.0, 1.05),
+        (736.0, 668.0, 0.0, 1.05), (827.0, 668.0, 0.0, 1.05), (1325.0, 838.0, 90.0, 1.05),
     ]
-    for vx, vz, vyaw in vend_spots:
-        box(bm_tk, vx, 1.05, vz, 1.15, 0.85, 2.05, 3, rot_z=vyaw)
-        make_textured_plane(f'Vending_Front_{int(vx)}_{int(vz)}', signs / 'sign_vending.png',
-                            vx + (0.45 if vyaw != 0 else 0.0), 1.05, vz + (0.0 if vyaw != 0 else 0.46),
-                            1.04, 1.88, vyaw, detail_col, emissive=0.55, height_is_meters=True)
-    # 4 Campus Bulletin Boards
-    for bidx, (bx_b, bz_b, byaw) in enumerate([(702.0, 840.0, 90.0), (861.0, 840.0, -90.0), (528.0, 796.0, 0.0), (1040.0, 808.0, 0.0)]):
-        box(bm_tk, bx_b, 1.35, bz_b, 3.6, 0.24, 2.0, 4, rot_z=byaw)
-        make_textured_plane(f'Bulletin_Face_{bidx}', signs / 'sign_bulletin.png',
-                            bx_b + (0.14 if byaw == 90.0 else (-0.14 if byaw == -90.0 else 0.0)),
-                            1.42, bz_b + (0.15 if byaw == 0.0 else 0.0),
-                            3.35, 1.75, byaw, detail_col, emissive=0.18, height_is_meters=True)
+    vend_front_off_px = 0.445 / M_PER_PX
+    for vx, vz, vyaw, vh in vend_spots:
+        box(bm_tk, vx, vh, vz, 1.15, 0.85, 2.05, 3, rot_z=vyaw)
+        v_rad = math.radians(vyaw)
+        make_textured_plane(
+            f'Vending_Front_{int(vx)}_{int(vz)}',
+            signs / 'sign_vending.png',
+            vx + math.sin(v_rad) * vend_front_off_px,
+            vh,
+            vz + math.cos(v_rad) * vend_front_off_px,
+            1.04, 1.88, vyaw, detail_col, emissive=0.55, height_is_meters=True,
+        )
 
     m_tk = bpy.data.meshes.new('Campus_TuckShop')
     bm_tk.to_mesh(m_tk)
@@ -1144,7 +1190,7 @@ def bake_architectural_ao(scene):
     """Ray-cast hemisphere AO onto vertex color attribute 'Col' across campus architecture (zero runtime overhead in Godot!)."""
     static_objs = []
     bm_world = bmesh.new()
-    skip_prefixes = ('Sign_', 'Banner_', 'Board_', 'Mural_', 'Lantern_', 'Campus_Bunting', 'Door_', 'Vending_Front_', 'Bulletin_Face_')
+    skip_prefixes = ('Sign_', 'Banner_', 'Board_', 'Mural_', 'Lantern_', 'Campus_Bunting', 'Door_', 'Vending_Front_', 'Bulletin_Face_', 'Classroom', 'Lobby_Interior')
     for ob in list(scene.objects):
         if ob.type != 'MESH' or not ob.data.polygons:
             continue
@@ -1200,14 +1246,15 @@ def bake_architectural_ao(scene):
             t1 = n.cross(up_ref).normalized()
             t2 = n.cross(t1).normalized()
 
-            hits = 0
+            occ = 0.0
             orig = w_co + n * 0.08
             for rd_local in rays:
                 rd = (t1 * rd_local.x + t2 * rd_local.y + n * rd_local.z).normalized()
-                loc, _, _, _ = bvh.ray_cast(orig, rd, 11.0)
+                loc, _, _, dist = bvh.ray_cast(orig, rd, 11.0)
                 if loc is not None:
-                    hits += 1
-            ao = max(0.38, min(1.0, 1.0 - 0.62 * (hits / float(len(rays)))))
+                    # Strengthen tight contact AO at wall bases, column feet, and window reveals
+                    occ += 1.35 if dist < 1.8 else (1.0 if dist < 5.5 else 0.55)
+            ao = max(0.28, min(1.0, 1.0 - 0.68 * (occ / float(len(rays)))))
             v_ao[v.index] = ao
         baked_verts += len(mesh.vertices)
 
@@ -1797,8 +1844,8 @@ def main():
     sun, world_bg = setup_overcast_cycles_world(scene)
 
     # Bake ray-traced hemisphere AO baseline + Cycles Full-RGB GI + 1024x1024 Interior COMBINED lightmaps
-    if not TEST_BUILD:
-        bake_architectural_ao(scene)
+    # Always run bake_architectural_ao (even in TEST_BUILD) so mobile/compatibility modes preserve grounded contact AO.
+    bake_architectural_ao(scene)
     restore_interiors = bake_cycles_gi_and_interiors(scene)
 
     # Add lightweight perimeter geometry after the campus light bake. Foliage

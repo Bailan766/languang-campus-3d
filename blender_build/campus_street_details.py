@@ -245,10 +245,9 @@ def _notices(batch, steel, green, dark, plane, signs, detail_col):
         plane(f'Bulletin_Face_{i}', signs / 'sign_bulletin.png', x + batch.s*0.054*metre_px,
               ground + 1.38, z + batch.c*0.054*metre_px, 3.41, 1.55, yaw, detail_col,
               emissive=0.18, height_is_meters=True)
-        if i < 2:
-            plane(f'Bulletin_Face_Back_{i}', signs / 'sign_bulletin.png', x - batch.s*0.054*metre_px,
-                  ground + 1.38, z - batch.c*0.054*metre_px, 3.41, 1.55, yaw + 180, detail_col,
-                  emissive=0.08, height_is_meters=True)
+        plane(f'Bulletin_Face_Back_{i}', signs / 'sign_bulletin.png', x - batch.s*0.054*metre_px,
+              ground + 1.38, z - batch.c*0.054*metre_px, 3.41, 1.55, yaw + 180, detail_col,
+              emissive=0.08, height_is_meters=True)
 
 
 def _scooter(batch, paint, rubber, steel, red, white):

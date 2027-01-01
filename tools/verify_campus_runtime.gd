@@ -124,13 +124,19 @@ func _validate_world() -> String:
 			continue
 		missing.erase(str(mi.name))
 		for i in mi.mesh.get_surface_count():
-			var finish := mi.get_active_material(i) as ShaderMaterial
+			var raw_mat := mi.get_active_material(i)
+			var finish := raw_mat as ShaderMaterial
 			if finish and finish.shader == game.classroom_finish:
 				baked = finish.get_shader_parameter("irradiance") is Texture2D and finish.get_shader_parameter("grain") is Texture2D
 				if not baked:
 					return "Missing teaching shell textures"
 				report.finished_shells = int(report.get("finished_shells", 0)) + 1
-			var mat := mi.get_active_material(i) as BaseMaterial3D
+			elif finish and ((game.facade_pane_shader != null and finish.shader == game.facade_pane_shader) or finish.resource_name.begins_with("Mat_FacadePane")):
+				var raw_alpha = finish.get_shader_parameter("base_alpha")
+				if raw_alpha != null and (float(raw_alpha) <= 0.0 or float(raw_alpha) >= 1.0):
+					return "Opaque teaching-wing glass shader"
+				panes += 1
+			var mat := raw_mat as BaseMaterial3D
 			if mat and mat.resource_name.begins_with("Mat_FacadePane"):
 				if mat.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED or mat.albedo_color.a >= 1.0:
 					return "Opaque teaching-wing glass"
@@ -313,6 +319,9 @@ func _details() -> bool:
 	_pose(455, 855, 455, 775, 0.23)
 	if not await _view("west_facade"):
 		return false
+	_pose(725, 725, 755, 655, 0.16)
+	if not await _view("main_facade_detail"):
+		return false
 	_pose(1538, 1113, 1518, 1100, -0.29)
 	if not await _view("gate_blossom"):
 		return false
@@ -324,6 +333,9 @@ func _details() -> bool:
 		return false
 	game._apply_lighting(2)
 	if not await _view("horizon_sunset"):
+		return false
+	_pose(940, 1106, 1380, 1080, 0.04)
+	if not await _view("avenue_dusk_district"):
 		return false
 	game._apply_lighting(0)
 	_pose(390, 832, 387, 845, -0.2)
@@ -393,6 +405,9 @@ func _tour() -> bool:
 				return false
 			game._apply_lighting(2)
 			if not await _view("plaza_sunset"):
+				return false
+			_pose(746, 745, 784, 658, 0.11)
+			if not await _view("plaza_dusk_hero"):
 				return false
 			game._apply_lighting(0)
 			game.hud.visible = true

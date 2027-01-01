@@ -264,6 +264,10 @@ def make_languang_winter_uniform(path: Path, is_boy: bool = False) -> None:
     v = 1.0 - (yy / h)
     weave = (np.sin(u * math.pi * 320.0) * np.sin(v * math.pi * 320.0)) * 3.5
 
+    def aa_step(edge: np.ndarray, width: float = 0.0032) -> np.ndarray:
+        t = _clamp01(edge / width + 0.5)
+        return t * t * (3.0 - 2.0 * t)
+
     r = np.full((h, w), 28.0, dtype=np.float32) + weave
     g = np.full((h, w), 39.0, dtype=np.float32) + weave
     b = np.full((h, w), 59.0, dtype=np.float32) + weave
@@ -271,44 +275,48 @@ def make_languang_winter_uniform(path: Path, is_boy: bool = False) -> None:
     du_sym = np.minimum(np.abs(u - 0.50), np.minimum(u, 1.0 - u))
     apex = 0.50 if is_boy else 0.54
     v_line = apex + 0.31 * _clamp01(du_sym / 0.24)
-    in_white_yoke = (v >= v_line) & (v <= 0.90)
+    white_cov = aa_step(v - v_line, 0.0038) * aa_step(0.90 - v, 0.0030)
     v_yellow_lo = 0.80 + 0.04 * (du_sym / 0.25)
-    in_yellow = (v >= v_yellow_lo) & (v <= 0.91) & (du_sym >= 0.140)
+    yellow_cov = aa_step(v - v_yellow_lo, 0.0035) * aa_step(0.91 - v, 0.0030) * aa_step(du_sym - 0.140, 0.0035)
 
-    r = np.where(in_white_yoke, 238.0 + weave * 0.5, r)
-    g = np.where(in_white_yoke, 240.0 + weave * 0.5, g)
-    b = np.where(in_white_yoke, 244.0 + weave * 0.5, b)
-    r = np.where(in_yellow, 236.0 + weave * 0.4, r)
-    g = np.where(in_yellow, 192.0 + weave * 0.4, g)
-    b = np.where(in_yellow, 54.0 + weave * 0.4, b)
+    r = r * (1.0 - white_cov) + (236.0 + weave * 0.5) * white_cov
+    g = g * (1.0 - white_cov) + (238.0 + weave * 0.5) * white_cov
+    b = b * (1.0 - white_cov) + (242.0 + weave * 0.5) * white_cov
 
-    in_collar = v > 0.90
-    r = np.where(in_collar, 22.0 + weave * 0.4, r)
-    g = np.where(in_collar, 29.0 + weave * 0.4, g)
-    b = np.where(in_collar, 44.0 + weave * 0.4, b)
+    r = r * (1.0 - yellow_cov) + (234.0 + weave * 0.4) * yellow_cov
+    g = g * (1.0 - yellow_cov) + (190.0 + weave * 0.4) * yellow_cov
+    b = b * (1.0 - yellow_cov) + (54.0 + weave * 0.4) * yellow_cov
 
-    piping = np.abs(v - v_line) < 0.009
-    r = np.where(piping, 18.0, r)
-    g = np.where(piping, 24.0, g)
-    b = np.where(piping, 38.0, b)
+    collar_cov = aa_step(v - 0.90, 0.0032)
+    r = r * (1.0 - collar_cov) + (22.0 + weave * 0.4) * collar_cov
+    g = g * (1.0 - collar_cov) + (29.0 + weave * 0.4) * collar_cov
+    b = b * (1.0 - collar_cov) + (44.0 + weave * 0.4) * collar_cov
 
-    zip_track = (np.abs(u - 0.50) < 0.009) & (v < 0.92)
-    r = np.where(zip_track, 188.0, r)
-    g = np.where(zip_track, 194.0, g)
-    b = np.where(zip_track, 202.0, b)
+    # Soft anti-aliased navy piping along the V-chevron seam
+    piping_cov = np.exp(-((v - v_line) / 0.0052) ** 2) * 0.88
+    r = r * (1.0 - piping_cov) + 18.0 * piping_cov
+    g = g * (1.0 - piping_cov) + 24.0 * piping_cov
+    b = b * (1.0 - piping_cov) + 38.0 * piping_cov
 
-    hem = v < 0.075
-    r = np.where(hem, 20.0 + weave, r)
-    g = np.where(hem, 28.0 + weave, g)
-    b = np.where(hem, 44.0 + weave, b)
+    zip_cov = aa_step(0.0085 - np.abs(u - 0.50), 0.0024) * aa_step(0.92 - v, 0.0028)
+    r = r * (1.0 - zip_cov) + 186.0 * zip_cov
+    g = g * (1.0 - zip_cov) + 192.0 * zip_cov
+    b = b * (1.0 - zip_cov) + 200.0 * zip_cov
 
-    rgb = np.stack([r, g, b], axis=-1).clip(0, 255).astype(np.uint8)
-    # Local bunching at the ribbed waistband and tension below the shoulders.
-    ripple = np.sin(55*v+3.6*np.sin(18*u)+.8*np.sin(35*u))
-    creases = np.exp(-((v-.19)/.14)**2)+.55*np.exp(-((v-.64)/.19)**2)
-    relief = 1.0 + (.13*ripple-.06*np.cos(113*v+15*u))*creases
-    rgb = np.clip(rgb*relief[...,None]*.84, 0, 217).astype(np.uint8)
-    img = Image.fromarray(rgb, "RGB")
+    hem_cov = aa_step(0.075 - v, 0.0032)
+    r = r * (1.0 - hem_cov) + (20.0 + weave) * hem_cov
+    g = g * (1.0 - hem_cov) + (28.0 + weave) * hem_cov
+    b = b * (1.0 - hem_cov) + (44.0 + weave) * hem_cov
+
+    rgb = np.stack([r, g, b], axis=-1).astype(np.float32)
+    # Local bunching at the ribbed waistband, seam shadow along the V-yoke, and soft draped back/shoulder folds
+    ripple = np.sin(55 * v + 3.6 * np.sin(18 * u) + 0.8 * np.sin(35 * u))
+    creases = np.exp(-((v - 0.19) / 0.14) ** 2) + 0.55 * np.exp(-((v - 0.64) / 0.19) ** 2)
+    drape = np.sin(u * math.tau * 7.0 + 1.3 * np.sin(v * 9.0)) * np.exp(-((v - 0.48) / 0.28) ** 2)
+    seam_sh = 1.0 - 0.07 * np.exp(-((v - v_line) / 0.011) ** 2)
+    relief = (1.0 + (0.12 * ripple - 0.05 * np.cos(113 * v + 15 * u)) * creases + 0.045 * drape) * seam_sh
+    rgb = np.clip(rgb * relief[..., None] * 0.84, 0, 217).astype(np.uint8)
+    img = Image.fromarray(rgb, "RGB").filter(ImageFilter.GaussianBlur(radius=0.4))
     draw = ImageDraw.Draw(img, "RGBA")
     cx, cy = 0.578 * w, (1.0 - 0.695) * h
     draw.ellipse([cx - 24, cy - 24, cx + 24, cy + 24], fill=(28, 42, 74, 255), outline=(218, 180, 74, 255), width=3)
