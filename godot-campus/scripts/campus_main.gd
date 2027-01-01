@@ -389,7 +389,8 @@ func _summary() -> String:
 
 
 func _refresh_book() -> void:
-	gta_menu.set_journal({"mission":missions.mission_id,"summary":_summary(),"gps":missions.custom_gps_active,
+	gta_menu.set_journal({"from_title":title_screen.visible,"bounds":campus_poly,"walk_done":missions.walk_done,
+		"mission":missions.mission_id,"summary":_summary(),"gps":missions.custom_gps_active,
 		"waypoint":missions.custom_gps_target,"discoveries":interactions.get_discovered_count(),
 		"total":interactions.landmarks.size(),"places":interactions.landmarks,"save_status":journal.status,
 		"hero":player_hero.variant_idx,"companion":companion_enabled,"quality":quality_idx,"lighting":lighting_idx})
@@ -444,6 +445,7 @@ func _mark_destination(pos: Vector3) -> void:
 	missions.set_custom_gps(pos)
 	missions.active_target = pos
 	missions.has_active_target = true
+	if _session_started: journal.save(self)
 	_refresh_book()
 
 
@@ -2071,7 +2073,7 @@ func _toggle_companion() -> void:
 
 
 func _cycle_mission() -> void:
-	missions.cycle_mission(interactions.baskets_scored, interactions.landmarks, rpg)
+	_journal_action("mission",(missions.mission_id+1)%9)
 
 
 func _toggle_perspective() -> void:
@@ -2392,8 +2394,6 @@ func _process(delta: float) -> void:
 			var want_l: int = 3 if (rpg.clock_hours >= 19.5 or rpg.clock_hours < 5.5) else (2 if rpg.clock_hours >= 17.2 else 0)
 			if want_l != lighting_idx:
 				_apply_lighting(want_l)
-		if gta_menu and gta_menu.menu_open:
-			gta_menu.update_stats_text(rpg, rig.player_pos, vehicles.get_radar_points())
 		hud.update_gta_status(rpg, radio.get_station_name())
 
 	interactions.step(dt, rig.player_pos, camera, Callable(self, "_analytic_ground"))
@@ -2406,9 +2406,9 @@ func _process(delta: float) -> void:
 		prompt = "拍照模式 · %.0fmm · 景深:%s · [滚轮调焦 | [/]景深 | Z滤镜 | F12无UI截图]" % [
 			rig.photo_focal_mm, "开" if rig.photo_dof_enabled else "关"
 		]
-	elif not teaching.near_lift(_world_to_px(rig.player_pos.x, rig.player_pos.z)).is_empty() and not vehicles.is_driving():
+	elif not teaching.near_lift(_world_to_px(rig.player_pos.x, rig.player_pos.z)).is_empty() and not vehicles.is_driving() and near_v < 0:
 		prompt = "[E] 换楼层 · 教室索引"
-	elif not vc_prompt.is_empty() and not vehicles.is_driving():
+	elif not vc_prompt.is_empty() and not vehicles.is_driving() and near_v < 0:
 		prompt = vc_prompt
 	elif near_v >= 0:
 		prompt = "[交互] 驾驶 %s" % str(vehicles.VEHICLE_SPECS[near_v]["name"])
@@ -2421,7 +2421,7 @@ func _process(delta: float) -> void:
 		_last_summary = tracking
 		hud.set_mission_summary(tracking)
 
-	var has_extra_prompt: bool = not prompt.is_empty() and rig.app_mode == "walk"
+	var has_extra_prompt: bool = not prompt.is_empty() and rig.app_mode == "walk" and not prompt.begins_with("南侧球场")
 	touch_hud.update_state(vehicles.is_driving(), vehicles.get_active_vehicle_name(), vehicles.get_speed_kmh(), near_v >= 0, interactions.ball_held, has_extra_prompt, vehicles.get_gear_label(), vehicles.rpm_ratio)
 
 	hud.set_activity_controls(vehicles.is_driving() or missions.mission_id > 0 or rig.app_mode == "aerial" or rpg.wanted_stars > 0 or layout_editor.editor_open)

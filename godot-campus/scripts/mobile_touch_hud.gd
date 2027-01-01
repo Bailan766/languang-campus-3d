@@ -159,6 +159,7 @@ func _build_speedometer(theme: Theme) -> void:
 			vehicle_cam_pressed.emit()
 	)
 	add_child(speed_panel)
+	speed_panel.add_to_group("campus_speedometer")
 	var stack := VBoxContainer.new()
 	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stack.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -222,9 +223,10 @@ func get_layout_descriptors(vp_sz: Vector2) -> Array:
 		var spec: Dictionary = _base_specs[bid]
 		var offset: Vector2 = spec.off
 		# The alternate bank is editable without placing pedal proxies on top of walking buttons.
+		var center := _corner_pos(offset, safe)
 		if str(bid).begins_with("pedal_") or str(bid).begins_with("steer_"):
-			offset.y -= 364
-		out.append({"id": bid, "label": labels[bid], "default_pos": _corner_pos(offset, safe), "default_size": spec.sz * ui_scale})
+			center.y = maxf(260, center.y - 398 * ui_scale)
+		out.append({"id": bid, "label": labels[bid], "default_pos": center, "default_size": spec.sz * ui_scale})
 	return out
 
 
@@ -257,10 +259,16 @@ func _layout() -> void:
 	speed_panel.size = Vector2(344, 106)
 	speed_panel.position = Vector2(vp.x * 0.5 - speed_panel.size.x * 0.5, _bounds.end.y - speed_panel.size.y - 8)
 	var reserved: Array[Rect2] = []
+	# Keep custom touch banks away from the map and the three persistent menu buttons.
+	for node in get_tree().get_nodes_in_group("campus_hud_target"):
+		if node is Control and node.has_meta("reserved_for_hud"):
+			reserved.append(node.get_global_rect())
 	if _is_driving_cache:
 		reserved.append(speed_panel.get_rect())
 	if not _pedals_active:
-		reserved.append(Rect2(joy_center - Vector2.ONE * joy_radius, Vector2.ONE * joy_radius * 2))
+		var joy_size := Vector2.ONE * (joy_radius * 2)
+		joy_center = _available_center(joy_center, joy_size, reserved)
+		reserved.append(Rect2(joy_center - joy_size * 0.5, joy_size))
 	# Pedals take priority; move the four auxiliary keys out of the pedal zone only when needed.
 	var order := ["steer_left", "steer_right", "pedal_gas", "pedal_brake", "btn_interact", "btn_jump", "btn_nitro", "btn_cam"]
 	for bid in order:
@@ -295,28 +303,35 @@ func _layout() -> void:
 
 
 func _available_center(initial: Vector2, sz: Vector2, occupied: Array[Rect2]) -> Vector2:
-	var options: Array[Vector2] = [initial]
+	var xs: Array[float] = [initial.x]
+	var ys: Array[float] = [initial.y]
 	var nearest := initial
 	var best := INF
 	for area in occupied:
 		var gap := area.grow(14)
-		for x in [gap.position.x - sz.x * 0.5, gap.end.x + sz.x * 0.5]:
-			options.append(Vector2(x, initial.y))
-		for y in [gap.position.y - sz.y * 0.5, gap.end.y + sz.y * 0.5]:
-			options.append(Vector2(initial.x, y))
-	for option in options:
-		var rect := Rect2(option - sz * 0.5, sz)
-		if not _bounds.encloses(rect):
-			continue
-		var clear := true
-		for area in occupied:
-			if area.grow(10).intersects(rect):
-				clear = false
-				break
-		var dist := option.distance_squared_to(initial)
-		if clear and dist < best:
-			nearest = option
-			best = dist
+		xs.append(gap.position.x - sz.x * 0.5)
+		xs.append(gap.end.x + sz.x * 0.5)
+		ys.append(gap.position.y - sz.y * 0.5)
+		ys.append(gap.end.y + sz.y * 0.5)
+	for x in xs:
+		for y in ys:
+			var option := Vector2(x, y)
+			var dist := option.distance_squared_to(initial)
+			if dist >= best:
+				continue
+			var rect := Rect2(option - sz * 0.5, sz)
+			if not _bounds.encloses(rect):
+				continue
+			var clear := true
+			for area in occupied:
+				if area.grow(10).intersects(rect):
+					clear = false
+					break
+			if clear:
+				nearest = option
+				best = dist
+				if is_zero_approx(dist):
+					return initial
 	return nearest
 
 
@@ -429,7 +444,11 @@ func _is_over_button(pos: Vector2) -> bool:
 
 
 func _input(event: InputEvent) -> void:
-	if not active_enabled or _modal or not visible:
+	if not active_enabled or _modal:
+		return
+	if not visible:
+		# A capture may hide this layer between the press and release events.
+		_reset_input()
 		return
 	if event is InputEventScreenTouch:
 		if event.pressed and not event.canceled:
@@ -438,7 +457,7 @@ func _input(event: InputEvent) -> void:
 			_end_touch(event.index)
 	elif event is InputEventScreenDrag:
 		_drag_touch(event.index, event.position, event.relative)
-	elif event.device != InputEvent.DEVICE_ID_EMULATION:
+	elif event.device != -1:
 		# F4 desktop touch preview uses a real mouse, not Android's emulated mouse events.
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:

@@ -69,7 +69,7 @@ func is_action_pressed(action_id: String) -> bool:
 
 func match_event_action(event_keycode: int) -> String:
 	for aid in key_map.keys():
-		if int(key_map[aid]) == event_keycode:
+		if event_keycode != KEY_NONE and int(key_map[aid]) == event_keycode:
 			return str(aid)
 	return ""
 
@@ -124,7 +124,12 @@ func load_all() -> void:
 	if pc_raw is Dictionary:
 		var pd: Dictionary = pc_raw
 		for k in pd.keys():
-			key_map[str(k)] = int(pd[k])
+			if key_map.has(str(k)): key_map[str(k)] = int(pd[k])
+		# Never let a newly added default steal an existing player binding.
+		for added in ["journal","map"]:
+			if pd.has(added): continue
+			for key in pd:
+				if int(pd[key]) == get_keycode(added): key_map[added] = KEY_NONE
 	var touch_raw: Variant = root.get("touch_layout", {})
 	if touch_raw is Dictionary:
 		touch_layout = (touch_raw as Dictionary).duplicate(true)

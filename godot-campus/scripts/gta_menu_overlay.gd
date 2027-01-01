@@ -72,6 +72,7 @@ var _title: Label
 var _discoveries: Label
 var _progress: ProgressBar
 var _footer: Label
+var _back: Button
 var _save: Button
 var _home: Button
 var _exit: Button
@@ -98,6 +99,7 @@ class InteractiveCampusMap extends Control:
 	var gps_pos := Vector3.ZERO
 	var veh_pts: Array = []
 	var places: Array = []
+	var boundary := PackedVector2Array()
 	var _cursor := Vector2.ZERO
 	var _press := Vector2.ZERO
 	var _tracking := false
@@ -146,6 +148,7 @@ class InteractiveCampusMap extends Control:
 	func _gui_input(event: InputEvent) -> void:
 		# Godot sends emulated mouse events for touch. Commit only a tap, not a drag.
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			accept_event()
 			_keyboard = false
 			if event.pressed:
 				_tracking = true
@@ -153,8 +156,8 @@ class InteractiveCampusMap extends Control:
 			elif _tracking and not event.canceled and _press.distance_to(event.position) < 12.0:
 				_tracking = false
 				_pin(event.position)
+				return
 			queue_redraw()
-			accept_event()
 		elif event is InputEventMouseMotion and _tracking and event.position.distance_to(_press) >= 12.0:
 			_tracking = false
 		elif event is InputEventKey and event.pressed:
@@ -166,7 +169,9 @@ class InteractiveCampusMap extends Control:
 				KEY_DOWN: move.y = 1
 				KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 					if not event.echo and _keyboard:
+						accept_event()
 						_pin(_cursor)
+						return
 				_: return
 			if not _keyboard:
 				_cursor = _screen(gps_pos if has_gps else player_pos)
@@ -184,6 +189,12 @@ class InteractiveCampusMap extends Control:
 			var off := x * sc * 50.0
 			draw_line(Vector2(center.x + off, 0), Vector2(center.x + off, size.y), Color("c7ded6"))
 			draw_line(Vector2(0, center.y + off), Vector2(size.x, center.y + off), Color("c7ded6"))
+		if boundary.size() > 2:
+			var points := PackedVector2Array()
+			for vertex in boundary:
+				points.append(center + vertex * sc)
+			points.append(points[0])
+			draw_polyline(points, TEAL, 2, true)
 		for r in rects:
 			var box := Rect2(center + r.position * sc, r.size * sc)
 			draw_rect(box, Color("b2c6c6"))
@@ -387,7 +398,7 @@ func setup_menu(p_blocks: Dictionary, p_orig: Vector2, p_mpp: float, p_binder: I
 	_title = _text(head, "", 36)
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_button(head, "  操作帮助  ", _switch_tab.bind(6))
-	_button(head, "  返回校园   Esc  ", set_open.bind(false), 60, MINT)
+	_back = _button(head, "  返回校园   Esc  ", set_open.bind(false), 60, MINT)
 	_rule(right)
 	scroll = _scroll_area(right)
 	content_vbox = _v(scroll, 16)
@@ -437,15 +448,23 @@ func _discard_page() -> void:
 
 
 func _switch_tab(idx: int) -> void:
+	var from_title := bool(_journal.get("from_title", false))
+	if from_title and idx not in [5, 6, 7]:
+		return
 	current_tab = clampi(idx, 0, PAGES.size() - 1)
 	if not menu_open:
 		return
+	_back.text = "  返回封面   Esc  " if from_title else "  返回校园   Esc  "
+	_home.visible = not from_title
+	_save.visible = not from_title
+	_exit.visible = not from_title
 	_discard_page()
 	_reset_footer()
 	_title.text = PAGES[current_tab]
 	for i in range(tab_bar.get_child_count()):
 		var tab := tab_bar.get_child(i) as Button
 		var active := i == current_tab
+		tab.visible = not from_title or i in [5, 6, 7]
 		tab.add_theme_stylebox_override("normal", _box(MINT if active else INK, 11, 10))
 		tab.add_theme_color_override("font_color", INK if active else PAPER)
 		tab.add_theme_color_override("font_focus_color", INK if active else PAPER)
@@ -499,6 +518,10 @@ func _reset_footer() -> void:
 	_save.text = "  手动保存  "
 	_home.text = "  回到广场  "
 	_exit.text = "  返回启动画面  "
+	if bool(_journal.get("from_title", false)):
+		_save.hide()
+		_footer.text = "设置    /    Tab 切换焦点，回车确认，Esc 返回封面。"
+		return
 	_footer.text = str(_journal.get("save_status", ""))
 	if _footer.text.is_empty():
 		_footer.text = "数字 1–9 翻页    /    Tab 切换焦点    /    回车确认"
@@ -525,7 +548,7 @@ func _confirm(action: String) -> void:
 	_pending = action
 	_save.text = "  取消  "
 	if action == "title":
-		_footer.text = "要离开校园吗？如需保存，请先取消并手动保存。"
+		_footer.text = "要保存进度并返回启动画面吗？"
 		_exit.text = "  确认离开  "
 	else:
 		_footer.text = "要离开当前位置，回到主楼广场吗？"
@@ -540,11 +563,11 @@ func _build_map() -> void:
 	_refreshers.append(func() -> void:
 		var gps := bool(_journal.get("gps", false))
 		clear.disabled = not gps
-		if gps:
+		if int(_journal.get("mission", 0)) != 0:
+			status.text = "任务中    /    点击地图或选择地标导航会结束本轮任务。"
+		elif gps:
 			var delta := map_ctrl.gps_pos - _player_pos
 			status.text = "我的标记    直线距离 %d 米" % roundi(Vector2(delta.x, delta.z).length())
-			if int(_journal.get("mission", 0)) != 0:
-				status.text += "    /    任务期间优先跟随任务目标"
 		else:
 			status.text = "点击地图标记目的地，或在右侧选择地标。首次到访后可传送。"
 	)
@@ -572,6 +595,7 @@ func _refresh_map() -> void:
 	map_ctrl.has_gps = bool(_journal.get("gps", false))
 	map_ctrl.gps_pos = _journal.get("waypoint", Vector3.ZERO)
 	map_ctrl.places = _journal.get("places", [])
+	map_ctrl.boundary = _journal.get("bounds", PackedVector2Array())
 	map_ctrl.update_bounds()
 	# Keep the list and its scroll position stable when a waypoint or save status changes.
 	while _place_rows.size() < map_ctrl.places.size():
@@ -647,21 +671,28 @@ func _add_mission(index: int) -> void:
 	var name_label := _text(row, str(entry[0]), 25)
 	name_label.custom_minimum_size.x = 160
 	var desc := _text(row, str(entry[1]), 22, SLATE, true)
-	var start := _button(row, "", func() -> void:
-		var active := int(_journal.get("mission", 0))
-		journal_action.emit("mission", 0 if index == active else index)
-	, 56)
+	var start := _button(row, "", _select_mission.bind(index), 56)
 	start.custom_minimum_size.x = 172
 	_refreshers.append(func() -> void:
 		var active := int(_journal.get("mission", 0)) == index
 		number.text = "进行中" if active else "  %02d" % index
 		start.text = "取消任务" if active else "开始任务"
 		start.add_theme_stylebox_override("normal", _box(HONEY if active else PALE, 11, 10))
-		if index == 3:
+		if index == 8 and not active and bool(_journal.get("walk_done", false)):
+			start.text = "再走一次"
+			desc.text = "已走完    /    篮球场、林荫道、东南校门。"
+		elif index == 8:
+			desc.text = str(entry[1])
+		elif index == 3:
 			desc.text = "已到访 %d / %d 处，沿路标寻找剩下的地标。" % [int(_journal.get("discoveries", 0)), int(_journal.get("total", 0))]
 		elif index == 7 and _rpg:
 			desc.text = "已收集 %d / 20 枚，集齐后解锁无限氮气。" % _rpg.collected_crests.size()
 	)
+
+
+func _select_mission(index: int) -> void:
+	var active := int(_journal.get("mission", 0))
+	journal_action.emit("mission", 0 if index == active else index)
 
 
 func _build_garage() -> void:
@@ -832,7 +863,7 @@ func _set_compat(enabled: bool) -> void:
 func _build_controls() -> void:
 	var help := _v(_card(content_vbox, PALE), 6)
 	_text(help, "操作帮助", 27, TEAL)
-	_text(help, "步行时移动鼠标转动视角，走近车辆、商铺或篮球后按交互键。触屏用左侧摇杆移动，在右侧滑动转向。", 22, INK, true)
+	_text(help, "移动鼠标转动视角，按住 Alt 可以点击界面。走近车辆、商铺或篮球后按交互键。触屏用左侧摇杆移动，在右侧滑动转向。", 22, INK, true)
 	_text(help, "手帐内按 1–9 翻页，Tab 或 Shift + Tab 切换焦点，回车确认，Esc 返回。滚轮或上下滑动查看长页。", 22, INK, true)
 	_button(content_vbox, "编辑触屏布局    /    位置、大小、透明度与预设", _open_layout, 64, MINT)
 	if binder_ref == null:
@@ -881,6 +912,7 @@ func _begin_rebind(id: String) -> void:
 	if stop:
 		return
 	rebinding_action_id = id
+	_save.show()
 	_save.text = "  取消改键  "
 	_footer.text = "为「%s」按下一个新键，Esc 取消。" % _key_label(id)
 	_refresh_keys()
@@ -901,7 +933,8 @@ func _capture_key(code: int) -> void:
 	var key_name := binder_ref.get_key_name(code)
 	var other := binder_ref.match_event_action(code)
 	var shortcuts := ["menu", "map", "journal"]
-	var ui_keys := [KEY_TAB, KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_UP, KEY_DOWN, KEY_SHIFT]
+	var ui_keys := [KEY_TAB, KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_UP, KEY_DOWN, KEY_SHIFT,
+		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9]
 	var old_key := binder_ref.get_keycode(id)
 	var blocked := code in RESERVED_KEYS or (id in shortcuts and code in ui_keys)
 	blocked = blocked or (other in shortcuts and old_key in ui_keys)
@@ -949,7 +982,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if not event.pressed or event.echo or event.ctrl_pressed or event.meta_pressed or event.alt_pressed:
 		return
-	var code := event.keycode
+	var code: int = event.keycode
 	var action := binder_ref.match_event_action(code) if binder_ref else ""
 	if code == KEY_ESCAPE and not _pending.is_empty():
 		_reset_footer()
@@ -975,7 +1008,7 @@ func _input(event: InputEvent) -> void:
 func _build_settings() -> void:
 	_text(content_vbox, "触屏驾驶", 28)
 	_toggle(content_vbox, "双踏板    /    左侧转向，右侧油门和刹车", pedal_mode_enabled, _set_pedals)
-	_add_setting_slider("ui_scale", "摇杆与按键大小", 0.7, 1.6, 0.05)
+	_add_setting_slider("ui_scale", "摇杆与按键大小", 0.7, 1.5, 0.05)
 	_rule(content_vbox)
 	_text(content_vbox, "声音", 28)
 	_add_setting_slider("master_volume", "主音量", 0.0, 1.0, 0.01)

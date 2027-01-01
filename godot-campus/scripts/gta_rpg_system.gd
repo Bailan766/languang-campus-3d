@@ -212,8 +212,8 @@ func step_rpg(dt: float, actor_pos: Vector3, is_sprinting: bool, is_nitro: bool,
 			nd.visible = false
 			if not collected_crests.has(i):
 				collected_crests.append(i)
-			add_cash(100, true)
 			respect += 10
+			add_cash(100, true)
 			if collected_crests.size() >= crest_nodes.size():
 				inf_nitro_cheat = true
 				status_toast.emit("全校 20 枚黄金校徽集齐!! 解锁【永久无限氮气】!")
@@ -307,4 +307,6 @@ func load_save() -> void:
 		if cr is Array:
 			collected_crests.clear()
 			for v in cr:
-				collected_crests.append(int(v))
+				if (v is float or v is int) and int(v) >= 0 and int(v) < CREST_SPOTS_PX.size() and not collected_crests.has(int(v)):
+					collected_crests.append(int(v))
+			inf_nitro_cheat = collected_crests.size() == CREST_SPOTS_PX.size()

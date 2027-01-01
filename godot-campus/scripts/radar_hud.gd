@@ -99,6 +99,7 @@ var _quick_first: Button
 var _map_button: Button
 var _prompt_key: Label
 var _compact := false
+var _speed_panel: Control
 
 
 func setup(spawns: Array, blocks: Dictionary, origin_px: Vector2, m_per_px: float) -> void:
@@ -145,9 +146,11 @@ func setup(spawns: Array, blocks: Dictionary, origin_px: Vector2, m_per_px: floa
 	radar.add_child(_map_button)
 	_map_button.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_map_button.add_to_group("campus_hud_target")
+	_map_button.set_meta("reserved_for_hud", true)
 
 	walk_button = _button("", DARK)
 	walk_button.pressed.connect(_follow_tracker)
+	walk_button.set_meta("reserved_for_hud", true)
 	add_child(walk_button)
 	var track := HBoxContainer.new()
 	walk_button.add_child(track)
@@ -215,8 +218,13 @@ func _button(title: String, bg: Color, points := 22) -> Button:
 	b.add_theme_font_size_override("font_size", points)
 	for state in ["normal", "hover", "pressed"]:
 		var color := bg if state == "normal" else (MINT if state == "hover" else GOLD)
+		if title.is_empty() and state != "normal":
+			# These actions contain their own light-on-dark labels.
+			color = Color("25505c") if state == "hover" else Color("254262")
+		elif color == bg and state != "normal":
+			color = Color("b9ebe0")
 		b.add_theme_stylebox_override(state, _paper_box(color, 17, 0, bg == DARK))
-		var key := "font_color" if state == "normal" else "font_%s_color" % state
+		var key: String = "font_color" if state == "normal" else "font_%s_color" % state
 		b.add_theme_color_override(key, PAPER if color == DARK else INK)
 	var outline := _paper_box(Color.TRANSPARENT, 17, 0)
 	outline.border_color = GOLD if bg == DARK else INK
@@ -251,6 +259,7 @@ func _build_corner() -> void:
 	btn_menu_pill.pressed.connect(func(): menu_requested.emit())
 	for b: Button in [journal, btn_quick_pill, btn_menu_pill]:
 		b.custom_minimum_size = Vector2(122, 100) if mobile_ui else Vector2(94, 58)
+		b.set_meta("reserved_for_hud", true)
 		row.add_child(b)
 
 	_status = _panel(DARK, 15)
@@ -382,10 +391,13 @@ func toggle_quick_drawer(force_state: int = -1) -> bool:
 	quick_drawer.visible = quick_open
 	_quick_backdrop.visible = quick_open
 	if quick_open:
+		_resize_drawer(get_viewport().get_visible_rect().size)
 		if not mobile_ui:
 			_quick_first.grab_focus()
-	elif get_viewport().gui_get_focus_owner():
-		get_viewport().gui_release_focus()
+	else:
+		var focused := get_viewport().gui_get_focus_owner()
+		if focused and quick_drawer.is_ancestor_of(focused):
+			focused.release_focus()
 	_sync_display()
 	return quick_open
 
@@ -400,7 +412,10 @@ func _refresh_keys() -> void:
 
 
 func set_touch_ui(enabled: bool) -> void:
-	mobile_ui = enabled
+	if mobile_ui != enabled:
+		mobile_ui = enabled
+		_track_size.y = 82 if mobile_ui else 56
+		_resize()
 	_sync_display()
 
 
@@ -426,17 +441,17 @@ func set_activity_controls(active: bool) -> void:
 
 func _sync_display() -> void:
 	_compact = walk_mode and not activity_controls
-	var free := not _photo and not quick_open
+	var exploring := not _photo and not quick_open
 	_photo_row.visible = _photo
-	radar.visible = free
-	walk_button.visible = free
-	vc_box.visible = free
+	radar.visible = exploring
+	walk_button.visible = exploring
+	vc_box.visible = exploring
 	_status.visible = not _compact
-	fps_pill.visible = free and (not _compact or perf_visible)
-	perf_panel.visible = free and perf_visible
+	fps_pill.visible = exploring and (not walk_mode or perf_visible)
+	perf_panel.visible = exploring and perf_visible
 	sub_label.visible = not mobile_ui and not walk_mode
-	bot_bar.visible = free and (sub_label.visible or aerial_label.visible)
-	if not free:
+	bot_bar.visible = exploring and (sub_label.visible or aerial_label.visible)
+	if not exploring:
 		crosshair.hide()
 		prompt_panel.hide()
 
@@ -573,13 +588,21 @@ func _resize() -> void:
 	vc_box.position = Vector2(vp.x - _safe_right - vc_box.size.x, _safe_top)
 	_photo_row.size = _photo_row.get_combined_minimum_size()
 	_photo_row.position = Vector2(vp.x - _safe_right - _photo_row.size.x, (vp.y - _photo_row.size.y) * 0.5)
-	quick_drawer.size = quick_drawer.get_combined_minimum_size()
-	quick_drawer.position = Vector2(vp.x - _safe_right - quick_drawer.size.x, (vp.y - quick_drawer.size.y) * 0.5)
+	_resize_drawer(vp)
+	prompt_panel.position = Vector2((vp.x - prompt_panel.size.x) * 0.5, vp.y - _safe_bottom - 192)
 	toast_panel.size = Vector2(minf(740, vp.x * 0.39), 58)
 	toast_panel.position = Vector2((vp.x - toast_panel.size.x) * 0.5, _safe_top)
 	bot_bar.size = Vector2(550, 46)
 	bot_bar.position = Vector2((vp.x - bot_bar.size.x) * 0.5, vp.y - _safe_bottom - 50)
 	apply_custom_layout(_layout, vp)
+
+
+func _resize_drawer(vp: Vector2) -> void:
+	quick_drawer.size = quick_drawer.get_combined_minimum_size()
+	var room := vp.y - _safe_top - _safe_bottom
+	var fit := minf(1.0, room / maxf(1.0, quick_drawer.size.y))
+	quick_drawer.scale = Vector2.ONE * fit
+	quick_drawer.position = Vector2(vp.x - _safe_right - quick_drawer.size.x * fit, _safe_top + (room - quick_drawer.size.y * fit) * 0.5)
 
 
 func get_layout_descriptors(_vp_sz: Vector2) -> Array:
@@ -612,11 +635,17 @@ func apply_custom_layout(layout: Dictionary, vp_sz: Vector2) -> void:
 			if target.get_rect().intersects(radar.get_rect().grow(10)):
 				target.position.x = radar.get_rect().end.x + 12 if radar.get_rect().end.x + 12 + sz.x < vp_sz.x - _safe_right else radar.position.x - sz.x - 12
 	_position_tracker(vp_sz)
+
+
+func _place_perf_panel(vp_sz: Vector2) -> void:
 	perf_panel.size = Vector2(400, 220)
 	var below := fps_pill.get_rect().end.y + 12
 	if below + perf_panel.size.y > vp_sz.y - _safe_bottom:
 		below = fps_pill.position.y - perf_panel.size.y - 12
 	perf_panel.position = Vector2(clampf(fps_pill.position.x, _safe_left, vp_sz.x - _safe_right - perf_panel.size.x), below)
+	if perf_panel.get_rect().intersects(walk_button.get_rect().grow(8)):
+		var room_below := walk_button.get_rect().end.y + 12
+		perf_panel.position.y = room_below if room_below + perf_panel.size.y < vp_sz.y - _safe_bottom else walk_button.position.y - perf_panel.size.y - 12
 
 
 func _position_tracker(vp: Vector2) -> void:
@@ -627,7 +656,10 @@ func _position_tracker(vp: Vector2) -> void:
 		y = radar.position.y - _track_size.y - 12
 	walk_button.position = Vector2(x, y)
 	if fps_pill.get_rect().grow(8).intersects(walk_button.get_rect()):
-		fps_pill.position.y = radar.position.y
+		var right := radar.get_rect().end.x + 12
+		var left := radar.position.x - fps_pill.size.x - 12
+		fps_pill.position = Vector2(right if right + fps_pill.size.x <= vp.x - _safe_right else left, radar.position.y)
+	_place_perf_panel(vp)
 
 
 func _set_prompt(text: String) -> void:
@@ -655,7 +687,10 @@ func update_hud(dt: float, _telemetry: String, prompt_text: String, player_pos: 
 		landmarks: Array, discovered_cnt: int, show_crosshair: bool, perf: Dictionary = {},
 		veh_pts: Array = [], has_m_target: bool = false, m_target: Vector3 = Vector3.ZERO, extra_markers: Array = []) -> void:
 	crosshair.visible = show_crosshair and not quick_open and not _photo
-	bot_bar.visible = not _photo and not quick_open and (aerial_label.visible or sub_label.visible)
+	if not is_instance_valid(_speed_panel):
+		_speed_panel = get_tree().get_first_node_in_group("campus_speedometer") as Control
+	var driving := _speed_panel != null and _speed_panel.is_visible_in_tree()
+	bot_bar.visible = not driving and not _photo and not quick_open and (aerial_label.visible or sub_label.visible)
 	_set_prompt(prompt_text)
 	if toast_timer > 0.0:
 		toast_timer = maxf(0.0, toast_timer - dt)
@@ -793,7 +828,10 @@ class RadarMapControl extends Control:
 			if point.length() < radius - 6:
 				var tint := Color("aa506d") if marker["kind"] == "spray" else (Color("bb7423") if marker["kind"] == "prop_owned" else Color("107361"))
 				draw_circle(center + point, 4.0, tint, true, -1, true)
+		var target := center + _offset(m_pos, zoom).limit_length(radius - 10.0)
 		var north := center + Vector2(0, -radius + 10)
+		if has_m and target.distance_to(north) < 24:
+			north.x += 25.0 if target.x <= center.x else -25.0
 		draw_circle(north, 12.0, INK, true, -1, true)
 		draw_string(font, north + Vector2(-12, 6), "N", HORIZONTAL_ALIGNMENT_CENTER, 24, 15, PAPER)
 		var badge := Vector2(100.0, 26.0)
@@ -803,8 +841,10 @@ class RadarMapControl extends Control:
 			draw_circle(caption + Vector2(side * 39, 0), 13, INK, true, -1, true)
 		draw_string(font, caption + Vector2(-50, 6), "地图 %d/%d" % [disc_cnt, lm_list.size()], HORIZONTAL_ALIGNMENT_CENTER, badge.x, 16, PAPER)
 		if has_m:
-			var target := center + _offset(m_pos, zoom).limit_length(radius - 9.0)
-			draw_dashed_line(center, target, INK, 3, 6)
+			if absf(target.x - caption.x) < 60 and target.y > caption.y - 24:
+				target.y = caption.y - 24
+			if target.distance_to(center) > 1.0:
+				draw_dashed_line(center, target, INK, 3, 6)
 			var diamond := PackedVector2Array([target + Vector2.UP * 10, target + Vector2.RIGHT * 9, target + Vector2.DOWN * 10, target + Vector2.LEFT * 9])
 			draw_colored_polygon(diamond, GOLD)
 			diamond.append(diamond[0])
