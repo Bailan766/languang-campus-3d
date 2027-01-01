@@ -414,7 +414,7 @@ func _build_quick_drawer(glass_sb: StyleBoxFlat) -> void:
 		["photo",       "专业拍照模式"],
 		["aerial",      "5143帧航拍卷帘"],
 		["edit_layout", "拖拽自定义键位"],
-		["tp_classroom", "直达101光追教室"],
+		["tp_classroom", "教室索引 · 换楼层"],
 		["tp_lobby",    "直达主楼光追大厅"],
 		["flip_car",    "车辆回正防卡死"],
 	]
@@ -439,7 +439,7 @@ func _build_quick_drawer(glass_sb: StyleBoxFlat) -> void:
 
 func refresh_season(autumn: bool) -> void:
 	stop_season = "金秋" if autumn else "盛夏"
-	var hint := "下一站 ›" if mobile_ui else "F6 下一站  ·  F7 界面"
+	var hint := "下一站 ›" if mobile_ui else "F6 下一站  ·  F8 教室"
 	walk_button.text = "%s    /    %s      %s" % [stop_season, stop_text, hint]
 
 

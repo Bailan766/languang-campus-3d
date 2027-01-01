@@ -27,6 +27,7 @@ var origin_px := Vector2(781.5, 655.0)
 var m_per_px: float = 0.3208364643913673
 var uniform_scale: float = 1.0694548813045577
 
+var teaching := preload("res://scripts/teaching_wings.gd").new()
 var colliders: Array[Dictionary] = []
 var campus_poly: PackedVector2Array = PackedVector2Array()
 
@@ -105,6 +106,8 @@ func _ready() -> void:
 		float(user_settings["sfx_volume"]))
 	_load_json_data()
 	_build_colliders()
+	teaching.metres = m_per_px
+	teaching.configure(self, _read_json("res://data/teaching.json", {}))
 
 	pbr_shader = load("res://shaders/campus_pbr_wet.gdshader")
 	foliage_shader = load("res://shaders/foliage_wind.gdshader")
@@ -153,6 +156,8 @@ func _ready() -> void:
 	interactions = CampusInteractions.new()
 	add_child(interactions)
 	interactions.setup(campus_root, SPAWNS, origin_px, m_per_px, uniform_scale, audio)
+	if campus_root:
+		teaching.register_doors(campus_root, interactions)
 
 	vehicles = VehicleSystem.new()
 	add_child(vehicles)
@@ -224,6 +229,7 @@ func _ready() -> void:
 	hud.spawn_selected.connect(func(idx: int): _teleport_to(idx))
 	hud.menu_requested.connect(Callable(self, "_toggle_gta_menu"))
 	hud.quick_action_triggered.connect(Callable(self, "_handle_quick_action"))
+	teaching.build_directory(self)
 	interactions.discovery_updated.connect(func(_c: int, _t: int, msg: String) -> void:
 		hud.show_toast(msg)
 		if rpg: rpg.add_cash(50, true)
@@ -376,15 +382,8 @@ func _build_colliders() -> void:
 		var b := float(rc[2])
 		var f := float(rc[3])
 		var h := float(blk["height"])
-		if key == "WS":
-			# The west wing is solid except for the carved ground-floor classroom.
-			_add_px_collider(l, 480.85, b, f, h)
-			_add_px_collider(511.15, r, b, f, h)
-			_add_px_collider(480.85, 511.15, b, 760.6, h)
-			_add_px_collider(480.85, 503, 784.95, 787, h)
-			_add_px_collider(509, 511.15, 784.95, 787, h)
-			_add_px_collider(484, 485.6, 772.8, 776.2, 1.08)
-			continue
+		if String(blk.get("group", "")) in ["W", "E"]:
+			continue # Classroom walls and lift cores come from the shared plan.
 		if String(blk.get("group", "")) == "L":
 			var along := (f - b) > (r - l)
 			var span := maxf(r - l, f - b)
@@ -437,8 +436,8 @@ func _setup_environment() -> void:
 	env_res.ssr_max_steps = 36
 	env_res.glow_enabled = not is_mobile
 	env_res.glow_intensity = 0.42
-	env_res.glow_bloom = 0.12
-	env_res.glow_hdr_threshold = 0.96
+	env_res.glow_bloom = 0.035
+	env_res.glow_hdr_threshold = 1.22
 	env_res.volumetric_fog_enabled = false
 	env_res.volumetric_fog_density = 0.0018
 	env_res.volumetric_fog_length = 380.0
@@ -456,7 +455,9 @@ func _setup_environment() -> void:
 	sun.directional_shadow_max_distance = 165.0 if is_mobile else 220.0
 	sun.directional_shadow_blend_splits = not is_mobile
 	sun.shadow_bias = 0.03
-	sun.shadow_normal_bias = 1.15
+	sun.shadow_normal_bias = 0.82
+	sun.shadow_opacity = 0.85
+	sun.shadow_blur = 1.28
 	add_child(sun)
 
 
@@ -553,8 +554,8 @@ func _load_campus_and_trees() -> void:
 		buckets[key].append([i, td])
 
 	var palette := [
-		Color(0.64, 0.78, 0.62), Color(0.51, 0.65, 0.57),
-		Color(0.83, 0.86, 0.57), Color(0.64, 0.68, 0.54),
+		Color(0.87, 0.96, 0.81), Color(0.73, 0.85, 0.76),
+		Color(1.0, 0.95, 0.72), Color(0.84, 0.89, 0.76),
 	]
 	for key in buckets.keys():
 		var entries: Array = buckets[key]
@@ -692,6 +693,23 @@ func _force_campus_visibility(node: Node) -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		mi.visible = true
+		if mi.name.begins_with("Classroom_"):
+			mi.extra_cull_margin = 0.5
+			mi.visibility_range_end = 22.0 if is_mobile else 37.0
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			return
+		if mi.name.begins_with("TeachingShell_") or mi.name.begins_with("TeachingDoor_") or mi.name.begins_with("TeachingWing_"):
+			mi.extra_cull_margin = 0.5
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			return
+		if mi.name.begins_with("District_"):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			return
+		if mi.name.begins_with("Campus_Garden"):
+			mi.extra_cull_margin = 1.0
+			mi.visibility_range_end = 95.0 if is_mobile else 195.0
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+			return
 		mi.extra_cull_margin = 1200.0 if is_mobile else 3.0
 		mi.lod_bias = 8.0 if is_mobile else 1.5
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -764,15 +782,40 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 				mesh.surface_set_material(s, mat_cache[cache_key])
 				continue
 
+			if nm.contains("Mat_TeachingNumber"):
+				bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+				bm.vertex_color_use_as_albedo = false
+				mat_cache[cache_key] = bm
+				continue
+			if nm.contains("Mat_Botanical"):
+				bm.vertex_color_use_as_albedo = true
+				bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+				bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+				bm.alpha_scissor_threshold = 0.39
+				bm.roughness = 0.88
+				bm.backlight_enabled = true
+				bm.backlight = Color(0.23, 0.30, 0.10)
+				mat_cache[cache_key] = bm
+				continue
+			if nm.contains("Mat_Residential"):
+				bm.vertex_color_use_as_albedo = true
+				bm.texture_repeat = true
+				bm.roughness = 0.84
+				mat_cache[cache_key] = bm
+				continue
 			if is_tree and foliage_shader:
 				var fm := ShaderMaterial.new()
 				fm.shader = foliage_shader
 				fm.set_shader_parameter("is_foliage", nm.contains("Leaves"))
 				fm.set_shader_parameter("alpha_cutout", nm.contains("Leaves"))
+				fm.set_shader_parameter("is_wood", nm.contains("Bark") or nm.contains("Whitewash"))
+				if detail_tex:
+					fm.set_shader_parameter("grain_tex", detail_tex)
 				fm.set_shader_parameter("has_albedo", bm.albedo_texture != null)
 				if bm.albedo_texture: fm.set_shader_parameter("albedo_tex", bm.albedo_texture)
 				fm.set_shader_parameter("albedo_tint", bm.albedo_color)
-				fm.set_shader_parameter("sway_amp", 0.08 if nm.contains("Leaves") else 0.03)
+				fm.set_shader_parameter("sway_amp", 0.032 if nm.contains("Leaves") else 0.03)
 				mat_cache[cache_key] = fm
 				mesh.surface_set_material(s, fm)
 				continue
@@ -850,6 +893,9 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 					sm.set_shader_parameter("emission_color", Vector3(bm.emission.r, bm.emission.g, bm.emission.b))
 				var is_glass_mat := low_nm.contains("glass") or bm.resource_name == "blue"
 				sm.set_shader_parameter("is_glass", is_glass_mat)
+				if is_glass_mat and interior_tex:
+					sm.set_shader_parameter("room_atlas", interior_tex)
+					sm.set_shader_parameter("has_rooms", true)
 				sm.set_shader_parameter("is_lamp_bulb", nm.contains("LampBulb") or nm.contains("InteriorLight"))
 				mat_cache[cache_key] = sm
 				mesh.surface_set_material(s, sm)
@@ -1182,17 +1228,17 @@ func _apply_lighting(idx: int) -> void:
 		if sky_res.sky_material == sky_mat:
 			sky_mat.sky_top_color = Color(0.22, 0.50, 0.88)
 			sky_mat.sky_horizon_color = Color(0.76, 0.87, 0.96)
-		env_res.ambient_light_sky_contribution = 0.78
-		env_res.ambient_light_color = Color(0.76, 0.80, 0.88)
-		env_res.ambient_light_energy = 0.64
-		env_res.tonemap_exposure = 0.94
+		env_res.ambient_light_sky_contribution = 0.54
+		env_res.ambient_light_color = Color(0.71, 0.79, 0.90)
+		env_res.ambient_light_energy = 0.89
+		env_res.tonemap_exposure = 0.90
 		env_res.fog_light_color = Color(0.76, 0.85, 0.94)
-		env_res.fog_density = 0.00022
-		env_res.adjustment_contrast = 1.06
-		env_res.adjustment_saturation = 0.94
-		sun.light_color = Color(1.0, 0.98, 0.95)
-		sun.light_energy = 1.08 if RenderingServer.get_rendering_device() == null else 1.42
-		sun.rotation_degrees = Vector3(-46.0, -40.0, 0.0)
+		env_res.fog_density = 0.00115
+		env_res.adjustment_contrast = 1.01
+		env_res.adjustment_saturation = 1.01
+		sun.light_color = Color(1.0, 0.943, 0.868)
+		sun.light_energy = 0.82 if RenderingServer.get_rendering_device() == null else 1.34
+		sun.rotation_degrees = Vector3(-38.0, -44.0, 0.0)
 	elif lighting_idx == 1:
 		# 1: Documentary Overcast Soft Daylight
 		sky_res.sky_material = sky_mat
@@ -1205,7 +1251,7 @@ func _apply_lighting(idx: int) -> void:
 		env_res.ambient_light_energy = 1.00
 		env_res.tonemap_exposure = 0.98
 		env_res.fog_light_color = Color(0.80, 0.83, 0.88)
-		env_res.fog_density = 0.00032
+		env_res.fog_density = 0.00182
 		env_res.adjustment_contrast = 1.04
 		env_res.adjustment_saturation = 1.04
 		sun.light_color = Color(1.0, 0.97, 0.94)
@@ -1213,24 +1259,23 @@ func _apply_lighting(idx: int) -> void:
 		sun.rotation_degrees = Vector3(-44.0, -35.0, 0.0)
 	elif lighting_idx == 2 or lighting_idx == 4:
 		# 2: Real Golden Sunset | 4: Vice City 1986 Neon Sunset
-		if RenderingServer.get_rendering_device() == null:
-			sky_res.sky_material = sky_mat
+		sky_res.sky_material = sky_panoramas.get("sunset", sky_mat)
+		if sky_res.sky_material == sky_mat:
 			sky_mat.sky_top_color = Color(0.24, 0.34, 0.54)
 			sky_mat.sky_horizon_color = Color(0.93, 0.63, 0.42)
 			sky_mat.ground_horizon_color = Color(0.61, 0.44, 0.39)
 			sky_mat.sky_curve = 0.32
-		else:
-			sky_res.sky_material = sky_panoramas.get("sunset", sky_mat)
-		env_res.ambient_light_sky_contribution = 0.86
-		env_res.ambient_light_energy = 0.85
-		env_res.tonemap_exposure = 1.04
+		env_res.ambient_light_sky_contribution = 0.55
+		env_res.ambient_light_color = Color(0.58, 0.64, 0.82)
+		env_res.ambient_light_energy = 0.81
+		env_res.tonemap_exposure = 0.97
 		env_res.fog_light_color = Color(0.88, 0.56, 0.66) if is_vice_grade else Color(0.84, 0.64, 0.52)
-		env_res.fog_density = 0.00034
-		env_res.adjustment_contrast = 1.08
+		env_res.fog_density = 0.00155
+		env_res.adjustment_contrast = 1.03
 		env_res.adjustment_saturation = 1.24 if is_vice_grade else 1.12
 		sun.light_color = Color(1.0, 0.68, 0.58) if is_vice_grade else Color(1.0, 0.74, 0.50)
-		sun.light_energy = 1.68
-		sun.rotation_degrees = Vector3(-15.0, -76.0, 0.0)
+		sun.light_energy = 1.07 if RenderingServer.get_rendering_device() == null else 1.52
+		sun.rotation_degrees = Vector3(-16.0, -63.0, 0.0)
 	else:
 		# 3: Evening Self-Study Night | 5: Vice City 1986 Neon Night
 		sky_res.sky_material = sky_panoramas.get("night", sky_mat)
@@ -1238,7 +1283,7 @@ func _apply_lighting(idx: int) -> void:
 		env_res.ambient_light_energy = 0.42 if is_vice_grade else 0.36
 		env_res.tonemap_exposure = 1.12
 		env_res.fog_light_color = Color(0.24, 0.14, 0.36) if is_vice_grade else Color(0.14, 0.16, 0.28)
-		env_res.fog_density = 0.00046
+		env_res.fog_density = 0.00168
 		env_res.adjustment_contrast = 1.10
 		env_res.adjustment_saturation = 1.26 if is_vice_grade else 1.10
 		sun.light_color = Color(0.55, 0.65, 0.95)
@@ -1336,6 +1381,8 @@ func _set_mouse_capture(captured: bool) -> void:
 func _teleport_to(idx: int) -> void:
 	if idx < 0 or idx >= SPAWNS.size():
 		return
+	teaching.level = 0
+	teaching.active_block = ""
 	var s: Dictionary = SPAWNS[idx]
 	hud.spawn_opt.select(idx)
 	hud.stop_text = "校园漫游"
@@ -1358,6 +1405,33 @@ func _teleport_to(idx: int) -> void:
 	companion_pos.y = _analytic_ground(companion_pos.x, companion_pos.z)
 
 
+func _open_directory() -> void:
+	if vehicles.is_driving() or rig.app_mode != "walk":
+		hud.show_toast("步行时可选教室")
+		return
+	if hud.quick_open:
+		hud.toggle_quick_drawer(0)
+	_set_mouse_capture(false)
+	teaching.show_directory()
+
+
+func _close_directory() -> void:
+	teaching.panel.hide()
+	_set_mouse_capture(not is_mobile and not touch_hud.active_enabled)
+
+
+func _visit_room(number: int) -> void:
+	if not teaching.rooms.has(number) or vehicles.is_driving():
+		return
+	var room: Dictionary = teaching.rooms[number]
+	_close_directory()
+	teaching.level = int(room.floor)
+	teaching.active_block = room.block
+	rig.reset_pose(room.landing, 0.0 if room.side > 0 else PI, -0.09 if rig.perspective == "3p" else 0.02)
+	rig.on_ground = true
+	hud.show_toast("%s · %d   %s" % [room.label, number, room.subject])
+
+
 func _handle_interact() -> void:
 	if rig.app_mode != "walk" and rig.app_mode != "fly":
 		return
@@ -1376,6 +1450,9 @@ func _handle_interact() -> void:
 			radio.auto_tune_on_enter_vehicle()
 			hud.show_toast("已驾乘: %s [WASD驾驶 | Shift氮气 | Space漂移 | Q鸣笛 | E下车]" % str(res.get("name", "")))
 			return
+	if not teaching.near_lift(_world_to_px(rig.player_pos.x, rig.player_pos.z)).is_empty():
+		_open_directory()
+		return
 	if vice and vice.try_interact(rig.player_pos, rpg, vehicles):
 		return
 	if rpg and rpg.is_near_tuck_shop(rig.player_pos):
@@ -1452,9 +1529,7 @@ func _handle_quick_action(aid: String) -> void:
 				hud.show_toast("拍照模式 [滚轮调焦 | [/]景深 | Z/X倾角 | F12无UI截图]")
 		"aerial": _toggle_aerial()
 		"edit_layout": _open_touch_layout_editor()
-		"tp_classroom":
-			_teleport_to(3)
-			hud.show_toast("已传送至西翼 101 Cycles光追教室")
+		"tp_classroom": _open_directory()
 		"tp_lobby":
 			_teleport_to(0)
 			hud.show_toast("已传送至主楼大厅与广场")
@@ -1559,6 +1634,10 @@ func _toggle_aerial() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if teaching.panel and teaching.panel.visible:
+		if event is InputEventKey and event.pressed and event.keycode in [KEY_ESCAPE, KEY_F8]:
+			_close_directory()
+		return
 	if event is InputEventMouseMotion and mouse_captured and rig.app_mode != "aerial":
 		rig.apply_mouse_delta(event.relative)
 
@@ -1612,6 +1691,7 @@ func _input(event: InputEvent) -> void:
 			KEY_K: _handle_quick_action("season")
 			KEY_F6: _handle_quick_action("tour")
 			KEY_F7: _handle_quick_action("walk_hud")
+			KEY_F8: _open_directory()
 			KEY_C:
 				if rig.app_mode == "photo":
 					_cycle_photo_filter()
@@ -1701,7 +1781,7 @@ func _cycle_photo_filter() -> void:
 	var fnames := ["写实原片", "胶片暖调", "罪城1986复古", "黑白纪实"]
 	if photo_filter_idx == 0:
 		env_res.adjustment_saturation = 1.08
-		env_res.adjustment_contrast = 1.06
+		env_res.adjustment_contrast = 1.01
 	elif photo_filter_idx == 1:
 		env_res.adjustment_saturation = 1.22
 		env_res.adjustment_contrast = 1.12
@@ -1726,6 +1806,8 @@ func _save_clean_screenshot() -> void:
 
 
 func _process(delta: float) -> void:
+	if teaching.panel and teaching.panel.visible:
+		return
 	var dt := minf(0.05, delta)
 
 	# Smoothly update global shaders: true dry/rain wetness + evening interior glass glow
@@ -1816,6 +1898,8 @@ func _process(delta: float) -> void:
 		prompt = "拍照模式 · %.0fmm · 景深:%s · [滚轮调焦 | [/]景深 | Z滤镜 | F12无UI截图]" % [
 			rig.photo_focal_mm, "开" if rig.photo_dof_enabled else "关"
 		]
+	elif not teaching.near_lift(_world_to_px(rig.player_pos.x, rig.player_pos.z)).is_empty() and not vehicles.is_driving():
+		prompt = "[E] 换楼层 · 教室索引"
 	elif not vc_prompt.is_empty() and not vehicles.is_driving():
 		prompt = vc_prompt
 	elif near_v >= 0:
@@ -1840,7 +1924,7 @@ func _process(delta: float) -> void:
 
 
 func _step_companion(dt: float) -> void:
-	if not companion_enabled or rig.app_mode == "aerial" or vehicles.is_driving():
+	if not companion_enabled or rig.app_mode == "aerial" or vehicles.is_driving() or teaching.ground(_world_to_px(rig.player_pos.x, rig.player_pos.z)) >= 0.0:
 		companion_hero.visible = false
 		if vehicles.is_driving():
 			companion_pos = rig.player_pos
@@ -1878,9 +1962,9 @@ func _analytic_ground(wx: float, wz: float) -> float:
 	# Walkable Lobby floor height & full portico doorway threshold (fixes Bug #1 1m step drop at pz 656.5..661!)
 	if px >= 763.5 and px <= 799.5 and pz >= 637.5 and pz <= 661.5:
 		return 1.16
-	# Walkable Classroom 101 floor height = 0.085m
-	if px >= 479.5 and px <= 512.5 and pz >= 759.5 and pz <= 790.0:
-		return 0.085
+	var room_height := teaching.ground(p)
+	if room_height >= 0.0:
+		return room_height
 
 	var h := 0.02
 	if pz >= 1078 and pz <= 1134 and px >= 60 and px <= 1551:
@@ -1916,9 +2000,8 @@ func _is_blocked(wx: float, wz: float, fy: float) -> bool:
 	if interactions.lobby_door_open and px >= 777.5 and px <= 785.5 and pz >= 654.2 and pz <= 657.2:
 		return false
 
-	if px > 500 and px < 511 and pz > 778 and pz < 790 and fy < 2.48:
-		if _hits_classroom_door(Vector2(wx, wz), 0.36):
-			return true
+	if teaching.blocked(p,fy):
+		return true
 
 	var r := 0.36
 	for b in colliders:
@@ -1927,13 +2010,6 @@ func _is_blocked(wx: float, wz: float, fy: float) -> bool:
 		if wx + r > float(b["x0"]) and wx - r < float(b["x1"]) and wz + r > float(b["z0"]) and wz - r < float(b["z1"]):
 			return true
 	return false
-
-
-func _hits_classroom_door(point: Vector2, radius: float) -> bool:
-	var hinge := _px_to_world(503, 786.1)
-	var start := Vector2(hinge.x, hinge.z)
-	var end := start + Vector2(1.90, 0).rotated(-interactions.classroom_angle)
-	return point.distance_to(Geometry2D.get_closest_point_to_segment(point, start, end)) < radius + 0.035
 
 
 func _is_inside_campus(wx: float, wz: float) -> bool:
@@ -1961,16 +2037,7 @@ func _resolve_horizontal(dx: float, dz: float) -> void:
 func _camera_clearance(origin: Vector3, dir: Vector3, max_dist: float) -> float:
 	var best := max_dist
 	var location := _world_to_px(origin.x, origin.z)
-	if location.x > 465 and location.x < 527 and location.y > 744 and location.y < 804:
-		if location.y < 785.2 and location.x > 480 and location.x < 512 and dir.y > 0.001:
-			best = minf(best, maxf(0.2, (3.2 - origin.y) / dir.y))
-		var distance := 0.1
-		while distance < best:
-			var sample := origin + dir * distance
-			if sample.y < 2.62 and _hits_classroom_door(Vector2(sample.x, sample.z), 0.13):
-				best = maxf(0.15, distance - 0.15)
-				break
-			distance += 0.1
+	best = teaching.camera_limit(location,origin,dir,best,Callable(self, "_world_to_px"))
 	var inv_x := 1.0 / dir.x if absf(dir.x) > 1e-6 else 1e9
 	var inv_y := 1.0 / dir.y if absf(dir.y) > 1e-6 else 1e9
 	var inv_z := 1.0 / dir.z if absf(dir.z) > 1e-6 else 1e9

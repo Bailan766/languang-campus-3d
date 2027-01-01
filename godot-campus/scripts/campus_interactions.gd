@@ -54,14 +54,6 @@ func setup(campus_root: Node, spawns: Array, p_origin: Vector2, p_m_per_px: floa
 				"open": false, "angle": 0.0, "target": 0.0,
 				"pos": _px_to_w(781.5, 655.8, 1.4),
 			})
-		var cr := campus_root.find_child("Door_Classroom1*", true, false)
-		if cr is Node3D:
-			door_nodes.append({
-				"id": "classroom", "label": "推开/关闭 西翼101教室门", "node": cr,
-				"open": false, "angle": 0.0, "target": 0.0,
-				"pos": _px_to_w(506.0, 788.6, 1.2),
-			})
-
 	# 2. Main Lobby duty desk bell position
 	bell_pos = _px_to_w(793.5, 643.5, 1.8)
 
@@ -109,9 +101,11 @@ func setup(campus_root: Node, spawns: Array, p_origin: Vector2, p_m_per_px: floa
 func step(dt: float, player_pos: Vector3, camera: Camera3D, ground_fn: Callable) -> void:
 	# Animate hinged doors smoothly
 	for d in door_nodes:
+		if is_equal_approx(float(d.angle), float(d.target)):
+			continue
 		var node: Node3D = d["node"]
 		d["angle"] = lerpf(float(d["angle"]), float(d["target"]), minf(1.0, dt * 8.0))
-		node.rotation.y = float(d["angle"])
+		node.rotation.y = float(d.get("rest", 0.0)) + float(d["angle"])
 		if d["id"] == "classroom":
 			classroom_angle = node.rotation.y
 
@@ -183,11 +177,18 @@ func get_discovered_count() -> int:
 	return discovered.size()
 
 
+func _door_near(d: Dictionary, player: Vector3) -> bool:
+	var pos: Vector3 = d.pos
+	if not d.has("number"):
+		return player.distance_to(pos) < 3.8
+	return absf(player.y - pos.y) < 1.84 and absf(player.x - pos.x) < 1.68 and absf(player.z - pos.z) < 3.5
+
+
 func get_prompt(player_pos: Vector3) -> String:
 	if ball_held:
 		return "[E] 或 [左键] 抛射投篮 · [Backspace] 球回球场"
 	for d in door_nodes:
-		if player_pos.distance_to(d["pos"]) < 3.6:
+		if _door_near(d, player_pos):
 			var state_txt := "关闭" if d["open"] else "推开"
 			return "[E] %s (%s)" % [d["label"], state_txt]
 	if player_pos.distance_to(bell_pos) < 3.2:
@@ -205,11 +206,11 @@ func trigger_interact(player_pos: Vector3, camera: Camera3D) -> bool:
 		return true
 
 	for d in door_nodes:
-		if player_pos.distance_to(d["pos"]) < 3.8:
-			if d["id"] == "classroom" and d["open"]:
-				var hinge := _px_to_w(503, 786.1, 0.08)
-				var relative := Vector2(player_pos.x - hinge.x, player_pos.z - hinge.z)
-				if relative.y <= 0.4 and relative.x >= -0.68 and relative.length() < 2.3:
+		if _door_near(d, player_pos):
+			if d.has("number") and d["open"]:
+				var hinge: Vector3 = d.hinge
+				var relative := Vector2(player_pos.x - hinge.x, player_pos.z - hinge.z) * float(d.side)
+				if relative.y <= 0.4 and relative.x >= -0.68 and relative.length() < float(d.width)+0.4:
 					return true
 			d["open"] = not bool(d["open"])
 			d["target"] = deg_to_rad(98.0) if d["open"] else 0.0

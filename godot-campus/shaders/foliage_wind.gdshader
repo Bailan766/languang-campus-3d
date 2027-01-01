@@ -12,6 +12,8 @@ uniform vec4 albedo_tint : source_color = vec4(1.0);
 uniform float roughness_val : hint_range(0.05, 1.0) = 0.82;
 uniform float sway_amp : hint_range(0.0, 0.4) = 0.08;
 uniform bool is_foliage = true;
+uniform bool is_wood = false;
+uniform sampler2D grain_tex : filter_linear_mipmap, repeat_enable;
 uniform bool is_flag = false;
 uniform bool is_bunting = false;
 
@@ -48,13 +50,18 @@ void fragment() {
 		tex *= texture(albedo_tex, UV);
 	}
 	if (alpha_cutout && has_albedo) {
-		ALPHA = tex.a;
-		ALPHA_SCISSOR_THRESHOLD = 0.45;
+		// Keep opaque trunks and pennants in the depth pass too.
+		if (tex.a < 0.41) { discard; }
 	}
 	vec3 col = tex.rgb * COLOR.rgb;
 	if (is_foliage) {
 		float shade = dot(col, vec3(0.30, 0.57, 0.13));
-		col = mix(col, vec3(shade), 0.28) * vec3(1.03, 0.88, 0.86);
+		float sunlit = smoothstep(2.4, 10.5, v_world.y);
+		col = mix(col, vec3(shade), 0.14) * mix(vec3(1.02, 0.93, 0.84), vec3(1.27, 1.10, 0.91), sunlit);
+	} else if (is_wood) {
+		vec2 grain_uv = vec2(v_world.x*1.2 + v_world.z*1.7, v_world.y*0.28);
+		float grain = texture(grain_tex, grain_uv).r;
+		col *= (0.67 + 0.52*grain) * mix(0.42, 1.0, smoothstep(0.0, 0.74, v_world.y));
 	}
 	if (is_foliage && campus_autumn > 0.01) {
 		// Douyin real autumn ginkgo / amber foliage tint
@@ -65,8 +72,9 @@ void fragment() {
 	}
 	ALBEDO = col * mix(1.0, 0.82, clamp(campus_wetness, 0.0, 1.0) * 0.5);
 	if (is_foliage) {
-		BACKLIGHT = vec3(0.085, 0.098, 0.042);
+		BACKLIGHT = col * 0.46 + vec3(0.035, 0.042, 0.008);
 	}
 	ROUGHNESS = mix(roughness_val, 0.36, clamp(campus_wetness, 0.0, 1.0) * 0.7);
+	SPECULAR = is_foliage ? 0.27 : 0.20;
 	METALLIC = 0.0;
 }

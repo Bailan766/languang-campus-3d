@@ -307,44 +307,6 @@ def _kerbs_and_drains(batch, stone, steel, dark):
                 batch.box(steel, cx+bar*0.063, dy, 0.020, 0.028, 0.223, 0.016)
 
 
-def _garden_borders(batch, make_mat):
-    # Irregular, clipped hedges and staggered topiary in one shared mesh.
-    rng = random.Random(810)
-    greens = [make_mat('Mat_Garden_%d' % i, colour, 0.94) for i, colour in enumerate(
-        [(0.027, 0.086, 0.024), (0.048, 0.127, 0.038), (0.092, 0.158, 0.042)])]
-
-    def crown(x, y, bottom, rx, ry, height):
-        rings = []
-        mat = rng.choice(greens)
-        for z, width in ((0, 0.70), (0.38, 1), (0.81, 0.81), (0.99, 0.42)):
-            ring = []
-            for j in range(9):
-                a = j * math.tau / 9 + z * 0.24
-                r = width * rng.uniform(0.9, 1.08)
-                ring.append(batch.vertex(x + rx*r*math.cos(a), y + ry*r*math.sin(a),
-                                         bottom + (z + rng.uniform(-0.035, 0.035))*height))
-            if rings:
-                batch.bridge(mat, rings[-1], ring)
-            rings.append(ring)
-        batch.face(mat, *reversed(rings[0]))
-        batch.face(mat, *rings[-1])
-
-    # Leave the vehicle crossings, kerbs, benches and main doorway open.
-    for z in (1065, 1147):
-        for start, end in ((849, 952), (987, 1116), (1197, 1293), (1315, 1436)):
-            for px in range(start, end, 6):
-                batch.at(px, z, 0.02)
-                crown(0, 0, 0, 1.42, 0.82, rng.uniform(0.70, 1.28))
-                crown(0.5, 0.44, 0, 0.81, 0.69, rng.uniform(0.56, 0.77))
-    batch.at(1517, 1106, 0.16)
-    for i in range(40):
-        a = i*math.tau/40
-        crown(4.78*math.cos(a), 4.78*math.sin(a), 0, 0.74, 0.76, rng.uniform(0.78, 0.93))
-    for px in [662, 676, 691, 706, 721, 842, 857, 872, 887, 901]:
-        batch.at(px, 676, PLAZA_Y)
-        crown(0, 0, 0.03, 1.37, 1.22, rng.uniform(1.54, 2.09))
-
-
 def add_street_details(detail_col, px_to_blender_m, make_simple_mat, make_textured_plane, signs):
     import bpy
     bpy.context.view_layer.update()
@@ -373,6 +335,3 @@ def add_street_details(detail_col, px_to_blender_m, make_simple_mat, make_textur
     edging = _Batch(px_to_blender_m)
     _kerbs_and_drains(edging, stone, steel, dark)
     edging.link('Campus_StreetPaving', detail_col)
-    planting = _Batch(px_to_blender_m)
-    _garden_borders(planting, make_simple_mat)
-    planting.link('Campus_GardenBorders', detail_col)

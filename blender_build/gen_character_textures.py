@@ -243,15 +243,16 @@ def make_hair_texture(path: Path) -> None:
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     u = xx / w
     v = yy / h
+    u = u+.004*np.sin(v*10+u*23)+.002*np.cos(v*21+u*43)
     strand = (
         np.sin(u * math.pi * 140.0) * 0.35
         + np.sin(u * math.pi * 310.0 + 1.3) * 0.25
         + np.cos(u * math.pi * 560.0 + 0.5) * 0.20
     )
     sheen = np.exp(-(((v - 0.34) / 0.11) ** 2)) * (0.55 + 0.30 * strand)
-    base_r = 26.0 + strand * 5.0 + sheen * 44.0
-    base_g = 21.0 + strand * 4.5 + sheen * 34.0
-    base_b = 24.0 + strand * 4.0 + sheen * 32.0
+    base_r = 26.0 + strand * 5.0 + sheen * 18.0
+    base_g = 21.0 + strand * 4.5 + sheen * 14.0
+    base_b = 24.0 + strand * 4.0 + sheen * 12.0
     rgb = np.stack([base_r, base_g, base_b], axis=-1).clip(0, 255).astype(np.uint8)
     Image.fromarray(rgb, "RGB").save(path, "PNG")
 
@@ -302,6 +303,11 @@ def make_languang_winter_uniform(path: Path, is_boy: bool = False) -> None:
     b = np.where(hem, 44.0 + weave, b)
 
     rgb = np.stack([r, g, b], axis=-1).clip(0, 255).astype(np.uint8)
+    # Local bunching at the ribbed waistband and tension below the shoulders.
+    ripple = np.sin(55*v+3.6*np.sin(18*u)+.8*np.sin(35*u))
+    creases = np.exp(-((v-.19)/.14)**2)+.55*np.exp(-((v-.64)/.19)**2)
+    relief = 1.0 + (.13*ripple-.06*np.cos(113*v+15*u))*creases
+    rgb = np.clip(rgb*relief[...,None]*.84, 0, 217).astype(np.uint8)
     img = Image.fromarray(rgb, "RGB")
     draw = ImageDraw.Draw(img, "RGBA")
     cx, cy = 0.578 * w, (1.0 - 0.695) * h
@@ -394,9 +400,9 @@ def make_track_pants_texture(path: Path) -> None:
     s_l = np.minimum(np.abs(u - 0.235), np.abs(u - 0.265))
     s_r = np.minimum(np.abs(u - 0.735), np.abs(u - 0.765))
     stripe = (s_l < 0.011) | (s_r < 0.011)
-    r = np.where(stripe, 238.0, r)
-    g = np.where(stripe, 240.0, g)
-    b = np.where(stripe, 245.0, b)
+    r = np.where(stripe, 169.0, r)
+    g = np.where(stripe, 177.0, g)
+    b = np.where(stripe, 184.0, b)
     rgb = np.stack([r, g, b], axis=-1).clip(0, 255).astype(np.uint8)
     Image.fromarray(rgb, "RGB").save(path, "PNG")
 

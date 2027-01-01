@@ -75,7 +75,7 @@ def _leaf_geometry(points, triangles):
         x, y, z = [sum(points[i][axis] for i in triangle) / 3 for axis in range(3)]
         angle = math.atan2(y, x) + rng.uniform(-1.75, 1.75)
         tilt = rng.uniform(-0.45, 1.28)
-        half = rng.uniform(0.037, 0.068)
+        half = rng.uniform(0.029, 0.061)
         ca, sa = math.cos(angle), math.sin(angle)
         rise = math.cos(tilt) * half * 1.09
         lean = math.sin(tilt) * half * 1.09
@@ -85,7 +85,7 @@ def _leaf_geometry(points, triangles):
                              y + side * ca * half + tip * sa * lean,
                              z + tip * rise, (side + 1) * 0.5, (tip + 1) * 0.5))
         faces.append((start, start + 1, start + 2, start + 3))
-        light = min(1.0, 0.48 + 0.43 * z + rng.uniform(-0.09, 0.12))
+        light = min(1.0, 0.63 + 0.35 * z + rng.uniform(-0.09, 0.12))
         colors.extend([(light * rng.uniform(0.84, 1.0), light, light * 0.90, 1.0)] * 4)
     return vertices, faces, colors
 
@@ -133,7 +133,7 @@ def build_tree_template_meshes(tex_work, load_img):
             uvs = list(struct.iter_unpack('<ff', base64.b64decode(part['uv'])))
             if slot == 0:
                 vertices, faces, slots = _wood_geometry(points, uvs, triangles)
-                mesh.materials.append(_material('Tree_Whitewash', (0.69, 0.67, 0.61)))
+                mesh.materials.append(_material('Tree_Whitewash', (0.37, 0.36, 0.31)))
                 mesh.materials.append(_material('Tree_RedBand', (0.30, 0.037, 0.024)))
             else:
                 vertices = [(*p, u, 1.0 - v) for p, (u, v) in zip(points, uvs)]

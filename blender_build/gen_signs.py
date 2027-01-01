@@ -307,6 +307,14 @@ def save_leaf_cluster_rgba(path):
             pts.append((cx + lx * ca - profile * sa, cy + lx * sa + profile * ca))
         r, g, b = base_col
         draw.polygon(pts, fill=(r, g, b, 255))
+        # Two halves catch different light along the central fold.
+        draw.polygon(pts[:steps], fill=(int(.74*r), int(.80*g), int(.75*b), 255))
+        for t in (.17, .32, .47, .62):
+            for side in (-1, 1):
+                x0, y0 = cx+length*t*ca, cy+length*t*sa
+                off = side*width*.34*(1.0-t*.55)
+                draw.line([(x0, y0), (x0+.13*length*ca-off*sa, y0+.13*length*sa+off*ca)],
+                          fill=(r+9, g+9, b+4, 255))
         tip = (cx + 0.84 * length * ca, cy + 0.84 * length * sa)
         stem = (cx - 0.12 * length * ca, cy - 0.12 * length * sa)
         draw.line([stem, tip], fill=(min(255, r + 26), min(255, g + 30), min(255, b + 12), 255), width=2)
@@ -415,7 +423,7 @@ def save_podium_screen(path):
         draw.rectangle([454, 76 + i * 48, 610, 112 + i * 48], fill=(38, 72, 118) if i == 1 else (30, 56, 92))
         draw.text((464, 83 + i * 48), item, font=f_txt, fill=(224, 238, 255))
     draw.rectangle([0, 348, w, h], fill=(12, 24, 42))
-    draw.text((18, 355), 'HDMI-1 1080p  |  101室  |  Cycles Classroom System', font=f_txt, fill=(148, 192, 236))
+    draw.text((18, 355), 'HDMI-1   ·   教学一体机   ·   已连接', font=f_txt, fill=(148, 192, 236))
     img.save(path)
 
 
@@ -520,10 +528,10 @@ def main():
     _plaster_src = 'plaster_color' if 'plaster_color' in raw else 'brick_color'
     _brick_src = 'brick_color' if 'brick_color' in raw else _plaster_src
     tint_specs = [
-        ('front_brick', _brick_src, (0.95, 0.67, 0.53), 0.70, 0.93),
+        ('front_brick', _brick_src, (1.04, 0.78, 0.63), 0.54, 1.09),
         ('brick',   _brick_src,    (0.92, 0.80, 0.72), 0.72, 0.98),
         ('warm',    _plaster_src,  (0.96, 0.90, 0.80), 0.48, 1.04),
-        ('peach',   _plaster_src,  (0.98, 0.88, 0.78), 0.50, 1.04),
+        ('peach',   _plaster_src,  (0.89, 0.79, 0.69), 0.50, 0.94),
         ('rust',    _brick_src,    (0.88, 0.68, 0.58), 0.75, 0.94),
         ('wine',    _brick_src,    (0.82, 0.62, 0.58), 0.70, 0.90),
         ('pink',    _plaster_src,  (0.95, 0.88, 0.84), 0.44, 1.02),
@@ -532,7 +540,7 @@ def main():
         ('pave',    'paving_color',  (0.61, 0.63, 0.65), 0.27, 0.80),
         ('roof',    'paving_color',  (0.64, 0.65, 0.64), 0.35, 0.88),
         ('slab',    'paving_color',  (0.62, 0.64, 0.63), 0.35, 0.90),
-        ('road',    'asphalt_color', (0.72, 0.73, 0.74), 0.30, 0.92),
+        ('road',    'asphalt_color', (0.83, 0.84, 0.85), 0.23, 1.08),
         ('soil',    'asphalt_color', (0.74, 0.70, 0.64), 0.45, 0.92),
         ('lawn',    'grass_color',   (0.72, 0.80, 0.64), 0.78, 0.98),
         ('green',   'grass_color',   (0.62, 0.72, 0.54), 0.80, 0.94),
@@ -568,6 +576,8 @@ def main():
     save_gate_monument_png(signs / 'gate_monument.png')
     save_banner_png(signs / 'portico_ethos.png', '严谨   ·   求实   ·   勤奋   ·   创新',
                     bg=(28, 30, 36, 255), fg=(232, 192, 102, 255), border=(162, 130, 68, 255), w=1200, h=140, font_size=54)
+    from campus_teaching import paint_signs
+    paint_signs(signs, load_font)
     save_chalkboard_png(signs / 'classroom_chalkboard.png')
     save_banner_png(signs / 'classroom_slogan.png', '“懂、会做”    追求    “学精、用活、善成”',
                     bg=(184, 28, 26, 255), fg=(248, 224, 128, 255), border=(238, 198, 92, 255), w=1200, h=128, font_size=50)
@@ -583,6 +593,8 @@ def main():
 
     tex_dir = TEX_WORK / 'tex'
     tex_dir.mkdir(exist_ok=True)
+    from campus_landscape import generate_atlases
+    generate_atlases(tex_dir)
     save_leaf_cluster_rgba(tex_dir / 'leaf_cluster_rgba.png')
 
     print('Prepared all v7.0 botanical, classroom, CC0 PBR textures and signage PNGs in:', TEX_WORK)

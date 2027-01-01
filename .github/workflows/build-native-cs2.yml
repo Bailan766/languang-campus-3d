@@ -14,7 +14,7 @@ on:
         default: false
         type: boolean
       release_tag:
-        description: "New version tag for publishing only, e.g. v8.1.0"
+        description: "New version tag for publishing only, e.g. v8.2.0"
         required: false
         default: ""
       reuse_blender_run_id:
@@ -330,7 +330,8 @@ jobs:
 
           $readme = @(
             '================================================================',
-            '  蓝光中学 · 拾光 (v8.1.0)',
+            '  蓝光中学 · 拾光 (v8.2.0)',
+            '  F8 打开教室索引，可选教学楼、楼层和房间。靠近教室门按 E，走廊尽头可以换层。',
             '  F6 依次游览校门、林荫大道、主楼广场、西翼 101。K 切换盛夏和金秋。',
             '  V 切换第一和第三人称。F7 显示完整地图和状态栏。按 Esc 释放鼠标。',
             '================================================================',
@@ -593,7 +594,7 @@ jobs:
           fi
           if [[ "$CAMPUS_GAMEPLAY_MEDIA" == 1 ]]; then
             gh release create "$TAG" release_files/* --target "$GITHUB_SHA" --draft \
-              --title "蓝光中学 · 拾光 | 盛夏到金秋 ($TAG)" --notes-file docs/V8_RELEASE.md
+              --title "蓝光中学 · 拾光 | 窗外有光 ($TAG)" --notes-file docs/V8_RELEASE.md
           else
             gh release create "$TAG" release_files/* --target "$GITHUB_SHA" \
               --title "蓝光中学 · 双端版 ($TAG)" --generate-notes

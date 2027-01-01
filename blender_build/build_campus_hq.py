@@ -29,6 +29,8 @@ from mathutils.bvhtree import BVHTree
 # Blender's -P does not add the script directory to the module search path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import campus_foliage
+import campus_landscape
+import campus_teaching
 from campus_street_details import add_street_details
 from classroom_details import add_classroom_details
 
@@ -184,7 +186,7 @@ def build_realistic_material(mat):
         return tile_m
 
     if name in ('glass', 'blue', 'aqua'):
-        col_map = {'glass': (0.028, 0.052, 0.086, 1.0), 'blue': (0.034, 0.074, 0.132, 1.0), 'aqua': (0.16, 0.48, 0.58, 1.0)}
+        col_map = {'glass': (0.039, 0.085, 0.128, 1.0), 'blue': (0.046, 0.128, 0.218, 1.0), 'aqua': (0.16, 0.48, 0.58, 1.0)}
         bsdf.inputs['Base Color'].default_value = col_map[name]
         bsdf.inputs['Roughness'].default_value = 0.26 if name in ('glass', 'blue') else 0.12
         bsdf.inputs['Metallic'].default_value = 0.28 if name in ('glass', 'blue') else 0.42
@@ -659,23 +661,6 @@ def add_facade_frames_and_balustrades(detail_col):
         h_m = 4.2 + fl * 3.55
         add_seg(781.5, h_m, 655.35, 25.4, 0.24, 0.16, 0)
 
-    # White vertical balustrade railings along Main Building upper corridors & Teaching Wing exterior corridors
-    corridor_runs = [
-        (382, 532, 789.2, 4), (977, 1075, 764.2, 4),
-        (500, 597, 754.2, 4), (1037, 1187, 800.2, 4),
-    ]
-    for x0, x1, pz_f, floors in corridor_runs:
-        span_m = (x1 - x0) * M_PER_PX
-        cx_px = (x0 + x1) * 0.5
-        n_bars = max(12, int(span_m / 1.15))
-        for fl in range(1, floors):
-            y_base = fl * 3.65 + 0.12
-            # Top handrail
-            add_seg(cx_px, y_base + 1.05, pz_f, span_m, 0.10, 0.08, 1)
-            for bi in range(n_bars):
-                bx = x0 + (x1 - x0) * (bi + 0.5) / n_bars
-                add_seg(bx, y_base + 0.52, pz_f, 0.06, 0.06, 1.04, 1)
-
     mesh = bpy.data.meshes.new('Campus_3D_Frames_Railings')
     bm.to_mesh(mesh)
     bm.free()
@@ -711,13 +696,6 @@ def add_v41_architectural_polish(detail_col):
             y_base = (fl + 0.14) * (22.2 * FAC / 6.0)
             box(bm_s, cx, y_base, 655.45, span_m, 0.28, 0.14, 0)
             box(bm_s, cx, y_base + 1.55, 655.38, span_m, 0.18, 0.10, 0)
-    for l_px, r_px, pz_f in [(384, 530, 789.3), (1039, 1185, 800.3)]:
-        span_m = (r_px - l_px) * M_PER_PX
-        cx = (l_px + r_px) * 0.5
-        for fl in range(1, 4):
-            y_base = fl * 3.72
-            box(bm_s, cx, y_base, pz_f, span_m, 0.24, 0.12, 0)
-
     ms = bpy.data.meshes.new('Campus_WindowSills')
     bm_s.to_mesh(ms)
     bm_s.free()
@@ -792,8 +770,8 @@ def add_real_campus_details(detail_col):
     make_textured_plane('Sign_MainEast', signs / 'sign_main_east.png', 874, 13.05, 655.7, 21.5, 2.55, 0.0, detail_col)
     make_textured_plane('Sign_MainPorticoEthos', signs / 'portico_ethos.png', 781.5, 5.15, 665.3, 18.0, 1.35, 0.0, detail_col)
     make_textured_plane('Sign_MainLED', signs / 'sign_main_led.png', 781.5, 3.85, 665.2, 16.2, 1.05, 0.0, detail_col, emissive=1.45)
-    make_textured_plane('Sign_WestWingRoof', signs / 'sign_west_roof.png', 457, 17.0, 788.2, 25.0, 3.2, 0.0, detail_col)
-    make_textured_plane('Sign_EastWingRoof', signs / 'sign_east_roof.png', 1112, 17.0, 799.2, 25.0, 3.2, 0.0, detail_col)
+    make_textured_plane('Sign_WestWingRoof', signs / 'sign_west_roof.png', 457, 16.17, 795.0, 25.0, 3.2, 0.0, detail_col)
+    make_textured_plane('Sign_EastWingRoof', signs / 'sign_east_roof.png', 1112, 16.17, 803.0, 25.0, 3.2, 0.0, detail_col)
 
     for cx in (952, 617.5):
         make_textured_plane(f'Sign_LG1_{cx}', signs / 'sign_lg1.png', cx, 8.2, 646.6, 10.4, 1.95, 0.0, detail_col)
@@ -802,13 +780,12 @@ def add_real_campus_details(detail_col):
     make_textured_plane('Mural_SZJ_W', signs / 'sign_sanzijing.png', 597.5, 5.6, 734, 7.6, 5.0, 90.0, detail_col)
     make_textured_plane('Mural_SZJ_E', signs / 'sign_sanzijing.png', 976.5, 5.6, 744, 7.6, 5.0, -90.0, detail_col)
 
-    for l_px, r_px, f_px, bays, tag in [(1037, 1187, 800, 7, 'ES'), (977, 1075, 764, 5, 'EM'),
-                                        (382, 532, 789, 7, 'WS'), (500, 597, 754, 5, 'WM')]:
+    for l_px, r_px, f_px, bays, tag in [(1037, 1187, 802.6, 7, 'ES'), (382, 532, 794.6, 7, 'WS')]:
         step = (r_px - l_px) / bays
         bw = step * M_PER_PX * 0.86
         for i in range(bays):
             cx = l_px + step * (i + 0.5)
-            make_textured_plane(f'Board_{tag}_{i}', signs / f'board_{i % 4}.png', cx, 3.05, f_px + 0.48, bw, 1.26, 0.0, detail_col)
+            make_textured_plane(f'Board_{tag}_{i}', signs / f'board_{i % 4}.png', cx, 3.48, f_px + 0.48, bw, 0.83, 0.0, detail_col)
 
     make_textured_plane('Banner_Ave_1', signs / 'banner_avenue.png', 965, 5.35, 1106, 13.5, 1.35, 90.0, detail_col)
     make_textured_plane('Banner_Ave_2', signs / 'banner_avenue.png', 1245, 5.35, 1106, 13.5, 1.35, 90.0, detail_col)
@@ -932,32 +909,6 @@ def add_v502_facade_details(detail_col):
         for v in res['verts']:
             for f in v.link_faces:
                 f.material_index = mat_idx
-
-    wings = [(382, 532, 789.2, 4), (1037, 1187, 800.2, 4), (500, 597, 754.2, 4), (977, 1075, 764.2, 4)]
-    for x0, x1, pz_f, floors in wings:
-        span_m = (x1 - x0) * M_PER_PX
-        cx = (x0 + x1) * 0.5
-        bays = max(6, int(span_m / 3.6))
-        for fl in range(floors):
-            y0 = fl * 3.65
-            # Leave the carved 101 south wall and its hinged door unobstructed.
-            runs = [(x0, 479), (513, x1)] if x0 == 382 and fl == 0 else [(x0, x1)]
-            for start, end in runs:
-                mid = (start + end) / 2
-                width = (end - start) * M_PER_PX
-                count = max(1, round(width / 3.6))
-                box(mid, y0 + 1.95, pz_f - 3.4, width * 0.98, 0.10, 1.70, 0)
-                for offset in (2.84, 1.06):
-                    box(mid, y0 + offset, pz_f - 3.4, width * 0.98, 0.14, 0.10, 1)
-                for bi in range(count + 1):
-                    bx = start + (end - start) * bi / count
-                    box(bx, y0 + 1.95, pz_f - 3.35, 0.09, 0.12, 1.70, 1)
-                for bi in range(0, count, 2):
-                    bx = start + (end - start) * (bi + 0.5) / count
-                    box(bx, y0 + 0.72, pz_f - 2.6, 0.82, 0.34, 0.56, 2)
-        for si in range(3):
-            box(cx, 0.09 + si * 0.16, pz_f + 2.2 - si * 0.9, 6.4 - si * 0.8, 1.1, 0.18, 3)
-        box(cx, 3.15, pz_f + 0.8, 7.2, 2.6, 0.16, 3)
 
     for l_px, r_px in [(642, 734), (829, 921)]:
         span_m = (r_px - l_px) * M_PER_PX
@@ -1820,6 +1771,14 @@ def main():
         bake_architectural_ao(scene)
     restore_interiors = bake_cycles_gi_and_interiors(scene)
 
+    # Add lightweight perimeter geometry after the campus light bake. Foliage
+    # cards have a root-to-tip light gradient that the vertex bake would erase.
+    campus_teaching.populate(detail_col, LAYOUT, px_to_blender_m, TEX_WORK / 'signs', load_img, make_simple_mat)
+    for ob in detail_col.objects:
+        if ob.name.startswith('TeachingWing_'):
+            apply_metric_box_uv(ob)
+    campus_landscape.add_landscape(detail_col, px_to_blender_m, TEX_WORK / 'tex', load_img, make_simple_mat)
+    bpy.context.view_layer.update()
     out_glb = OUT / 'campus_hq.glb'
     export_glb_safe(out_glb)
     print(f'Exported campus-only v7 HQ GLB: {out_glb} ({out_glb.stat().st_size / 1024 / 1024:.2f} MB)')

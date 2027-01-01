@@ -188,7 +188,7 @@ def build_sculpted_head(col, parent_torso, loc_on_torso, mat_face, mat_skin, mat
     head.parent = parent_torso
     head.location = Vector(loc_on_torso)
 
-    # 1. Organic Subsurf-2 anime-realistic oval face
+    # Match the projected student complexion to the cheekbones and eye sockets.
     face_obj = new_mesh_obj("Head_Face", col, mat_face, parent=head, loc=(0.0, 0.0, 0.115))
     bm = bmesh.new()
     bmesh.ops.create_uvsphere(bm, u_segments=48, v_segments=32, radius=0.100 if variant != "boy" else 0.097)
@@ -205,7 +205,11 @@ def build_sculpted_head(col, parent_torso, loc_on_torso, mat_face, mat_skin, mat
                 y += 0.011 * (t - 0.45) * math.exp(-((x / 0.04) ** 2))
         if y > 0.04:
             nose_bump = math.exp(-((x / 0.013) ** 2) - (((z + 0.016) / 0.022) ** 2))
-            y += 0.015 * nose_bump
+            bridge = math.exp(-(x/.010)**2 - ((z+.002)/.033)**2)
+            socket = math.exp(-((abs(x)-.031)/.019)**2 - ((z+.006)/.010)**2)
+            brow = math.exp(-((abs(x)-.033)/.023)**2 - ((z-.010)/.008)**2)
+            lips = math.exp(-(x/.023)**2 - ((z+.055)/.006)**2)
+            y += .016*nose_bump + .005*bridge - .004*socket + .003*brow + .004*lips
             cheek_bump = math.exp(-(((abs(x) - 0.048) / 0.032) ** 2) - (((z + 0.028) / 0.028) ** 2))
             y += 0.008 * cheek_bump
         v.co = Vector((x, y, z))
@@ -346,12 +350,15 @@ def build_sculpted_head(col, parent_torso, loc_on_torso, mat_face, mat_skin, mat
     for zi, z_val in enumerate((0.03, -drop * 0.33, -drop * 0.68, -drop)):
         row = []
         flare = 1.0 + 0.16 * (zi / 3.0)
+        if variant == "languang":
+            flare = (1., 1., .77, .48)[zi]
         for ai in range(n_arc):
             t = (ai / (n_arc - 1)) * 2.0 - 1.0  # -1..+1 around back hemisphere
             ang = math.pi + t * 1.15
             rx = 0.106 * flare
             ry = 0.075 * flare
-            row.append((math.sin(ang) * rx, math.cos(ang) * ry - 0.010, z_val))
+            tip = .009*math.sin(ai*2.37) if zi == 3 else 0
+            row.append((math.sin(ang) * rx, math.cos(ang) * ry - 0.010, z_val+tip))
         mantle_rings.append(row)
     loft_rings(hbbm, mantle_rings, cap_bottom=False, cap_top=False, closed_u=False)
     hbbm.to_mesh(hb_obj.data)
@@ -360,7 +367,7 @@ def build_sculpted_head(col, parent_torso, loc_on_torso, mat_face, mat_skin, mat
     smooth_subsurf(hb_obj, levels=1, apply_mod=True)
 
     # v5.0.1: generic low twin-tails (black long straight hair, tied low at ear level)
-    if variant != "boy":
+    if variant == "jk":
         mat_tie = make_mat("Mat_HairTieNavy", (0.10, 0.14, 0.26, 1.0), roughness=0.55)
         for side in (-1.0, 1.0):
             ctrl_t = [
@@ -381,7 +388,17 @@ def build_sculpted_head(col, parent_torso, loc_on_torso, mat_face, mat_skin, mat
             tbm.free()
             smooth_subsurf(tie, levels=1, apply_mod=True)
 
-    # Wire-frame glasses for Languang Winter Girl cleanly centered around enlarged eyes!
+    # A loose tie at the nape, with tapered strands on the existing hair bone.
+    if variant == "languang":
+        for i in range(7):
+            t = (i-3)/3
+            add_hair_ribbon(f"Nape_{i}", hair_back, [
+                (t*.049, -.060, .015), (t*.021, -.086, -.041),
+                (t*.027, -.102, -.103), (t*.036+.009, -.108, -.192),
+                (t*.031+.017, -.096, -.294+.037*math.sin(i*2.3))],
+                .018, .002, .011)
+
+    # Wire-frame glasses
     if variant == "languang":
         mat_clip = make_mat("Mat_HairClip", (0.86, 0.88, 0.92, 1.0), roughness=0.20, metallic=0.88)
         clip = new_mesh_obj("HairClip", col, mat_clip, parent=head, loc=(-0.068, 0.082, 0.178), rot=(0.15, 0.35, 0.3))
@@ -451,7 +468,10 @@ def build_arm_and_hand(col, name, parent_torso, side, shoulder_loc, mat_sleeve, 
     rings = [
         ell_ring(0.045, 0.060, 0.058, cx=side * 0.016, cy=0.0, segs=22),  # Tucks cleanly inside shoulder!
         ell_ring(0.000, 0.062, 0.058, cx=0.0, cy=0.0, segs=22),
-        ell_ring(-0.20, 0.052, 0.050, cx=0.0, cy=0.004, segs=22),
+        ell_ring(-0.17, 0.052, 0.050, cy=0.004, segs=22),
+        ell_ring(-0.215, 0.056, 0.055, cy=-0.004, segs=22),
+        ell_ring(-0.236, 0.047, 0.046, cy=0.003, segs=22),
+        ell_ring(-0.256, 0.052, 0.048, cy=0.006, segs=22),
         ell_ring(-0.40, 0.043, 0.042, cx=0.0, cy=0.010, segs=22),
         ell_ring(-0.43, 0.037, 0.036, cx=0.0, cy=0.012, segs=22),
     ]
@@ -611,16 +631,16 @@ def build_languang_uniform_person(is_boy: bool = False, is_tommy: bool = False) 
     pants_img = load_img("pants_denim.png" if is_tommy else "pants_languang.png")
 
     mat_face = make_mat("Mat_Face", roughness=0.48, sss=0.24, tex_img=face_img)
-    mat_skin = make_mat("Mat_Skin", (0.94, 0.84, 0.76, 1.0) if is_boy else (0.98, 0.88, 0.81, 1.0), roughness=0.48, sss=0.25)
-    mat_hair = make_mat("Mat_Hair", roughness=0.34, tex_img=hair_img, double_sided=True)
+    mat_skin = make_mat("Mat_Skin", (0.47, 0.27, 0.175, 1.0) if is_boy else (0.58, 0.345, 0.23, 1.0), roughness=0.48, sss=0.25)
+    mat_hair = make_mat("Mat_Hair", roughness=0.62, tex_img=hair_img, double_sided=True)
     mat_jacket = make_mat("Mat_TommyShirt" if is_tommy else "Mat_LanguangJacket", roughness=0.68 if is_tommy else 0.74, tex_img=uni_img)
-    mat_navy_sl = make_mat("Mat_TommySleeve" if is_tommy else "Mat_LanguangSleeveNavy", (0.11, 0.64, 0.75, 1.0) if is_tommy else (0.11, 0.15, 0.23, 1.0), roughness=0.72)
-    mat_white_sl = make_mat("Mat_LanguangSleeveWhite", (0.94, 0.95, 0.97, 1.0), roughness=0.68)
+    mat_navy_sl = make_mat("Mat_TommySleeve" if is_tommy else "Mat_LanguangSleeveNavy", (0.11, 0.64, 0.75, 1.0) if is_tommy else (0.021, 0.034, 0.069, 1.0), roughness=0.86)
+    mat_white_sl = make_mat("Mat_LanguangSleeveWhite", (0.49, 0.52, 0.55, 1.0), roughness=0.86)
     mat_gold_sl = make_mat("Mat_LanguangGold", (0.93, 0.75, 0.20, 1.0), roughness=0.60)
     mat_zip = make_mat("Mat_SilverZip", (0.82, 0.85, 0.90, 1.0), roughness=0.20, metallic=0.88)
     mat_pants = make_mat("Mat_DenimJeans" if is_tommy else "Mat_TrackPants", roughness=0.82, tex_img=pants_img)
-    mat_shoe = make_mat("Mat_SneakerWhite", (0.94, 0.95, 0.96, 1.0), roughness=0.38)
-    mat_sole = make_mat("Mat_SneakerSole", (0.86, 0.87, 0.90, 1.0), roughness=0.60)
+    mat_shoe = make_mat("Mat_SneakerWhite", (0.36, 0.385, 0.40, 1.0), roughness=0.72)
+    mat_sole = make_mat("Mat_SneakerSole", (0.085, 0.091, 0.10, 1.0), roughness=0.85)
 
     root = bpy.data.objects.new("HeroRoot", None)
     link_obj(root, col)
@@ -636,6 +656,9 @@ def build_languang_uniform_person(is_boy: bool = False, is_tommy: bool = False) 
     bm = bmesh.new()
     rings = [
         ell_ring(-0.07, 0.156 * w_sc, 0.114, cy=0.0, segs=36, front_pinch=0.04),
+        ell_ring(-0.046, 0.157 * w_sc, 0.115, segs=36),
+        ell_ring(-0.026, 0.171 * w_sc, 0.124, segs=36),
+        ell_ring(0.013, 0.155 * w_sc, 0.113, segs=36),
         ell_ring(0.05,  0.146 * w_sc, 0.106, cy=0.002, segs=36, front_pinch=0.04),
         ell_ring(0.20,  0.138 * w_sc, 0.098, cy=0.004, segs=36, front_pinch=0.05 if is_boy else 0.07),
         ell_ring(0.34,  0.160 * w_sc, 0.112, cy=0.006, segs=36, front_pinch=0.07 if is_boy else 0.15),
@@ -698,12 +721,17 @@ def build_languang_uniform_person(is_boy: bool = False, is_tommy: bool = False) 
         leg.parent = root
         leg.location = Vector((-side * 0.084, 0.0, hip_h))
 
-        pant = new_mesh_obj(lname + "_Pants", col, mat_pants if is_boy else mat_skin, parent=leg)
+        pant = new_mesh_obj(lname + "_Pants", col, mat_pants, parent=leg)
         pbm = bmesh.new()
         loft_rings(pbm, [
             ell_ring(0.06,  0.078, 0.078, segs=24),
             ell_ring(-0.10, 0.072, 0.072, segs=24),
-            ell_ring(-0.40, 0.064, 0.064, cy=0.002, segs=24),
+            ell_ring(-0.32, 0.064, 0.065, cy=0.002, segs=24),
+            ell_ring(-0.39, 0.067, 0.069, cy=0.009, segs=24),
+            ell_ring(-0.43, 0.063, 0.061, cy=0.003, segs=24),
+            ell_ring(-0.47, 0.065, 0.065, cy=-0.004, segs=24),
+            ell_ring(-hip_h + 0.18, 0.054, 0.054, cy=-0.003, segs=24),
+            ell_ring(-hip_h + 0.14, 0.062, 0.061, cy=0.005, segs=24),
             ell_ring(-hip_h + 0.12, 0.052, 0.052, cy=-0.002, segs=24),
             ell_ring(-hip_h + 0.07, 0.044, 0.044, cy=0.0, segs=24),
         ])
@@ -723,26 +751,6 @@ def build_languang_uniform_person(is_boy: bool = False, is_tommy: bool = False) 
         smooth_subsurf(shoe, levels=2, apply_mod=True)
         smooth_subsurf(sole, levels=1, apply_mod=True)
 
-    if not is_boy:
-        # v5.0.1: navy pleated school skirt + white socks for the Languang girl
-        mat_skirt = make_mat("Mat_LanguangSkirtNavy", (0.09, 0.13, 0.23, 1.0), roughness=0.72, double_sided=True)
-        skirt = new_mesh_obj("Skirt", col, mat_skirt, parent=root, loc=(0.0, 0.0, hip_h))
-        skbm = bmesh.new()
-        segs = 72
-        sk_rings = []
-        for z, r_base, pleat in ((0.07, 0.150, 0.002), (-0.06, 0.188, 0.012), (-0.18, 0.238, 0.019), (-0.27, 0.260, 0.023)):
-            ring = []
-            for si in range(segs):
-                a = 2.0 * math.pi * si / segs
-                r = r_base + (pleat if si % 2 == 0 else -pleat * 0.65)
-                ring.append((r * math.cos(a), r * 0.80 * math.sin(a), z))
-            sk_rings.append(ring)
-        loft_rings(skbm, sk_rings, cap_bottom=False, cap_top=True)
-        skbm.to_mesh(skirt.data)
-        skbm.free()
-        for poly in skirt.data.polygons:
-            poly.use_smooth = True
-
     if not is_tommy:
         bind_student(col, hip_h)
     out_glb = OUT_DIR / ("hero_vice_tommy.glb" if is_tommy else ("hero_boy_uniform.glb" if is_boy else "hero_languang_girl.glb"))
@@ -754,14 +762,14 @@ def build_hero_jk_girl() -> None:
     clear_scene()
     col = ensure_collection("Hero_JK")
 
-    face_img = load_img("face_girl.png")
+    face_img = load_img("student_girl.png")
     hair_img = load_img("hair_strand.png")
     jk_img = load_img("uniform_jk_sailor.png")
     cat_img = load_img("plush_cat.png")
 
     mat_face = make_mat("Mat_Face", roughness=0.48, sss=0.24, tex_img=face_img)
-    mat_skin = make_mat("Mat_Skin", (0.98, 0.88, 0.81, 1.0), roughness=0.48, sss=0.25)
-    mat_hair = make_mat("Mat_Hair", roughness=0.34, tex_img=hair_img, double_sided=True)
+    mat_skin = make_mat("Mat_Skin", (0.58, 0.345, 0.23, 1.0), roughness=0.48, sss=0.25)
+    mat_hair = make_mat("Mat_Hair", roughness=0.62, tex_img=hair_img, double_sided=True)
     mat_jk_top = make_mat("Mat_JKSailorTop", roughness=0.72, tex_img=jk_img)
     mat_navy = make_mat("Mat_JKSkirtNavy", (0.09, 0.12, 0.20, 1.0), roughness=0.74, double_sided=True)
     mat_cream = make_mat("Mat_JKCream", (0.96, 0.94, 0.90, 1.0), roughness=0.66)

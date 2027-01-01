@@ -9,7 +9,7 @@ const SIZE := Vector2i(1920, 1080)
 const REQUIRED_MESHES := [
 	"Classroom101_Interior", "Classroom_StudyDetails", "Classroom_DailyTaskBoard",
 	"Classroom_RearBanner", "Campus_StreetDetails", "Campus_StreetScooters",
-	"Campus_GardenBorders", "Bulletin_Face_0", "Bulletin_Face_Back_0", "Campus_ACUnits", "Campus_V502_Facade", "Campus_3D_Frames_Railings",
+	"District_Walls_0", "Campus_GardenPlaza", "Campus_GardenBorders", "Bulletin_Face_0", "Bulletin_Face_Back_0", "Campus_ACUnits", "Campus_V502_Facade", "Campus_3D_Frames_Railings",
 ]
 
 var game
@@ -84,6 +84,8 @@ func _run() -> void:
 	game.hud.visible = true
 	if not await _tour():
 		return _fail("Tour, map or season control regression")
+	if not await _teaching_rounds():
+		return _fail("Classroom verification failed at " + str(report.get("current_room", 0)))
 	if OS.get_environment("CAMPUS_GAMEPLAY_MEDIA") == "1":
 		if not await _record_walk():
 			return _fail("Could not capture the 1080p tour")
@@ -110,7 +112,7 @@ func _validate_world() -> String:
 		return "Missing original campus GLB (layout fallback is not a pass)"
 	if game.colliders.is_empty() or game.campus_poly.size() < 3 or game.aerial.aerial_shots.size() != 21:
 		return "R2 layout, registration or aerial tracks missing"
-	if game.interactions.door_nodes.size() != 2:
+	if game.interactions.door_nodes.size() != 109 or game.teaching.rooms.size() != 108:
 		return "Missing interactive doors"
 	var meshes := campus.find_children("*", "MeshInstance3D", true, false)
 	report.mesh_count = meshes.size()
@@ -294,8 +296,17 @@ func _details() -> bool:
 	_pose(487.5, 774.5, 511.1, 774.5, -0.055)
 	if not await _view("classroom_rear"):
 		return false
-	_pose(460, 812, 437, 782, 0.14)
+	_pose(455, 855, 455, 775, 0.23)
 	if not await _view("west_facade"):
+		return false
+	_pose(1538, 1113, 1518, 1100, -0.29)
+	if not await _view("gate_blossom"):
+		return false
+	_pose(1065, 1078, 1061, 1069, 0.97)
+	if not await _view("avenue_canopy"):
+		return false
+	_pose(1365, 825, 1344, 474, 0.065)
+	if not await _view("campus_horizon"):
 		return false
 	_pose(390, 832, 387, 845, -0.2)
 	if not await _view("scooters"):
@@ -369,6 +380,81 @@ func _tour() -> bool:
 			game.hud.visible = true
 	report.tour_stops = names
 	return true
+
+
+# The directory buttons select a landing, not the room interior. Exercise
+# the game movement resolver through every individual doorway in both directions.
+func _teaching_rounds() -> bool:
+	var plan = game.teaching
+	var checks := []
+	_tap(KEY_F8)
+	await RenderingServer.frame_post_draw
+	if not plan.panel.visible or plan.buttons.size() != 27 or plan.floor_buttons.size() != 4:
+		return false
+	if not await _view("classroom_directory"):
+		return false
+	var models := {}
+	for mi: MeshInstance3D in game.campus_root.find_children("*", "MeshInstance3D", true, false):
+		models[str(mi.name)] = mi
+	for fl in 4:
+		for button: Button in plan.buttons:
+			var n := (fl+1)*100+int(button.get_meta("suffix"))
+			report.current_room = n
+			if not plan.panel.visible:
+				game._open_directory()
+			plan.floor_buttons[fl].pressed.emit()
+			button.pressed.emit()
+			var room: Dictionary = plan.rooms[n]
+			var door: Dictionary = room.door
+			if plan.panel.visible or plan.level != fl or game.rig.player_pos.distance_to(room.landing) > 0.01:
+				return false
+			var prefix := "Classroom_" if n == 101 else "Classroom_%d_" % n
+			for part in ["StudyDetails","Chalkboard","DailyTaskBoard","RearBanner","PodiumScreen","WallCharts"]:
+				var mi := models.get(prefix + part) as MeshInstance3D
+				if not mi or not mi.mesh or not mi.is_visible_in_tree():
+					print("[CampusQA] missing ",prefix,part)
+					return false
+				var centre: Vector3 = mi.global_transform * mi.get_aabb().get_center()
+				if centre.distance_to(room.landing) > 14.0:
+					print("[CampusQA] displaced ",prefix,part,centre)
+					return false
+			if door.open: # 101 was opened in the continuous keyboard check.
+				game.interactions.trigger_interact(room.landing, game.camera)
+				game.interactions.step(.15, room.landing, game.camera, game._analytic_ground)
+			var target: Vector3 = room.landing
+			target.z = room.hinge.z
+			if not game._is_blocked(target.x,target.z,target.y):
+				print("[CampusQA] door did not block ",n)
+				return false
+			game._handle_interact()
+			game.interactions.step(.15, room.landing, game.camera, game._analytic_ground)
+			if not door.open or door.angle < 1.57 or game._is_blocked(target.x,target.z,target.y):
+				print("[CampusQA] could not open ",n)
+				return false
+			game._resolve_horizontal(0, -3.3*room.side)
+			var inside: Vector3 = game.rig.player_pos
+			if absf(inside.z-target.z) < 1.60 or absf(game._analytic_ground(inside.x,inside.z)-inside.y) > .01:
+				print("[CampusQA] blocked entry ",n,inside,target)
+				return false
+			if n in [205, 319, 422, 427]:
+				game.hud.visible = false
+				game.rig.reset_pose(inside, PI/2.0 if room.side > 0 else -PI/2.0, -0.061)
+				if not await _view("classroom_%d" % n):
+					return false
+				game.hud.visible = true
+			game._resolve_horizontal(0, 3.3*room.side)
+			if game.rig.player_pos.distance_to(room.landing) > .04:
+				return false
+			game._handle_interact()
+			game.interactions.step(.15, room.landing, game.camera, game._analytic_ground)
+			if door.open or not game._is_blocked(target.x,target.z,target.y):
+				return false
+			checks.append({"number":n, "wing":room.block, "entry":_xyz(inside), "subject":room.subject})
+	report.classrooms = checks
+	report.erase("current_room")
+	game._teleport_to(0)
+	print("[CampusQA] verified entrances and returns ",checks.size())
+	return checks.size() == 108
 
 
 # A separate sequence of scripted camera takes in the actual running scene.
