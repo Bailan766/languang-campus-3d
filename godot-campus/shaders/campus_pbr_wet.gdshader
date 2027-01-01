@@ -100,15 +100,15 @@ void fragment() {
 		vec2 cell = vec2(step(0.5, room_id), step(0.5, fract(room_id*2.0)));
 		if (has_rooms) { room = texture(room_atlas, (cell+coord)*0.5).rgb; }
 		float high = smoothstep(1.0, 25.0, wpos.y);
-		base *= mix(0.63, 0.96, pane) * mix(0.63, 1.20, high);
-		base += room * vec3(0.055, 0.073, 0.079) * (1.0-edge);
+		base *= mix(0.55, 0.74, pane) * mix(0.72, 1.10, high);
+		base += room * vec3(0.032, 0.046, 0.052) * (1.0-edge);
 		raw_r = mix(0.14, 0.23, pane);
 		window_light = smoothstep(0.28, 0.55, room_id);
 	}
 	ALBEDO = base;
 	ROUGHNESS = raw_r;
 	METALLIC = metal_val;
-	SPECULAR = is_glass ? 0.47 : mix(0.48, 0.90, puddle);
+	SPECULAR = is_glass ? 0.36 : mix(0.48, 0.90, puddle);
 	if (has_normal) {
 		NORMAL_MAP = texture(normal_tex, uv).rgb;
 		NORMAL_MAP_DEPTH = mix(normal_strength, 0.05, puddle);

@@ -191,6 +191,35 @@ def _gen_fallback_sky(variant: str) -> Image.Image:
     return Image.fromarray(np.clip(col, 0.0, 255.0).astype(np.uint8), "RGB")
 
 
+def _dusk_clouds(folder: Path) -> None:
+    """Combine the two CC0 domes, preserving cloud detail through the LDR export."""
+    day = np.asarray(Image.open(folder/'sky_day_2k.jpg'), dtype=np.float32)
+    dusk = np.asarray(Image.open(folder/'sky_sunset_2k.jpg'), dtype=np.float32)
+    h = day.shape[0]
+    y = np.arange(h, dtype=np.float32)
+    altitude = np.clip(1.0-2.0*y/h, 0, 1)
+    source = day[(h*.5*(1.0-altitude**.78)).astype(int)]
+    cloud = np.clip((source[...,0]/np.maximum(source[...,2],1)-.48)*2.0,0,1)
+    altitude = altitude[:,None]
+    cloud *= np.clip(altitude*12,0,1)
+    sun = np.clip((dusk[...,0]-191)/64,0,1)
+    warm = np.clip(.48*sun + np.exp(-((altitude-.115)/.19)**2)*.68,0,1)
+
+    def blend(a,b,amount):
+        return a + (b-a)*amount[...,None]
+
+    sky = blend(np.array([93,131,177]),np.array([30,54,102]),np.clip(altitude*1.34,0,1))
+    sky = blend(sky,np.array([234,137,92]),warm*np.exp(-altitude*4.0))
+    color = blend(np.array([85,94,144]),np.array([238,153,130]),warm)
+    color *= .68+.42*source[...,0:1]/255.
+    color += np.clip(cloud-np.roll(cloud,-4,axis=0),0,1)[...,None]*[64,41,19]
+    sky = blend(sky,color,cloud*.92)
+    sky += (sun**5*np.exp(-altitude*3.7))[...,None]*[78,68,46]
+    ground = dusk*[.37,.36,.42]
+    result = blend(ground,sky,np.clip((h*.5+42-y[:,None])/42,0,1))
+    Image.fromarray(np.clip(result,0,255).astype(np.uint8)).save(folder/'sky_sunset_2k.jpg',quality=94)
+
+
 def _generate_detail_noise(out_path: Path) -> None:
     """Synthesize a seamless 512x512 organic weathering map in 0.80-1.00 range (mean ~0.90) for clean BLEND_MODE_MUL."""
     w = h = 512
@@ -260,6 +289,7 @@ def main() -> None:
             fb_img.save(jpg_path, "JPEG", quality=92, optimize=True)
             print(f"[Fallback Sky] Generated procedural 2K panorama -> {jpg_path.name}")
 
+    _dusk_clouds(tex_work)
     _generate_detail_noise(tex_work / "detail_noise.png")
     print(f"Finished Poly Haven CC0 fetch ({ok_sets}/{len(PBR_ASSETS)} PBR sets, 3x 2K skies, detail_noise.png).")
 

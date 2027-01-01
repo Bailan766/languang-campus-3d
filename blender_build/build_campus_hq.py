@@ -328,7 +328,7 @@ def add_walkable_rooms(detail_col):
     mat_metal = make_simple_mat('Mat_DarkFrame', (0.18, 0.20, 0.23), roughness=0.34, metallic=0.55)
     mat_book_blue = make_simple_mat('Mat_BookBlue', (0.14, 0.36, 0.72), roughness=0.66)
     mat_book_red = make_simple_mat('Mat_BookRed', (0.74, 0.16, 0.16), roughness=0.66)
-    mat_door = make_simple_mat('Mat_DoorWood', (0.48, 0.30, 0.20), roughness=0.42, metallic=0.10, double_sided=True)
+    mat_door = make_simple_mat('Mat_DoorWood', (0.18, 0.093, 0.049), roughness=0.67, metallic=0.02, double_sided=True)
     mat_glass_door = make_simple_mat('Mat_DoorGlass', (0.20, 0.36, 0.46), roughness=0.06, metallic=0.48, double_sided=True)
     mat_light = make_simple_mat('Mat_InteriorLight', (0.99, 0.99, 0.96), roughness=0.20,
                                 emissive=(1.0, 0.98, 0.92), em_str=3.0)
@@ -421,7 +421,11 @@ def add_walkable_rooms(detail_col):
     # West, East, South classroom walls + sage dado wainscoting
     add_box_mesh(bm, 479.5, 480.6, 0.08, 3.40, 760.0, 789.0, 1)  # West chalkboard wall
     add_box_mesh(bm, 511.4, 512.5, 0.08, 3.40, 760.0, 789.0, 1)  # East rear wall
-    add_box_mesh(bm, 480.0, 503.0, 0.08, 3.40, 785.2, 787.0, 1)  # South wall left of door
+    # Clerestories above the notice board admit indirect light from the gallery.
+    add_box_mesh(bm, 480.0, 503.0, 0.08, 2.53, 785.2, 787.0, 1)
+    add_box_mesh(bm, 480.0, 503.0, 3.18, 3.40, 785.2, 787.0, 1)
+    for x0, x1 in ((480,482), (490,492), (500,503)):
+        add_box_mesh(bm, x0, x1, 2.53, 3.18, 785.2, 787.0, 1)
     add_box_mesh(bm, 509.0, 512.0, 0.08, 3.40, 785.2, 787.0, 1)  # South wall right of door
     add_box_mesh(bm, 503.0, 509.0, 2.52, 3.40, 785.2, 787.0, 2)  # Transom above classroom door
     add_box_mesh(bm, 480.6, 480.85, 0.08, 1.06, 760.6, 785.2, 8) # West wainscot
@@ -459,11 +463,23 @@ def add_walkable_rooms(detail_col):
             bm_d, size=1.0,
             matrix=Matrix.Translation((width_m * 0.5, 0.0, height_m * 0.5)) @ Matrix.Diagonal((width_m, 0.07, height_m, 1.0))
         )
+        if not is_glass_door:
+            # Recessed centre panels, a kick plate and handles on both sides.
+            for sign in (-1, 1):
+                for xc, zc, w, h in ((.47,1.28,.81,2.04),(1.43,1.28,.81,2.04)):
+                    bmesh.ops.create_cube(bm_d, size=1, matrix=Matrix.Translation((xc,sign*.043,zc)) @ Matrix.Diagonal((w,.019,h,1.)))
+                for xc, zc, w, h in ((.95,.10,1.87,.17),(1.71,1.1,.05,.34),(1.63,1.1,.20,.03)):
+                    part = bmesh.ops.create_cube(bm_d, size=1, matrix=Matrix.Translation((xc,sign*(.083 if w<.3 else .049),zc)) @ Matrix.Diagonal((w,.042,h,1.)))
+                    for vertex in part['verts']:
+                        for face in vertex.link_faces:
+                            face.material_index = 1
         m_door = bpy.data.meshes.new(obj_name)
         bm_d.to_mesh(m_door)
         bm_d.free()
         ob = bpy.data.objects.new(obj_name, m_door)
         ob.data.materials.append(mat_glass_door if is_glass_door else mat_door)
+        if not is_glass_door:
+            ob.data.materials.append(mat_metal)
         ob.location = px_to_blender_m(hinge_px, h_bottom_m, hinge_pz)
         detail_col.objects.link(ob)
         return ob
@@ -498,10 +514,10 @@ def add_walkable_rooms(detail_col):
 def add_southeast_gate_and_lights(detail_col):
     """Build Douyin-authentic White Twin-Sail Tensile Membrane Gate, Curved Stone Monument Wall & Avenue Lampposts."""
     signs = TEX_WORK / 'signs'
-    mat_canopy = make_simple_mat('Mat_WhiteTensileCanopy', (0.93, 0.94, 0.95), roughness=0.52, double_sided=True)
-    mat_truss = make_simple_mat('Mat_GateSteelTruss', (0.86, 0.87, 0.89), roughness=0.36, metallic=0.65)
+    mat_canopy = make_simple_mat('Mat_WhiteTensileCanopy', (0.54, 0.57, 0.58), roughness=0.52, double_sided=True)
+    mat_truss = make_simple_mat('Mat_GateSteelTruss', (0.54, 0.56, 0.58), roughness=0.36, metallic=0.65)
     mat_slate = make_simple_mat('Mat_MonumentSlate', (0.16, 0.19, 0.23), roughness=0.68)
-    mat_hedge = make_simple_mat('Mat_HedgeGreen', (0.035, 0.106, 0.029), roughness=0.88)
+    mat_hedge = bpy.data.materials['slab']
     mat_pole = make_simple_mat('Mat_LamppostDark', (0.15, 0.17, 0.20), roughness=0.42, metallic=0.60)
     mat_bulb = make_simple_mat('Mat_LampBulb', (1.0, 0.84, 0.55), roughness=0.20, emissive=(1.0, 0.72, 0.38), em_str=2.2)
 
@@ -572,8 +588,8 @@ def add_southeast_gate_and_lights(detail_col):
     bm_m = bmesh.new()
     center_wall = px_to_blender_m(1517.0, 0.16, 1106.0)
     bmesh.ops.create_cone(bm_m, cap_ends=True, cap_tris=False, segments=24,
-                          radius1=5.2, radius2=4.6, depth=0.72,
-                          matrix=Matrix.Translation(center_wall + Vector((0, 0, 0.36))))
+                          radius1=4.67, radius2=4.48, depth=0.58,
+                          matrix=Matrix.Translation(center_wall + Vector((0, 0, 0.29))))
     m_hedge = bpy.data.meshes.new('Gate_MonumentHedge')
     bm_m.to_mesh(m_hedge)
     bm_m.free()

@@ -47,7 +47,11 @@ void vertex() {
 void fragment() {
 	vec4 tex = albedo_tint;
 	if (has_albedo) {
-		tex *= texture(albedo_tex, UV);
+		vec2 uv = UV;
+		if (is_foliage && uv.x < 0.5 && uv.y > 0.5 && (season.y > 0.54 || campus_autumn > 0.38)) {
+			uv.y -= 0.5;
+		}
+		tex *= texture(albedo_tex, uv);
 	}
 	if (alpha_cutout && has_albedo) {
 		// Keep opaque trunks and pennants in the depth pass too.
@@ -57,10 +61,16 @@ void fragment() {
 	if (is_foliage) {
 		float shade = dot(col, vec3(0.30, 0.57, 0.13));
 		float sunlit = smoothstep(2.4, 10.5, v_world.y);
-		col = mix(col, vec3(shade), 0.14) * mix(vec3(1.02, 0.93, 0.84), vec3(1.27, 1.10, 0.91), sunlit);
+		float rim = 1.0 - abs(dot(NORMAL, VIEW));
+		float petal = smoothstep(0.39, 0.79, min(tex.r, tex.b));
+		col = mix(col, tex.rgb*0.96, petal);
+		col *= mix(0.88, 1.13, rim);
+		col = mix(col, vec3(shade), 0.21) * mix(vec3(1.02, 0.93, 0.84), vec3(1.27, 1.10, 0.91), sunlit);
 	} else if (is_wood) {
 		vec2 grain_uv = vec2(v_world.x*1.2 + v_world.z*1.7, v_world.y*0.28);
 		float grain = texture(grain_tex, grain_uv).r;
+		float pore = texture(grain_tex, grain_uv*vec2(5.4, 2.2)).r;
+		col *= clamp(1.0+(pore-0.9)*2.5,0.71,1.27);
 		col *= (0.67 + 0.52*grain) * mix(0.42, 1.0, smoothstep(0.0, 0.74, v_world.y));
 	}
 	if (is_foliage && campus_autumn > 0.01) {
@@ -72,7 +82,7 @@ void fragment() {
 	}
 	ALBEDO = col * mix(1.0, 0.82, clamp(campus_wetness, 0.0, 1.0) * 0.5);
 	if (is_foliage) {
-		BACKLIGHT = col * 0.46 + vec3(0.035, 0.042, 0.008);
+		BACKLIGHT = col * vec3(0.60, 0.49, 0.21) + vec3(0.031, 0.037, 0.008);
 	}
 	ROUGHNESS = mix(roughness_val, 0.36, clamp(campus_wetness, 0.0, 1.0) * 0.7);
 	SPECULAR = is_foliage ? 0.27 : 0.20;

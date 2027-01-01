@@ -139,7 +139,7 @@ func _ready() -> void:
 	add_child(player_hero)
 
 	companion_hero = CharacterVisual.new()
-	companion_hero.setup_hero(1, true)
+	companion_hero.setup_hero(2, true)
 	add_child(companion_hero)
 
 	rig = CameraRig.new()
@@ -427,7 +427,7 @@ func _setup_environment() -> void:
 	env_res.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env_res.ssao_enabled = not is_mobile and RenderingServer.get_rendering_device() != null
 	env_res.ssao_radius = 1.4
-	env_res.ssao_intensity = 1.55
+	env_res.ssao_intensity = 1.28
 	env_res.ssao_power = 1.35
 	env_res.ssil_enabled = false
 	env_res.ssil_radius = 5.0
@@ -456,7 +456,7 @@ func _setup_environment() -> void:
 	sun.directional_shadow_blend_splits = not is_mobile
 	sun.shadow_bias = 0.03
 	sun.shadow_normal_bias = 0.82
-	sun.shadow_opacity = 0.85
+	sun.shadow_opacity = 0.93
 	sun.shadow_blur = 1.28
 	add_child(sun)
 
@@ -893,6 +893,8 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 					sm.set_shader_parameter("emission_color", Vector3(bm.emission.r, bm.emission.g, bm.emission.b))
 				var is_glass_mat := low_nm.contains("glass") or bm.resource_name == "blue"
 				sm.set_shader_parameter("is_glass", is_glass_mat)
+				if bm.resource_name in ["pitch", "stripe", "court", "red", "rubber", "track"]:
+					sm.set_shader_parameter("tint_color", bm.albedo_color * Color(0.78,0.78,0.78))
 				if is_glass_mat and interior_tex:
 					sm.set_shader_parameter("room_atlas", interior_tex)
 					sm.set_shader_parameter("has_rooms", true)
@@ -1228,16 +1230,16 @@ func _apply_lighting(idx: int) -> void:
 		if sky_res.sky_material == sky_mat:
 			sky_mat.sky_top_color = Color(0.22, 0.50, 0.88)
 			sky_mat.sky_horizon_color = Color(0.76, 0.87, 0.96)
-		env_res.ambient_light_sky_contribution = 0.54
+		env_res.ambient_light_sky_contribution = 0.68
 		env_res.ambient_light_color = Color(0.71, 0.79, 0.90)
-		env_res.ambient_light_energy = 0.89
-		env_res.tonemap_exposure = 0.90
+		env_res.ambient_light_energy = 0.75
+		env_res.tonemap_exposure = 0.87
 		env_res.fog_light_color = Color(0.76, 0.85, 0.94)
-		env_res.fog_density = 0.00115
-		env_res.adjustment_contrast = 1.01
+		env_res.fog_density = 0.00082
+		env_res.adjustment_contrast = 1.035
 		env_res.adjustment_saturation = 1.01
 		sun.light_color = Color(1.0, 0.943, 0.868)
-		sun.light_energy = 0.82 if RenderingServer.get_rendering_device() == null else 1.34
+		sun.light_energy = 0.91 if RenderingServer.get_rendering_device() == null else 1.34
 		sun.rotation_degrees = Vector3(-38.0, -44.0, 0.0)
 	elif lighting_idx == 1:
 		# 1: Documentary Overcast Soft Daylight
@@ -1267,14 +1269,14 @@ func _apply_lighting(idx: int) -> void:
 			sky_mat.sky_curve = 0.32
 		env_res.ambient_light_sky_contribution = 0.55
 		env_res.ambient_light_color = Color(0.58, 0.64, 0.82)
-		env_res.ambient_light_energy = 0.81
-		env_res.tonemap_exposure = 0.97
+		env_res.ambient_light_energy = 0.70
+		env_res.tonemap_exposure = 0.89
 		env_res.fog_light_color = Color(0.88, 0.56, 0.66) if is_vice_grade else Color(0.84, 0.64, 0.52)
-		env_res.fog_density = 0.00155
+		env_res.fog_density = 0.00116
 		env_res.adjustment_contrast = 1.03
 		env_res.adjustment_saturation = 1.24 if is_vice_grade else 1.12
 		sun.light_color = Color(1.0, 0.68, 0.58) if is_vice_grade else Color(1.0, 0.74, 0.50)
-		sun.light_energy = 1.07 if RenderingServer.get_rendering_device() == null else 1.52
+		sun.light_energy = 0.92 if RenderingServer.get_rendering_device() == null else 1.52
 		sun.rotation_degrees = Vector3(-16.0, -63.0, 0.0)
 	else:
 		# 3: Evening Self-Study Night | 5: Vice City 1986 Neon Night
@@ -1781,7 +1783,7 @@ func _cycle_photo_filter() -> void:
 	var fnames := ["写实原片", "胶片暖调", "罪城1986复古", "黑白纪实"]
 	if photo_filter_idx == 0:
 		env_res.adjustment_saturation = 1.08
-		env_res.adjustment_contrast = 1.01
+		env_res.adjustment_contrast = 1.035
 	elif photo_filter_idx == 1:
 		env_res.adjustment_saturation = 1.22
 		env_res.adjustment_contrast = 1.12

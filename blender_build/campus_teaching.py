@@ -86,6 +86,7 @@ def populate(collection, layout, convert, signs, load_img, make_mat):
     lift = make_mat('Mat_TeachingLift', (.27,.30,.31), .39, .48)
     numbers = _material('Mat_TeachingNumber', (.2,.3,.4), load_img(signs/'teaching_numbers.png'))
     boards = [_material('Mat_Lesson_%d'%i, (.05,.1,.08), load_img(signs/f'lesson_{i}.png')) for i in range(len(LESSONS))]
+    pane = bpy.data.materials['Mat_FacadePane']
     board_meshes = []
     for material in boards:
         mesh = bpy.data.objects['Classroom_Chalkboard'].data.copy()
@@ -160,8 +161,17 @@ def populate(collection, layout, convert, signs, load_img, make_mat):
                 # Per-bay facade skin, leaving the true 1.90 m template opening clear.
                 def local(x):
                     return mid+side*(x-496)*sx
-                for l,r in ((479.5,503),(509,512.5)):
-                    box(brick,local(l),local(r),h+.08,h+3.44,0,.08)
+                box(brick,local(509),local(512.5),h+.08,h+3.44,0,.08)
+                for bottom,top in ((.08,2.53),(3.18,3.44)):
+                    box(brick,local(479.5),local(503),h+bottom,h+top,0,.08)
+                for l,r in ((479.5,482),(490,492),(500,503)):
+                    box(brick,local(l),local(r),h+2.53,h+3.18,0,.08)
+                for l,r in ((482,490),(492,500)):
+                    box(pane,local(l),local(r),h+2.53,h+3.18,-.30,-.24)
+                    for x in (l,l+4,r):
+                        box(dark,local(x-.1),local(x+.1),h+2.53,h+3.18,-.35,.02)
+                    for y in (2.53,3.16):
+                        box(rail,local(l-.14),local(r+.14),h+y,h+y+.05,-.4,.22)
                 box(brick,local(503),local(509),h+2.53,h+3.44,0,.08)
                 for l,r in ((502.65,503),(509,509.35)):
                     box(dark,local(l),local(r),h+.08,h+2.61,.08,.28)

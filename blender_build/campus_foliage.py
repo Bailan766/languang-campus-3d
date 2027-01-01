@@ -75,7 +75,11 @@ def _leaf_geometry(points, triangles):
         x, y, z = [sum(points[i][axis] for i in triangle) / 3 for axis in range(3)]
         angle = math.atan2(y, x) + rng.uniform(-1.75, 1.75)
         tilt = rng.uniform(-0.45, 1.28)
-        half = rng.uniform(0.029, 0.061)
+        half = rng.uniform(0.023, 0.053)
+        cell = rng.choices((0,1,2,3), weights=(36,25,17,22))[0]
+        dx, dy = (cell%2)*.5, (.5 if cell < 2 else 0.)
+        if cell == 2:
+            tilt = rng.uniform(-.17, .74)
         ca, sa = math.cos(angle), math.sin(angle)
         rise = math.cos(tilt) * half * 1.09
         lean = math.sin(tilt) * half * 1.09
@@ -83,7 +87,7 @@ def _leaf_geometry(points, triangles):
         for side, tip in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
             vertices.append((x - side * sa * half + tip * ca * lean,
                              y + side * ca * half + tip * sa * lean,
-                             z + tip * rise, (side + 1) * 0.5, (tip + 1) * 0.5))
+                             z + tip * rise, dx+.25+side*.246, dy+.25+tip*.246))
         faces.append((start, start + 1, start + 2, start + 3))
         light = min(1.0, 0.63 + 0.35 * z + rng.uniform(-0.09, 0.12))
         colors.extend([(light * rng.uniform(0.84, 1.0), light, light * 0.90, 1.0)] * 4)
@@ -117,7 +121,7 @@ def build_tree_template_meshes(tex_work, load_img):
     tex = tex_work / 'tex'
     materials = [
         _material('Tree_Bark', (0.13, 0.08, 0.05), load_img(tex / 'tree_trunk.png')),
-        _material('Tree_Leaves', (0.11, 0.22, 0.05), load_img(tex / 'leaf_cluster_rgba.png'), leaves=True),
+        _material('Tree_Leaves', (0.11, 0.22, 0.05), load_img(tex / 'canopy.png'), leaves=True),
         _material('Tree_Branches', (0.16, 0.11, 0.07), load_img(tex / 'tree_branches.png')),
     ]
     parts = []
@@ -139,6 +143,8 @@ def build_tree_template_meshes(tex_work, load_img):
                 vertices = [(*p, u, 1.0 - v) for p, (u, v) in zip(points, uvs)]
                 faces = triangles
         mesh.from_pydata([p[:3] for p in vertices], [], faces)
+        if slot == 2:
+            mesh.validate(verbose=False)
         uv_layer = mesh.uv_layers.new(name='UVMap')
         for loop in mesh.loops:
             uv_layer.data[loop.index].uv = vertices[loop.vertex_index][3:]

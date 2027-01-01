@@ -62,6 +62,24 @@ def generate_atlases(folder):
             draw.line(pts[i:i+2], fill=shade(color, .45+i*.094), width=10-i)
     atlas.filter(ImageFilter.GaussianBlur(.48)).save(folder/'botanical.png')
 
+    # Four canopy tiles, including the original leaf scan proxy. Fine ivory
+    # racemes hang below the twigs of selected trees during the green season.
+    crown = atlas.copy()
+    crown.paste(Image.open(folder/'leaf_cluster_rgba.png'), (512,512))
+    draw = ImageDraw.Draw(crown)
+    for center in (95, 202, 310, 418):
+        start = 512 + rng.randint(150,260)
+        length = rng.randint(106,210)
+        draw.line((center,start,center-8,start+length),fill=(126,111,65),width=4)
+        for k in range(45):
+            t = rng.random()
+            x = center-8*t+rng.uniform(-37,37)*(1.05-t*.67)
+            y = start+t*length
+            r = rng.uniform(5,13)*(1.14-t*.5)
+            draw.ellipse((x-r,y-r,x+r,y+r),fill=shade((226,223,190),rng.uniform(.58,.92)))
+            draw.ellipse((x-r*.8,y-r*.8,x+.66*r,y+.15*r),fill=shade((250,249,234),rng.uniform(.84,1.0)))
+    crown.filter(ImageFilter.GaussianBlur(.58)).save(folder/'canopy.png')
+
     # A repeat spans eight 3.6 m bays and eight floors. Alternate laid-back
     # balconies with double windows, curtains, sunshades and condenser units.
     facade = Image.new('RGB', (1024, 1024))
@@ -149,7 +167,7 @@ def _planting(collection, convert, material):
                       (tx+sx, ty+sy, z+h), (tx-sx, ty-sy, z+h)),
                      tiles[tile], (.22, .28, .22), (gain, gain, gain*.92))
 
-    def shrub(x, y, z, r, height, density, bloom=False):
+    def shrub(x, y, z, r, height, density, bloom=False, grass=True):
         spin = rng.random()*math.tau
         for i in range(density):
             a = spin+i*2.39996
@@ -160,6 +178,8 @@ def _planting(collection, convert, material):
             sprig(x+dx*r*t*.79, y+dy*r*t*.79, z+base, a+rng.uniform(-.89, .89),
                   rng.uniform(.43, .76), top-base, t*rng.uniform(.16, .43),
                   2 if bloom and i%8 == 0 else rng.randrange(2))
+        if not grass:
+            return
         for i in range(density//3):
             a = rng.uniform(0, math.tau)
             sprig(x+r*math.cos(a), y+r*math.sin(a), z, a, .36, rng.uniform(.14, .39), .07, 3)
@@ -167,7 +187,11 @@ def _planting(collection, convert, material):
     x, y, z = convert(1517, .16, 1106)
     for i in range(42):
         a = i*math.tau/42
-        shrub(x+4.79*math.cos(a), y+4.79*math.sin(a), z, .65, rng.uniform(.83, .98), 42, True)
+        shrub(x+4.79*math.cos(a), y+4.79*math.sin(a), z-.11, .65, rng.uniform(.91, 1.14), 48, True, False)
+        shrub(x+4.02*math.cos(a), y+4.02*math.sin(a), z+.50, .66, rng.uniform(.31,.46), 16, False, False)
+    for i in range(46):
+        a, r = i*2.39996, 3.7*math.sqrt(i/46)
+        shrub(x+r*math.cos(a), y+r*math.sin(a), z+.53, .62, rng.uniform(.18,.32), 15, False, False)
     foliage.link('Campus_GardenBorders', collection, material)
     foliage = _Surface()
     for px in [662, 676, 691, 706, 721, 842, 857, 872, 887, 901]:

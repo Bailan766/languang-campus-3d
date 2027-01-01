@@ -302,10 +302,10 @@ func _details() -> bool:
 	_pose(1538, 1113, 1518, 1100, -0.29)
 	if not await _view("gate_blossom"):
 		return false
-	_pose(1065, 1078, 1061, 1069, 0.97)
+	_pose(1058, 1082, 1061, 1069, 0.91)
 	if not await _view("avenue_canopy"):
 		return false
-	_pose(1365, 825, 1344, 474, 0.065)
+	_pose(1372, 612, 1152, 370, 0.081)
 	if not await _view("campus_horizon"):
 		return false
 	_pose(390, 832, 387, 845, -0.2)
@@ -438,9 +438,11 @@ func _teaching_rounds() -> bool:
 				return false
 			if n in [205, 319, 422, 427]:
 				game.hud.visible = false
-				game.rig.reset_pose(inside, PI/2.0 if room.side > 0 else -PI/2.0, -0.061)
+				var centre: Vector3 = game._px_to_world(float(room.mid)+10*room.side*room.sx, float(room.front)-12.5*room.side)
+				game.rig.reset_pose(Vector3(centre.x,inside.y,centre.z), PI/2.0 if room.side > 0 else -PI/2.0, -0.075)
 				if not await _view("classroom_%d" % n):
 					return false
+				game.rig.reset_pose(inside, 0 if room.side > 0 else PI, 0)
 				game.hud.visible = true
 			game._resolve_horizontal(0, 3.3*room.side)
 			if game.rig.player_pos.distance_to(room.landing) > .04:
