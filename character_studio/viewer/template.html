@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; connect-src blob: data:; base-uri 'none'; form-action 'none'">
+<title>课间 · 角色预览</title>
+<style>
+:root{color-scheme:light;--ink:#283044;--paper:#faf9f6;--sub:#656b76;--wine:#903f55;--line:#e2e1df;--gutter:clamp(14px,2.15vw,42px)}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;height:100dvh;min-height:350px;background:var(--paper);color:var(--ink);font:14px/1.4 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;display:grid;grid-template-rows:auto minmax(130px,1fr) auto;padding:env(safe-area-inset-top) max(var(--gutter),env(safe-area-inset-right)) env(safe-area-inset-bottom) max(var(--gutter),env(safe-area-inset-left));-webkit-font-smoothing:antialiased}
+header,footer,.identity,.tools,.switch,.actions,button,.hint{display:flex;align-items:center}
+header,footer{justify-content:space-between;gap:12px;padding:clamp(12px,2.1vh,24px) 0}
+.identity{gap:13px;white-space:nowrap}.mark{width:34px;height:34px;color:var(--wine)}
+h1{margin:0;font:600 27px/1.2 'Songti SC',STSong,SimSun,serif;letter-spacing:.1em}
+.caption{color:var(--sub);border-left:1px solid #d2d1d0;padding-left:16px;font-size:13px;letter-spacing:.15em}
+.hint{color:var(--sub);gap:8px;font-size:12px;letter-spacing:.04em}.hint i{width:3px;height:3px;border-radius:50%;background:#a29d9e;margin:0 6px}
+.tools,.actions{gap:12px}svg{display:block;width:18px;height:18px;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.65;fill:none;flex-shrink:0}
+button{border:0;color:inherit;background:transparent;justify-content:center;gap:7px;font:inherit;font-size:13px;font-weight:500;letter-spacing:.025em;white-space:nowrap;cursor:pointer;min-height:42px;min-width:42px;border-radius:11px;padding:0 14px;touch-action:manipulation;transition:color .15s,background-color .15s,box-shadow .15s}
+button:focus-visible,canvas:focus-visible{outline:3px solid #a35c71;outline-offset:2px}button:disabled{opacity:.5;cursor:wait}
+.switch{padding:3px;background:#efeeeb;border-radius:12px;gap:2px}.switch button{min-height:36px;border-radius:9px;color:#565d6b}.switch button[aria-pressed=true]{background:#fff;color:var(--ink);box-shadow:0 1px 4px #3223201c;font-weight:600}
+.swatch{width:14px;height:14px;border-radius:50%;box-shadow:inset 0 0 0 1px #0001;background:linear-gradient(130deg,#fff 15%,#e1e0dd 50%,#a7acb2)}.original{background:linear-gradient(125deg,#ece6d5 32%,#a25360 33% 58%,#3e4761 59%)}
+#save{background:var(--ink);color:#fff;padding:0 18px}#spin,#reset{border:1px solid var(--line)}#reset{padding:0}#spin[aria-pressed=true]{background:var(--wine);border-color:var(--wine);color:white}
+#spin[aria-pressed=true] .play,#spin[aria-pressed=false] .pause{display:none}
+.angles button{font-variant-numeric:tabular-nums;letter-spacing:0;padding:0 13px}.angles button[aria-pressed=true]{background:var(--ink);color:#fff}
+main{isolation:isolate;position:relative;overflow:hidden;border-radius:18px;background:#dedfe2;display:grid;place-items:center}
+canvas{display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;outline-offset:-4px!important}canvas:active{cursor:grabbing}
+#notice{z-index:1;font-size:14px;letter-spacing:.09em;text-align:center;padding:16px;pointer-events:none}
+@media(hover:hover){button:enabled:hover{background-color:#e2e0de}#save:enabled:hover{background:#444e64}#spin[aria-pressed=true]:hover{background:#7b3246}}
+@media(max-width:1060px){.switch button{padding-inline:10px}.hint{display:none}.actions{gap:8px}}
+@media(max-width:875px){footer{display:grid;grid-template-columns:1fr auto;gap:10px}.angles{grid-row:1;grid-column:1/-1;justify-self:center}.angles button{padding-inline:18px}.frames{justify-self:start}.caption{display:none}}
+@media(max-width:560px){:root{--gutter:10px}header,footer{padding:10px 0;gap:8px}.identity,.tools,.actions{gap:6px}.mark{width:25px;height:25px}h1{font-size:22px}.switch{gap:0}.switch button{min-height:39px;padding-inline:9px;gap:5px}.angles,.frames{width:100%}.angles button,.frames button{flex:1;min-width:0;padding:0 3px}.angles button{font-size:12px}#save{padding:0 12px;min-height:44px}#save span{display:none}#spin{padding-inline:10px;gap:4px}main{border-radius:13px}}
+@media(max-width:400px){.swatch,.auto-prefix{display:none}.switch button{padding-inline:5px}}
+@media(max-height:500px) and (min-width:640px){header,footer{padding:6px 0}footer{display:flex;gap:6px}.angles{width:auto}.switch button{padding-inline:6px;font-size:12px;min-width:34px}.auto-prefix{display:none}#spin{padding-inline:7px}}
+@media(prefers-reduced-motion:reduce){button{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="identity">
+    <svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><g fill="currentColor" stroke="none"><path id="petal" d="M20 17C14 13 13 6 20 1c7 5 6 12 0 16Z"/><use href="#petal" transform="rotate(72 20 20)"/><use href="#petal" transform="rotate(144 20 20)"/><use href="#petal" transform="rotate(216 20 20)"/><use href="#petal" transform="rotate(288 20 20)"/><circle cx="20" cy="20" r="1.65"/></g></svg>
+    <h1>课间</h1><span class="caption">角色预览</span>
+  </div>
+  <div class="hint"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></svg>拖动旋转<i></i>滚轮或双指缩放</div>
+  <div class="tools">
+    <div class="switch" role="group" aria-label="显示材质">
+      <button data-look="source" aria-pressed="true"><span class="swatch original"></span>原材质</button>
+      <button data-look="clay" aria-pressed="false"><span class="swatch"></span>素模</button>
+    </div>
+    <button id="save" aria-label="保存截图" title="保存纯画面 PNG"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/></svg><span>保存截图</span></button>
+  </div>
+</header>
+<main>
+  <canvas id="stage" tabindex="0" aria-label="课间三维角色。拖动或用方向键旋转，用滚轮、双指或加减键缩放。"></canvas>
+  <div id="notice" role="status">正在载入模型…</div>
+</main>
+<footer>
+  <div class="switch frames" role="group" aria-label="取景">
+    <button data-mode="face">特写</button><button data-mode="portrait" aria-pressed="true">头肩</button><button data-mode="half">半身</button><button data-mode="full">全身</button>
+  </div>
+  <div class="switch angles" role="group" aria-label="视角">
+    <button data-angle="-90">左 90°</button><button data-angle="-35">左 35°</button><button data-angle="0" aria-pressed="true">正面</button><button data-angle="35">右 35°</button><button data-angle="90">右 90°</button><button data-angle="180">背面</button>
+  </div>
+  <div class="actions">
+    <button id="spin" aria-pressed="false"><svg viewBox="0 0 24 24" class="play" aria-hidden="true"><path d="M7 4v16l13-8Z"/></svg><svg viewBox="0 0 24 24" class="pause" aria-hidden="true"><path stroke-width="3" d="M8 5v14M16 5v14"/></svg><span id="spinLabel"><span class="auto-prefix">自动</span>旋转</span></button>
+    <button id="reset" aria-label="重置视角" title="重置为正面头肩视图"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg></button>
+  </div>
+</footer>
+<script>window.MODEL='__MODEL_B64__'</script>
+<script>__BUNDLE__</script>
+</body>
+</html>

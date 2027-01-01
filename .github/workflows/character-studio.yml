@@ -1,0 +1,59 @@
+name: Native character — Blender & Three.js
+on:
+  push:
+    branches: [art/native-sailor]
+    paths: ['character_studio/**', '.github/workflows/character-studio.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  studio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: character_studio
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install verified Blender 4.2.3 and viewer dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://download.blender.org/release/Blender4.2
+          curl -fsSL --retry 3 "$base/blender-4.2.3-linux-x64.tar.xz" -o blender.tar.xz
+          curl -fsSL --retry 3 "$base/blender-4.2.3.sha256" | awk '/linux-x64.tar.xz$/ {print $1 "  blender.tar.xz"}' | sha256sum -c -
+          tar -xf blender.tar.xz
+          cd character_studio
+          python3 -m venv .env
+          .env/bin/pip install numpy==2.2.6 pillow==11.3.0
+          npm install --no-audit --no-fund --no-save --ignore-scripts three@0.180.0 esbuild@0.25.12 playwright@1.56.1
+          ./node_modules/.bin/playwright install --with-deps chromium
+          sudo apt-get install -y fonts-noto-cjk
+      - name: Build new native geometry and studio renders
+        working-directory: character_studio
+        run: |
+          .env/bin/python maps.py
+          ../blender-4.2.3-linux-x64/blender -b --factory-startup --disable-autoexec --python-exit-code 2 -P studio.py
+      - name: Package offline viewer and capture the actual WebGL canvas
+        working-directory: character_studio
+        run: |
+          node capture.mjs
+          .env/bin/python sheet.py
+          cd dist
+          sha256sum *.glb *.blend *.html *.png *.json > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: contact-sheet-${{ github.run_number }}
+          retention-days: 7
+          path: character_studio/dist/Review.jpg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-sailor-${{ github.run_number }}
+          retention-days: 7
+          path: character_studio/dist/
+          if-no-files-found: error
