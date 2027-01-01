@@ -136,7 +136,7 @@ jobs:
           export XDG_DATA_HOME="$RUNNER_TEMP/images"
           timeout 1100 xvfb-run -a -s '-screen 0 1600x900x24' ./godot --path godot-campus --display-driver x11 --audio-driver Dummy --rendering-method gl_compatibility --windowed --resolution 1600x900 --fixed-fps 30 --script res://release_views.gd 2>&1 | tee logs/views.log
           grep -F '[Release views] complete' logs/views.log
-          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|^ERROR:' logs/views.log; then exit 1; fi
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|ERROR:' logs/views.log; then exit 1; fi
           /usr/bin/python3 - <<'PY'
           from pathlib import Path
           from PIL import Image, ImageStat
@@ -177,9 +177,9 @@ jobs:
           cp templates/windows_release_x86_64.exe "$HOME/.local/share/godot/export_templates/4.4.1.stable/"
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb xauth libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers
-          xvfb-run -a ./godot --audio-driver Dummy --rendering-driver vulkan --rendering-method mobile --path godot-campus --import > import.log 2>&1 || { tail -45 import.log; exit 1; }
+          bash campus-qa/import_game.sh import.log
           ./godot --headless --path godot-campus --export-release 'Windows Desktop' "$PWD/Windows/LanguangCampus.exe" > export.log 2>&1 || { tail -50 export.log; exit 1; }
-          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^ERROR:|Parse Error' import.log export.log; then exit 1; fi
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|ERROR:|Parse Error' import.log export.log; then exit 1; fi
           test -s Windows/LanguangCampus.exe && test -s Windows/LanguangCampus.pck
           printf '@echo off\r\nstart "" "%%~dp0LanguangCampus.exe" --rendering-method gl_compatibility\r\n' > Windows/OpenGL.cmd
           cp godot-campus/fonts/OFL.txt Windows/
@@ -240,9 +240,7 @@ jobs:
           SETTINGS
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb xauth libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers
-          xvfb-run -a ./godot --audio-driver Dummy --rendering-driver vulkan --rendering-method mobile --path godot-campus --import > import.log 2>&1 || { tail -45 import.log; exit 1; }
-          grep -F 'Vulkan' import.log
-          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^ERROR:|Parse Error' import.log; then exit 1; fi
+          bash campus-qa/import_game.sh import.log
       - name: Sign the arm64 release APK
         env:
           CAMPUS_STORE: ${{ secrets.CAMPUS_STORE_BASE64 }}
@@ -256,7 +254,7 @@ jobs:
           printf '%s' "$CAMPUS_STORE" | base64 --decode > "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH"
           unset CAMPUS_STORE
           ./godot --headless --path godot-campus --export-release Android "$PWD/LanguangCampus-Android-arm64-$VERSION.apk" > export.log 2>&1 || { tail -45 export.log; exit 1; }
-          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^ERROR:|Parse Error' export.log; then exit 1; fi
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|ERROR:|Parse Error' export.log; then exit 1; fi
       - name: Check certificate, release manifest and ABI
         run: |
           apk="LanguangCampus-Android-arm64-$VERSION.apk"
@@ -302,7 +300,7 @@ jobs:
           editor="$PWD/Godot.app/Contents/MacOS/Godot"
           "$editor" --audio-driver Dummy --rendering-method gl_compatibility --path godot-campus --import > import.log 2>&1 || { tail -45 import.log; exit 1; }
           "$editor" --headless --path godot-campus --export-release macOS "$PWD/LanguangCampus.app" > export.log 2>&1 || { tail -50 export.log; exit 1; }
-          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^ERROR:|Parse Error' import.log export.log; then exit 1; fi
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|ERROR:|Parse Error' import.log export.log; then exit 1; fi
           zip="LanguangCampus-macOS-Universal-$VERSION.zip"
           ditto -c -k --keepParent --norsrc LanguangCampus.app "$zip"
           ditto -xk "$zip" reopen
@@ -314,7 +312,7 @@ jobs:
           "$program" --headless --quit-after 12 2>&1 | tee startup.log
           grep -F 'campus_hq loaded' startup.log
           grep -F 'R2 tree instances: 698' startup.log
-          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^ERROR:|Parse Error' startup.log; then exit 1; fi
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|ERROR:|Parse Error' startup.log; then exit 1; fi
       - uses: actions/upload-artifact@v4
         with:
           name: macos-universal
