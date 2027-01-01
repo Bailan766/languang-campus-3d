@@ -594,8 +594,8 @@ def main():
     tex_dir = TEX_WORK / 'tex'
     tex_dir.mkdir(exist_ok=True)
     from campus_landscape import generate_atlases
-    generate_atlases(tex_dir)
     save_leaf_cluster_rgba(tex_dir / 'leaf_cluster_rgba.png')
+    generate_atlases(tex_dir)
 
     print('Prepared all v7.0 botanical, classroom, CC0 PBR textures and signage PNGs in:', TEX_WORK)
 
