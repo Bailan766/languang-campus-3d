@@ -45,17 +45,18 @@ jobs:
           sha256sum -c environment/bake-inputs.sha256
           (cd environment && sha256sum -c baked.sha256)
           cat environment/bake-report.txt
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
       - name: Generate original rigged students and vehicles
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq fonts-noto-cjk python3-pil python3-numpy python3-fonttools
-          base=https://download.blender.org/release/Blender4.2
-          curl -fsSL --retry 3 "$base/blender-4.2.3-linux-x64.tar.xz" -o blender.tar.xz
-          curl -fsSL --retry 3 "$base/blender-4.2.3.sha256" | awk '/linux-x64.tar.xz$/ {print $1 "  blender.tar.xz"}' | sha256sum -c -
-          tar -xf blender.tar.xz
+          python -m pip install --only-binary=:all: 'numpy==1.26.4' 'bpy==4.2.23'
+          python -c 'import bpy; print(bpy.app.version_string); assert bpy.app.version[:2] == (4, 2)'
           mkdir -p characters tex_work
           /usr/bin/python3 blender_build/gen_character_textures.py tex_work
-          ./blender-4.2.3-linux-x64/blender -b --factory-startup --disable-autoexec --python-exit-code 2 -P blender_build/build_gta_assets.py -- tex_work characters
+          python blender_build/build_gta_assets.py -- tex_work characters
           /usr/bin/python3 blender_build/gen_audio.py godot-campus/audio
           /usr/bin/python3 campus-qa/stage_release.py
           tar -czf campus.tar.gz godot-campus game.sha256 campus-qa tools/verify_journal.gd
