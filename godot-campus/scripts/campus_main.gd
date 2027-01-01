@@ -827,6 +827,17 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 				mat_cache[cache_key] = bm
 				continue
 
+			if bm.resource_name.begins_with("Mat_CyclesBaked_Classroom101") and bm.albedo_texture and detail_tex and not is_mobile:
+				var surface := ShaderMaterial.new()
+				surface.shader = preload("res://shaders/classroom_finish.gdshader")
+				surface.set_shader_parameter("irradiance", bm.albedo_texture)
+				surface.set_shader_parameter("grain", detail_tex)
+				surface.set_shader_parameter("plan_origin", origin_px)
+				surface.set_shader_parameter("metres", m_per_px)
+				mat_cache[cache_key] = surface
+				mesh.surface_set_material(s, surface)
+				continue
+
 			if bm.resource_name.begins_with("Mat_CyclesBaked_"):
 				# Cycles has already shaded the walls and desks. Multiplying
 				# the per-vertex architectural AO again darkens the room.
@@ -846,6 +857,15 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 				fm.set_shader_parameter("albedo_tint", bm.albedo_color)
 				mat_cache[cache_key] = fm
 				mesh.surface_set_material(s, fm)
+				continue
+
+			if bm.resource_name.begins_with("Mat_Classroom_") and not bm.albedo_texture:
+				bm.vertex_color_use_as_albedo = true
+				bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+				if bm.resource_name.contains("Laminate") or bm.resource_name.contains("Enamel"):
+					bm.roughness = 0.67
+					bm.metallic_specular = 0.29
+				mat_cache[cache_key] = bm
 				continue
 
 			if nm.contains("Classroom_") and bm.albedo_texture:

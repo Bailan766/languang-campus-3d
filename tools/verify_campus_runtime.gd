@@ -124,6 +124,12 @@ func _validate_world() -> String:
 			continue
 		missing.erase(str(mi.name))
 		for i in mi.mesh.get_surface_count():
+			var finish := mi.get_active_material(i) as ShaderMaterial
+			if finish and finish.shader == preload("res://shaders/classroom_finish.gdshader"):
+				baked = finish.get_shader_parameter("irradiance") is Texture2D and finish.get_shader_parameter("grain") is Texture2D
+				if not baked:
+					return "Missing teaching shell textures"
+				report.finished_shells = int(report.get("finished_shells", 0)) + 1
 			var mat := mi.get_active_material(i) as BaseMaterial3D
 			if mat and mat.resource_name.begins_with("Mat_FacadePane"):
 				if mat.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED or mat.albedo_color.a >= 1.0:
@@ -132,6 +138,8 @@ func _validate_world() -> String:
 			if mat and mat.resource_name.begins_with("Mat_CyclesBaked_Classroom101"):
 				baked = mat.albedo_texture != null
 	report.transparent_surfaces = panes
+	if int(report.get("finished_shells", 0)) != 108:
+		return "Expected 108 classroom lightmaps, got " + str(report.get("finished_shells", 0))
 	if not missing.is_empty() or panes == 0 or not baked:
 		return "Missing meshes %s, pane surfaces %d, baked 101 %s" % [missing, panes, baked]
 	var trees := {}
@@ -148,10 +156,16 @@ func _validate_world() -> String:
 	for vehicle in game.vehicles.vehicles:
 		if not str(vehicle.car_node.name).begins_with("Vehicle_"):
 			return "Fallback vehicle: " + str(vehicle.root.name)
+	var seated := 0
 	var students := 0
 	for npc in game.npcs.npcs:
 		if npc.visual.is_inside_tree() and npc.visual.has_student_rig():
 			students += 1
+			if npc.get("seated", false) and npc.visual._sit_mix > 0.95:
+				seated += 1
+	report.seated_npcs = seated
+	if seated != 4:
+		return "Missing seated poses " + str(seated)
 	report.rigged_npcs = students
 	if students < 20:
 		return "No rigged students"
@@ -409,7 +423,7 @@ func _teaching_rounds() -> bool:
 			if plan.panel.visible or plan.level != fl or game.rig.player_pos.distance_to(room.landing) > 0.01:
 				return false
 			var prefix := "Classroom_" if n == 101 else "Classroom_%d_" % n
-			for part in ["StudyDetails","Chalkboard","DailyTaskBoard","RearBanner","PodiumScreen","WallCharts"]:
+			for part in ["StudyDetails","Schoolbags","Chalkboard","DailyTaskBoard","RearBanner","PodiumScreen","WallCharts"]:
 				var mi := models.get(prefix + part) as MeshInstance3D
 				if not mi or not mi.mesh or not mi.is_visible_in_tree():
 					print("[CampusQA] missing ",prefix,part)
@@ -430,6 +444,12 @@ func _teaching_rounds() -> bool:
 			game.interactions.step(.15, room.landing, game.camera, game._analytic_ground)
 			if not door.open or door.angle < 1.57 or game._is_blocked(target.x,target.z,target.y):
 				print("[CampusQA] could not open ",n)
+				return false
+			# The same threshold one storey away must still collide.
+			var other_floor := (fl+1)%4
+			var other: Dictionary = plan.rooms[100*(other_floor+1)+n%100]
+			if other.door.open or not game._is_blocked(target.x, target.z, other.landing.y):
+				print("[CampusQA] door state leaked ",n," -> ",other.number)
 				return false
 			game._resolve_horizontal(0, -3.3*room.side)
 			var inside: Vector3 = game.rig.player_pos
@@ -453,10 +473,66 @@ func _teaching_rounds() -> bool:
 				return false
 			checks.append({"number":n, "wing":room.block, "entry":_xyz(inside), "subject":room.subject})
 	report.classrooms = checks
+	report.independent_thresholds = checks.size()
+	if not _check_landings():
+		return false
+	game._visit_room(401)
+	game.hud.visible = false
+	_pose(521,791.2,490,787.0,-0.05)
+	if not await _view("fourth_floor_gallery"):
+		return false
+	game._apply_lighting(2)
+	_pose(490,792,630,992,0.047)
+	if not await _view("balcony_dusk"):
+		return false
+	game._apply_lighting(0)
+	game.hud.visible = true
 	report.erase("current_room")
 	game._teleport_to(0)
 	print("[CampusQA] verified entrances and returns ",checks.size())
 	return checks.size() == 108
+
+
+# Operate the end-of-corridor controls at each floor and walk against the guard rails.
+func _check_landings() -> bool:
+	var plan = game.teaching
+	var landings := []
+	for wing: Dictionary in plan.blocks:
+		var suffix := int(wing.rooms.back())
+		for fl in 4:
+			var n := (fl+1)*100+suffix
+			report.current_room = n
+			game._visit_room(n)
+			var room: Dictionary = plan.rooms[n]
+			var lift: Vector3 = game._px_to_world(wing.lift, wing.front + 3.9*wing.side)
+			lift.y = room.landing.y
+			game._resolve_horizontal(lift.x-room.landing.x,0)
+			if game.rig.player_pos.distance_to(lift) > .04:
+				print("[CampusQA] corridor blocked before lift ",n,game.rig.player_pos,lift)
+				return false
+			if fl > 0:
+				game._resolve_horizontal(0,2.3*wing.side)
+				var rail_pos: Vector2 = game._world_to_px(game.rig.player_pos.x,game.rig.player_pos.z)
+				if (rail_pos.y-wing.front)*wing.side > 6.01 or absf(plan.ground(rail_pos)-lift.y) > .01:
+					return false
+				game._resolve_horizontal(0,lift.z-game.rig.player_pos.z)
+			game._handle_interact()
+			if not plan.panel.visible or plan.selection != fl:
+				print("[CampusQA] could not use lift ",n)
+				return false
+			var dest := (fl+1)%4
+			plan.floor_buttons[dest].pressed.emit()
+			for button: Button in plan.buttons:
+				if int(button.get_meta("suffix")) == suffix:
+					button.pressed.emit()
+					break
+			var dest_n := (dest+1)*100+suffix
+			if plan.panel.visible or plan.level != dest or game.rig.player_pos.distance_to(plan.rooms[dest_n].landing) > .01:
+				return false
+			landings.append([n,dest_n])
+	report.lift_transitions = landings
+	print("[CampusQA] verified corridor lift transitions ",landings.size())
+	return landings.size() == 32
 
 
 # A separate sequence of scripted camera takes in the actual running scene.

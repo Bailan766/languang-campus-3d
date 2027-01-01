@@ -66,6 +66,56 @@ def paint_signs(folder, font):
         im.save(folder/f'lesson_{i}.png')
 
 
+def _schoolbags(convert, make_mat):
+    """Shared arrangements. Keep bags on the seats and leave walking lanes clear."""
+    import bpy
+    import math
+    import random
+    from campus_street_details import _Batch
+    canvas = [make_mat('Mat_Classroom_Bag_' + name, color, .89) for name, color in
+              [('Ink', (.018,.029,.054)), ('Pine', (.044,.086,.077)),
+               ('Clay', (.178,.063,.048)), ('Tape', (.38,.39,.34))]]
+    meshes = []
+    for variant in range(8):
+        rng = random.Random(9280 + variant)
+        batch = _Batch(convert)
+        for seat in rng.sample(range(12), 3 + variant%3):
+            row, col = divmod(seat, 3)
+            batch.at(490+6*col-(2.6 if row == 3 else 0), (764.2,769.7,777.6,781.9)[row], .521)
+            x = .50 + .017*col
+            fabric = canvas[rng.randrange(3)]
+            height = rng.uniform(.368, .433)
+            rings = []
+            for t, radius in ((0,.85), (.045,1), (.56,1.01), (.83,.91), (.95,.71), (1,.38)):
+                ring = []
+                for i in range(12):
+                    a = i*math.tau/12
+                    ring.append(batch.vertex(x+.04*t+.095*radius*math.cos(a), .159*radius*math.sin(a), height*t))
+                if rings:
+                    batch.bridge(fabric,rings[-1],ring)
+                rings.append(ring)
+            batch.face(fabric,*reversed(rings[0]))
+            batch.face(fabric,*rings[-1])
+            for side in (-1,1):
+                batch.tube(canvas[0], [(x+.08,side*.08,.07),(x+.132,side*.09,.22),
+                                       (x+.119,side*.066,height*.84),(x+.06,side*.042,height*.95)],.013)
+            batch.tube(canvas[0],[(x+.04,-.037,height-.008),(x+.04,-.029,height+.038),
+                                  (x+.04,.029,height+.038),(x+.04,.037,height-.008)],.009)
+            batch.box(fabric,x-.086,0,.126,.066,.234,.168,.025)
+            batch.box(canvas[0],x-.119,0,.193,.009,.204,.012)
+            batch.box(canvas[3],x-.12,-.046,.155,.009,.068,.024)
+        mesh = bpy.data.meshes.new('SeatBags_%d' % variant)
+        mesh.from_pydata(batch.verts,[],batch.faces)
+        for material in batch.materials:
+            mesh.materials.append(material)
+        mesh.polygons.foreach_set('material_index', batch.indices)
+        for face in mesh.polygons:
+            face.use_smooth = len(face.vertices)==4
+        mesh.update()
+        meshes.append(mesh)
+    return meshes
+
+
 def populate(collection, layout, convert, signs, load_img, make_mat):
     import bpy
     from mathutils import Matrix
@@ -87,6 +137,7 @@ def populate(collection, layout, convert, signs, load_img, make_mat):
     numbers = _material('Mat_TeachingNumber', (.2,.3,.4), load_img(signs/'teaching_numbers.png'))
     boards = [_material('Mat_Lesson_%d'%i, (.05,.1,.08), load_img(signs/f'lesson_{i}.png')) for i in range(len(LESSONS))]
     pane = bpy.data.materials['Mat_FacadePane']
+    bag_meshes = _schoolbags(convert, make_mat)
     board_meshes = []
     for material in boards:
         mesh = bpy.data.objects['Classroom_Chalkboard'].data.copy()
@@ -143,6 +194,10 @@ def populate(collection, layout, convert, signs, load_img, make_mat):
                 number = (floor+1)*100+suffix
                 origin = convert(mid, h, front)
                 mat = Matrix.Translation(origin) @ Matrix.Diagonal((sx*side,side,1.,1.)) @ Matrix.Translation(-reference)
+                prefix = 'Classroom_' if number == 101 else f'Classroom_{number}_'
+                bags = bpy.data.objects.new(prefix+'Schoolbags', bag_meshes[(suffix*5+floor*3+i)%8])
+                bags.matrix_world = mat
+                collection.objects.link(bags)
                 for original in source:
                     # Reuse the baked 101, including its original door and teaching props.
                     if number == 101:
