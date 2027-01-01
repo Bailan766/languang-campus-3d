@@ -23,6 +23,7 @@ const SFX_BUS := "SFX"
 
 const DEFAULTS := {
 	"ui_scale": 1.0,
+	"motion_scale": 1.0,
 	"master_volume": 1.0,
 	"music_volume": 1.0,
 	"sfx_volume": 1.0,
@@ -36,7 +37,7 @@ static func load_all() -> Dictionary:
 		for key in DEFAULTS.keys():
 			out[key] = float(cfg.get_value(SECTION, key, DEFAULTS[key]))
 	out["ui_scale"] = clampf(float(out["ui_scale"]), 0.7, 1.5)
-	for key in ["master_volume", "music_volume", "sfx_volume"]:
+	for key in ["motion_scale", "master_volume", "music_volume", "sfx_volume"]:
 		out[key] = clampf(float(out[key]), 0.0, 1.0)
 	return out
 

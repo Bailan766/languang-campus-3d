@@ -244,3 +244,4 @@ func _select_floor(fl: int) -> void:
 func show_directory() -> void:
 	_select_floor(level)
 	panel.show()
+	if not buttons.is_empty(): buttons[0].grab_focus()

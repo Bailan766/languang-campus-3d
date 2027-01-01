@@ -60,7 +60,7 @@ var origin_px := Vector2(781.5, 655.0)
 var m_per_px := 0.3208364643913673
 var map_ctrl: InteractiveCampusMap
 var stats_lbl: Label
-var settings_values := {"ui_scale": 1.0, "master_volume": 1.0, "music_volume": 1.0, "sfx_volume": 1.0}
+var settings_values := {"motion_scale": 1.0, "ui_scale": 1.0, "master_volume": 1.0, "music_volume": 1.0, "sfx_volume": 1.0}
 var binder_ref: InputBinder
 var vice_ref: ViceCitySystem
 var perf_ref: PerfMonitor
@@ -973,6 +973,12 @@ func _cycle_focus(backwards: bool) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if menu_open and event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_B:
+		if not rebinding_action_id.is_empty(): _cancel_rebind()
+		elif not _pending.is_empty(): _reset_footer()
+		else: set_open(false)
+		get_viewport().set_input_as_handled()
+		return
 	if not menu_open or not event is InputEventKey:
 		return
 	if not rebinding_action_id.is_empty():
@@ -1006,7 +1012,9 @@ func _input(event: InputEvent) -> void:
 
 
 func _build_settings() -> void:
-	_text(content_vbox, "触屏驾驶", 28)
+	_text(content_vbox, "镜头与触控", 28)
+	_add_setting_slider("motion_scale", "镜头动感", 0.0, 1.0, 0.05)
+	_text(content_vbox,"调到 0% 可关闭步行起伏、落地震动和冲刺视角变化。",21,SLATE,true)
 	_toggle(content_vbox, "双踏板    /    左侧转向，右侧油门和刹车", pedal_mode_enabled, _set_pedals)
 	_add_setting_slider("ui_scale", "摇杆与按键大小", 0.7, 1.5, 0.05)
 	_rule(content_vbox)
@@ -1015,7 +1023,7 @@ func _build_settings() -> void:
 	_add_setting_slider("music_volume", "车载电台", 0.0, 1.0, 0.01)
 	_add_setting_slider("sfx_volume", "环境、引擎与提示音", 0.0, 1.0, 0.01)
 	_text(content_vbox, "调整后立即生效。恢复默认会将按键大小调回 1 倍，所有音量调回 100%。", 22, SLATE, true)
-	_button(content_vbox, "恢复默认大小与音量", _reset_settings)
+	_button(content_vbox, "恢复镜头、按键大小与音量", _reset_settings)
 
 
 func _set_pedals(on: bool) -> void:
@@ -1029,7 +1037,7 @@ func _reset_settings() -> void:
 		settings_changed.emit(key, 1.0)
 	_refresh_setting_widgets()
 	_reset_footer()
-	_footer.text = "已恢复默认按键大小和音量。"
+	_footer.text = "已恢复默认镜头、按键大小和音量。"
 
 
 func _add_setting_slider(key: String, title: String, min_v: float, max_v: float, step: float) -> void:

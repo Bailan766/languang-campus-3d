@@ -58,6 +58,8 @@ var leaf_particles: GPUParticles3D
 var leaf_litter := Node3D.new()
 var autumn_tree_positions := PackedVector3Array()
 var next_leaf_check := 0.0
+var _wind_clock := 0.0
+var _wind_sample := 0.0
 var night_lights: Array[OmniLight3D] = []
 var night_light_base: Array[float] = []
 var lamp_glows: Array[Sprite3D] = []
@@ -169,6 +171,7 @@ func _ready() -> void:
 	add_child(companion_hero)
 
 	rig = CameraRig.new()
+	rig.motion_scale = float(user_settings.motion_scale)
 	rig.binder_ref = input_binder
 	rig.perspective = "3p"
 	add_child(rig)
@@ -378,8 +381,11 @@ func _enter_campus() -> void:
 
 func _sync_controls() -> void:
 	var blocked := title_screen.visible or gta_menu.menu_open or layout_editor.editor_open or teaching.panel.visible
+	if title_screen.visible and not (gta_menu.menu_open or layout_editor.editor_open):
+		title_screen.resume_button.grab_focus()
 	hud.visible = not (title_screen.visible or gta_menu.menu_open) and not _capturing
 	vice.banner_layer.visible = not blocked and not _capturing
+	if blocked or hud.quick_open: rig.cancel_jump()
 	touch_hud.set_modal(blocked or hud.quick_open)
 	_set_mouse_capture(not (blocked or hud.quick_open or is_mobile or touch_hud.active_enabled or Input.is_key_pressed(KEY_ALT)))
 
@@ -828,7 +834,9 @@ func _load_campus_and_trees() -> void:
 	for i in range(trees_data.size()):
 		if _deciduous(trees_data[i]):
 			var td: Array = trees_data[i]
-			autumn_tree_positions.append(Vector3(float(td[0]), 0, float(td[1])))
+			var avenue := absf(absf(float(td[1]) - 144.7) - 11.55) < 0.2
+			var height := (float(td[2]) + float(td[3])*0.82)*(1.40 if avenue else 1.06)
+			autumn_tree_positions.append(Vector3(float(td[0]),height*0.76,float(td[1])))
 	_setup_leaf_litter(buckets)
 	print("[Campus] R2 tree instances: ", trees_data.size(), "; mesh parts: ", tree_parts.size())
 
@@ -1318,14 +1326,15 @@ func _setup_night_lights_and_rain() -> void:
 
 	# Lightweight Rain GPUParticles3D centered around camera
 	rain_particles = GPUParticles3D.new()
-	rain_particles.amount = 1400
+	rain_particles.amount = 620 if is_mobile else 1400
+	rain_particles.visibility_aabb = AABB(Vector3(-30,-30,-30),Vector3(60,40,60))
 	rain_particles.lifetime = 0.85
 	rain_particles.preprocess = 0.5
 	rain_particles.emitting = false
 	var pm := ParticleProcessMaterial.new()
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
 	pm.emission_box_extents = Vector3(26.0, 4.0, 26.0)
-	pm.direction = Vector3(-0.08, -1.0, -0.04)
+	pm.direction = Vector3(0.06, -1.0, 0.03)
 	pm.spread = 3.0
 	pm.initial_velocity_min = 18.0
 	pm.initial_velocity_max = 24.0
@@ -1342,15 +1351,17 @@ func _setup_night_lights_and_rain() -> void:
 	rain_particles.draw_pass_1 = drop
 	add_child(rain_particles)
 
-	# v5.0.3: drifting yellow leaves around the camera (reference stills).
+	# v5.0.3: emit a few leaves from the closest deciduous crown, in world coordinates.
 	leaf_particles = GPUParticles3D.new()
-	leaf_particles.amount = 150 if (OS.has_feature("android") or OS.get_name() == "Android") else 260
+	leaf_particles.amount = 32
+	leaf_particles.local_coords = false
+	leaf_particles.visibility_aabb = AABB(Vector3(-12,-14,-12),Vector3(24,18,24))
 	leaf_particles.lifetime = 7.0
 	leaf_particles.preprocess = 7.0
 	leaf_particles.emitting = false
 	var lpm := ParticleProcessMaterial.new()
 	lpm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	lpm.emission_box_extents = Vector3(24.0, 6.0, 24.0)
+	lpm.emission_box_extents = Vector3(1.25, 0.45, 1.25)
 	lpm.direction = Vector3(0.35, -1.0, 0.15)
 	lpm.spread = 38.0
 	lpm.initial_velocity_min = 0.5
@@ -1372,7 +1383,7 @@ func _setup_night_lights_and_rain() -> void:
 	lpm.color_ramp = ramp_tex
 	leaf_particles.process_material = lpm
 	var leaf := QuadMesh.new()
-	leaf.size = Vector2(0.16, 0.11)
+	leaf.size = Vector2(0.094, 0.066)
 	var lmat := StandardMaterial3D.new()
 	lmat.albedo_color = Color(1, 1, 1, 1)
 	lmat.vertex_color_use_as_albedo = true
@@ -1734,12 +1745,12 @@ func _apply_quality(idx: int) -> void:
 	var vp := get_viewport()
 	var soc: String = perf.soc_family if perf else "desktop"
 	var compat: bool = perf.compat_fast_mode if perf else false
-	var has_rd: bool = RenderingServer.get_rendering_device() != null
+	var has_rd: bool = RenderingServer.get_rendering_device() != null and not is_mobile
 
 	if is_mobile:
 		# Mobile profiles tuned specifically for Snapdragon / Dimensity / Kirin TBDR GPUs
 		vp.msaa_3d = Viewport.MSAA_DISABLED
-		vp.use_taa = false
+		if vp.use_taa: vp.use_taa = false
 		env_res.ssao_enabled = false
 		env_res.ssil_enabled = false
 		env_res.ssr_enabled = false
@@ -1770,7 +1781,7 @@ func _apply_quality(idx: int) -> void:
 	elif quality_idx == 0:
 		# Desktop v8.3 Sweet-Spot High Quality (Razor-sharp 60+ FPS default)
 		vp.msaa_3d = Viewport.MSAA_DISABLED
-		vp.use_taa = has_rd
+		if has_rd: vp.use_taa = true
 		RenderingServer.directional_shadow_atlas_set_size(3072, true)
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 		sun.directional_shadow_max_distance = 220.0
@@ -1790,7 +1801,7 @@ func _apply_quality(idx: int) -> void:
 	elif quality_idx == 1:
 		# Desktop Ultra Photo Showcase (Crisp native + subtle volumetric sun shafts)
 		vp.msaa_3d = Viewport.MSAA_2X
-		vp.use_taa = has_rd
+		if has_rd: vp.use_taa = true
 		RenderingServer.directional_shadow_atlas_set_size(4096, true)
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 		sun.directional_shadow_max_distance = 285.0
@@ -1812,7 +1823,7 @@ func _apply_quality(idx: int) -> void:
 	else:
 		# Desktop Fast Esports (Keeps full Makoto Shinkai sky/shaders without heavy post passes)
 		vp.msaa_3d = Viewport.MSAA_DISABLED
-		vp.use_taa = false
+		if vp.use_taa: vp.use_taa = false
 		RenderingServer.directional_shadow_atlas_set_size(2048, true)
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 		sun.directional_shadow_max_distance = 150.0
@@ -1982,7 +1993,7 @@ func _handle_quick_action(aid: String) -> void:
 		"rain":
 			wet_rain = not wet_rain
 			rain_particles.emitting = wet_rain
-			if not is_mobile and quality_idx == 0:
+			if not is_mobile and quality_idx == 0 and RenderingServer.get_rendering_device() != null:
 				env_res.ssr_enabled = wet_rain
 			audio.set_environment_targets(1.0 if wet_rain else 0.0, 1.0 if lighting_idx == 3 else 0.0)
 			hud.show_toast("天气切换: " + ("细雨湿润积水反光" if wet_rain else "干爽晴空"))
@@ -2012,7 +2023,12 @@ func _handle_quick_action(aid: String) -> void:
 func _on_settings_changed(key: String, value: float) -> void:
 	user_settings[key] = value
 	GameSettings.save_value(key, value)
-	if key == "ui_scale":
+	if key == "motion_scale":
+		rig.motion_scale = value
+		if is_zero_approx(value):
+			rig.landing_vel = 0.0
+			rig.landing_dip = 0.0
+	elif key == "ui_scale":
 		touch_hud.apply_ui_scale(value)
 	else:
 		GameSettings.apply_volumes(
@@ -2106,6 +2122,14 @@ func _input(event: InputEvent) -> void:
 		_sync_controls()
 		return
 	if title_screen.visible and not layout_editor.editor_open: return
+	if event is InputEventJoypadButton and event.pressed and event.button_index in [JOY_BUTTON_START,JOY_BUTTON_B]:
+		if layout_editor.editor_open: layout_editor.close_editor()
+		elif teaching.panel.visible: _close_directory()
+		elif hud.quick_open: hud.toggle_quick_drawer(0)
+		elif rig.app_mode == "photo": _handle_quick_action("photo")
+		else: _toggle_gta_menu()
+		get_viewport().set_input_as_handled()
+		return
 	if layout_editor.editor_open and not event is InputEventKey: return
 	if hud.quick_open and not event is InputEventKey: return
 	if teaching.panel and teaching.panel.visible:
@@ -2324,25 +2348,6 @@ func _process(delta: float) -> void:
 	RenderingServer.global_shader_parameter_set("campus_night_glow", night_val)
 	RenderingServer.global_shader_parameter_set("campus_dusk", dusk_val)
 	RenderingServer.global_shader_parameter_set("campus_autumn", autumn_val)
-	RenderingServer.global_shader_parameter_set("campus_wind", 1.8 if wet_rain else 1.0)
-
-	if rain_particles:
-		rain_particles.global_position = Vector3(camera.global_position.x, camera.global_position.y + 11.0, camera.global_position.z)
-	leaf_litter.visible = autumn_val >= 0.48
-	next_leaf_check -= dt
-	if leaf_particles and next_leaf_check <= 0.0:
-		next_leaf_check = 0.35
-		var nearby := false
-		if leaf_litter.visible and not is_mobile and quality_idx != 2:
-			for pos in autumn_tree_positions:
-				if pos.distance_squared_to(camera.global_position) < 225.0:
-					nearby = true
-					break
-		leaf_particles.emitting = nearby
-		leaf_particles.visible = nearby
-	if leaf_particles:
-		leaf_particles.global_position = Vector3(camera.global_position.x, camera.global_position.y + 7.0, camera.global_position.z)
-
 	# Forward mobile touch drag look & joystick / dual-pedal vector cleanly
 	var touch_look := touch_hud.consume_look_delta()
 	if touch_look.length_squared() > 0.0 and rig.app_mode != "aerial":
@@ -2374,6 +2379,7 @@ func _process(delta: float) -> void:
 	var cam_jump := camera.global_position.distance_squared_to(_prev_cam_pos) > 9.0
 	_prev_cam_pos = camera.global_position
 	_sync_indoor_ambient(cam_jump, dt)
+	_update_weather(dt,cam_jump)
 
 	vehicles.step_traffic(dt, rig.player_pos, Callable(self, "_px_to_world"), Callable(self, "_analytic_ground"))
 	vehicles.update_night_lights(night_val)
@@ -2604,6 +2610,53 @@ func _camera_clearance(origin: Vector3, dir: Vector3, max_dist: float) -> float:
 		if tmax >= maxf(0.05, tmin) and tmin > 0.05 and tmin < best:
 			best = maxf(0.15, tmin - 0.18)
 	return best
+
+
+func _under_roof(pos: Vector3) -> bool:
+	if _is_camera_indoor(pos): return true
+	var p := _world_to_px(pos.x,pos.z)
+	if pos.y < teaching.levels * teaching.step_height:
+		for block: Dictionary in teaching.blocks:
+			if teaching.contains(block,p): return true
+	return false
+
+
+func _update_weather(dt: float, jumped: bool) -> void:
+	var eye := camera.global_position
+	var sheltered := _under_roof(eye)
+	var outdoors := not sheltered and rig.app_mode != "aerial"
+	var raining := wet_rain and outdoors
+	rain_particles.global_position = eye + Vector3.UP*11.0
+	rain_particles.visible = raining
+	if rain_particles.emitting != raining: rain_particles.emitting = raining
+	audio.shelter = 1.0 if sheltered else 0.0
+	_wind_clock += dt
+	_wind_sample -= dt
+	if _wind_sample <= 0.0:
+		_wind_sample = 0.125
+		var gust := (0.84 + 0.19*sin(_wind_clock*0.84) + 0.09*sin(_wind_clock*2.2))*(1.0 + 0.55*wet_val)
+		RenderingServer.global_shader_parameter_set("campus_wind",gust)
+		var drops := rain_particles.process_material as ParticleProcessMaterial
+		drops.direction = Vector3(0.065*gust,-1.0,0.031*gust)
+		var leaves := leaf_particles.process_material as ParticleProcessMaterial
+		leaves.gravity = Vector3(0.26*gust,-0.55,0.125*gust)
+	leaf_litter.visible = autumn_val >= 0.48
+	var allow := outdoors and leaf_litter.visible and not is_mobile and quality_idx != 2
+	next_leaf_check -= dt
+	if not allow:
+		leaf_particles.emitting = false
+		leaf_particles.hide()
+		next_leaf_check = 0.0
+	elif jumped or next_leaf_check <= 0.0:
+		next_leaf_check = 0.35
+		var best := 225.0
+		for crown in autumn_tree_positions:
+			var distance := eye.distance_squared_to(crown)
+			if distance < best:
+				best = distance
+				leaf_particles.global_position = crown
+		leaf_particles.visible = best < 225.0
+		leaf_particles.emitting = leaf_particles.visible
 
 
 func _is_camera_indoor(pos: Vector3) -> bool:

@@ -12,6 +12,7 @@ var amb_rain: AudioStreamPlayer
 
 var origin_px := Vector2(781.5, 655.0)
 var m_per_px: float = 0.3208364643913673
+var shelter := 0.0
 var wetness_target: float = 0.0
 var night_target: float = 0.0
 
@@ -80,7 +81,9 @@ func update_ambience(dt: float, speed: float) -> void:
 
 	var breeze_db := -20.0 + clampf(speed / 12.0, 0.0, 1.0) * 6.0 + wetness_target * 3.0
 	var birds_db := lerpf(-21.0, -48.0, clampf(wetness_target + night_target * 0.85, 0.0, 1.0))
-	var rain_db := lerpf(-72.0, -13.0, wetness_target)
+	var rain_db := lerpf(-72.0, -13.0, wetness_target) - 12.0*shelter
+	breeze_db -= 9.0*shelter
+	birds_db -= 7.0*shelter
 
 	if amb_breeze: amb_breeze.volume_db = lerpf(amb_breeze.volume_db, breeze_db, dt * 3.0)
 	if amb_birds: amb_birds.volume_db = lerpf(amb_birds.volume_db, birds_db, dt * 3.0)

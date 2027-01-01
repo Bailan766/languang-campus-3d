@@ -5,7 +5,7 @@ class_name CameraRig
 
 signal step_triggered(world_pos: Vector3, sprinting: bool, impact: float)
 
-const FEEL_NAMES := ["CS2 丝滑物理", "工业云台零抖动", "电影沉浸动态"]
+const FEEL_NAMES := ["自然跟随", "稳定镜头", "动态跟随"]
 const SPEED_TIERS := [
 	{"label": "漫步", "walk": 2.8, "sprint": 6.4, "fly": 22.0},
 	{"label": "快走", "walk": 5.0, "sprint": 10.2, "fly": 38.0},
@@ -22,6 +22,15 @@ var horiz_vel := Vector2.ZERO
 var vel_y: float = 0.0
 var on_ground: bool = true
 var jump_power: float = 5.4
+var motion_scale := 1.0
+var _jump_held := false
+var _jump_pending := 0.0
+var _stride := 0.0
+
+func cancel_jump() -> void:
+	_jump_pending = 0.0
+	_jump_held = virtual_jump or (binder_ref != null and binder_ref.is_action_pressed("jump_drift"))
+
 
 var yaw: float = 0.0
 var pitch: float = 0.05
@@ -34,7 +43,6 @@ var tp_current_pos := Vector3.ZERO
 var tp_initialized: bool = false
 
 var bob_phase: float = 0.0
-var prev_sin: float = 0.0
 var landing_dip: float = 0.0
 var landing_vel: float = 0.0
 var cur_roll: float = 0.0
@@ -90,6 +98,8 @@ func apply_mouse_delta(rel: Vector2) -> void:
 
 
 func reset_pose(pos: Vector3, new_yaw: float, new_pitch: float) -> void:
+	cancel_jump()
+	_stride = 0.0
 	player_pos = pos
 	horiz_vel = Vector2.ZERO
 	vel_y = 0.0
@@ -154,8 +164,8 @@ func _apply_photo_attributes(camera: Camera3D, _env: WorldEnvironment) -> void:
 func step(dt: float, camera: Camera3D, ground_fn: Callable, resolve_fn: Callable, clearance_fn: Callable, ceiling_fn: Callable) -> float:
 	# Smooth mouse response (Gimbal mode adds silky rotational damping)
 	var rot_damp := 28.0 if feel_mode == 0 else (16.0 if feel_mode == 1 else 22.0)
-	yaw = lerpf(yaw, target_yaw, minf(1.0, dt * rot_damp))
-	pitch = lerpf(pitch, target_pitch, minf(1.0, dt * rot_damp))
+	yaw = lerpf(yaw, target_yaw, 1.0 - exp(-dt * rot_damp))
+	pitch = lerpf(pitch, target_pitch, 1.0 - exp(-dt * rot_damp))
 
 	if app_mode == "photo":
 		_step_photo(dt, camera)
@@ -203,7 +213,7 @@ func step(dt: float, camera: Camera3D, ground_fn: Callable, resolve_fn: Callable
 
 	# Ground CS2-feel acceleration & crisp deceleration inertia
 	var max_spd := float(tier["sprint"]) if sprint else float(tier["walk"])
-	var accel := 28.0 if mv.length() > 0.05 else 18.0
+	var accel := 32.0 if mv.length() > 0.05 else 39.0
 	if feel_mode == 1:
 		accel = 14.0
 	horiz_vel = horiz_vel.move_toward(wish_vec * max_spd, max_spd * accel * dt * 0.25)
@@ -220,7 +230,12 @@ func step(dt: float, camera: Camera3D, ground_fn: Callable, resolve_fn: Callable
 		actual_speed = 0.0
 
 	var gy: float = float(ground_fn.call(player_pos.x, player_pos.z))
-	if (k_jump or virtual_jump) and on_ground:
+	var held := k_jump or virtual_jump
+	_jump_pending = maxf(0.0,_jump_pending-dt)
+	if held and not _jump_held: _jump_pending = 0.11
+	_jump_held = held
+	if _jump_pending > 0.0 and on_ground:
+		_jump_pending = 0.0
 		vel_y = jump_power
 		on_ground = false
 
@@ -237,7 +252,8 @@ func step(dt: float, camera: Camera3D, ground_fn: Callable, resolve_fn: Callable
 			vel_y = 0.0
 			on_ground = true
 			if feel_mode != 1:
-				landing_vel -= impact * (0.65 if feel_mode == 0 else 0.95)
+				landing_vel -= motion_scale * impact * (0.65 if feel_mode == 0 else 0.95)
+			_stride = 0.0
 			step_triggered.emit(player_pos, sprint, impact)
 	else:
 		player_pos.y = maxf(gy,lerpf(player_pos.y, gy, minf(1.0, dt * 18.0)))
@@ -252,14 +268,16 @@ func step(dt: float, camera: Camera3D, ground_fn: Callable, resolve_fn: Callable
 
 	# Footstep cadence & view bob
 	if on_ground and actual_speed > 0.45:
-		var freq := (11.2 if sprint else 7.6) * clampf(actual_speed / max_spd, 0.45, 1.2)
-		bob_phase += dt * freq
-		var cur_sin := sin(bob_phase)
-		if prev_sin > 0.0 and cur_sin <= 0.0:
+		# Use travelled distance after wall resolution, never input duration.
+		var step_length := lerpf(0.74,1.52,smoothstep(1.3,6.4,actual_speed))
+		var phase_delta := actual_speed*dt/step_length
+		_stride += phase_delta
+		bob_phase = fmod(bob_phase + PI*phase_delta,TAU)
+		if _stride >= 1.0:
+			_stride -= 1.0
 			step_triggered.emit(player_pos, sprint, 1.0 if sprint else 0.72)
-		prev_sin = cur_sin
 	else:
-		prev_sin = 0.0
+		_stride = 0.0
 
 	_sync_camera(dt, camera, actual_speed, sprint, move_x, ground_fn, clearance_fn)
 	return actual_speed
@@ -270,13 +288,13 @@ func _sync_camera(dt: float, camera: Camera3D, actual_speed: float, sprint: bool
 	# Dynamic sprint FOV (disabled in Gimbal zero-shake mode)
 	var target_fov := 62.0
 	if feel_mode != 1 and app_mode != "fly" and sprint and actual_speed > 2.2:
-		target_fov = 66.5 if feel_mode == 0 else 68.5
+		target_fov += motion_scale * (4.5 if feel_mode == 0 else 6.5)
 	cur_fov = lerpf(cur_fov, target_fov, 1.0 - exp(-8.0 * dt))
 	camera.fov = cur_fov
 
 	# Roll tilt only in Cinematic mode (feel_mode == 2)
 	var target_roll := (-strafe_x * 0.026) if (feel_mode == 2 and perspective == "1p" and app_mode != "fly") else 0.0
-	cur_roll = lerpf(cur_roll, target_roll, minf(1.0, dt * 10.0))
+	cur_roll = lerpf(cur_roll, target_roll * motion_scale, minf(1.0, dt * 10.0))
 
 	if perspective == "1p":
 		var bob := 0.0
@@ -288,7 +306,7 @@ func _sync_camera(dt: float, camera: Camera3D, actual_speed: float, sprint: bool
 			else:
 				bob = sin(Time.get_ticks_msec() * 0.0018) * 0.008
 
-		var ey := player_pos.y if app_mode == "fly" else (player_pos.y + 1.70 + bob + landing_dip)
+		var ey := player_pos.y if app_mode == "fly" else (player_pos.y + 1.70 + motion_scale*bob + landing_dip)
 		camera.global_position = Vector3(player_pos.x, ey, player_pos.z)
 		camera.rotation = Vector3(pitch, yaw, cur_roll)
 		return

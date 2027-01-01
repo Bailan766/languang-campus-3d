@@ -44,6 +44,7 @@ jobs:
             /tools/verify_fallback_navigation.gd
             /tools/verify_journal.gd
             /tools/verify_overlay.gd
+            /campus-qa/*.gd
 
       - name: Stage public coordinate data and checks (no media, models or export templates)
         run: |
@@ -51,6 +52,7 @@ jobs:
           cp lab/R2/{layout,registration}.json walk-src/r2-trees-data.json godot-campus/data/
           cp lab/R2/航拍相机.json godot-campus/data/aerial_tracks.json
           cp tools/verify_{fallback_navigation,journal,overlay}.gd godot-campus/
+          cp campus-qa/verify_feel.gd godot-campus/
           test -s godot-campus/data/commons.json
           test -s godot-campus/data/teaching.json
           test -s godot-campus/fonts/OFL.txt
@@ -149,6 +151,12 @@ jobs:
       - name: Exercise journal interactions
         if: ${{ !cancelled() && steps.parse.outcome == 'success' }}
         run: check journal godot --headless --path godot-campus --script res://verify_journal.gd
+
+      - name: Verify camera, weather, focus and synthetic touch
+        if: ${{ !cancelled() && steps.parse.outcome == 'success' }}
+        run: |
+          check feel godot --headless --path godot-campus --script res://verify_feel.gd
+          grep -F '[Feel] failures=0' evidence/feel.log
 
       - name: Capture UI only · Xvfb and llvmpipe
         if: ${{ !cancelled() && steps.parse.outcome == 'success' }}
