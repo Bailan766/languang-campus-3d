@@ -320,10 +320,10 @@ def _district(collection, wall, roof):
 
     # North, west, south, east. Keep the denser northern backdrop and the
     # lower southern view; leave gaps in the skyline for the mountain ridges.
-    ranges = (((4, 7), (7, 12), (9, 17)),
+    ranges = (((5, 7), (7, 12), (12, 19)),
               ((3, 6), (5, 9), (6, 12)),
               ((3, 5), (4, 7), (5, 9)),
-              ((4, 7), (6, 10), (7, 14)))
+              ((5, 7), (7, 11), (13, 20)))
     for side, offset in enumerate((327, 390, 362, 397)):
         blocks, caps = _Surface(), _Surface()
         ca, sa = round(math.cos(side*math.pi/2)), round(math.sin(side*math.pi/2))

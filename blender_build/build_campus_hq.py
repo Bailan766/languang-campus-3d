@@ -32,6 +32,7 @@ import campus_foliage
 import campus_landscape
 import campus_teaching
 import campus_arrival
+import campus_trackside
 import campus_landmarks
 import campus_commons
 import campus_facades
@@ -230,7 +231,7 @@ def build_realistic_material(mat):
         return 3.0
 
     if name in ('track', 'court', 'surf'):
-        cols = {'track': (0.56, 0.24, 0.20, 1.0), 'court': (0.64, 0.38, 0.26, 1.0), 'surf': (0.28, 0.48, 0.52, 1.0)}
+        cols = {'track': (0.50, 0.092, 0.066, 1.0), 'court': (0.64, 0.38, 0.26, 1.0), 'surf': (0.28, 0.48, 0.52, 1.0)}
         bsdf.inputs['Base Color'].default_value = cols[name]
         bsdf.inputs['Roughness'].default_value = 0.86
         return 2.0
@@ -796,12 +797,24 @@ def add_real_campus_details(detail_col):
     make_textured_plane('Mural_SZJ_W', signs / 'sign_sanzijing.png', 597.5, 5.6, 734, 7.6, 5.0, 90.0, detail_col)
     make_textured_plane('Mural_SZJ_E', signs / 'sign_sanzijing.png', 976.5, 5.6, 744, 7.6, 5.0, -90.0, detail_col)
 
-    for l_px, r_px, f_px, bays, tag in [(1037, 1187, 802.6, 7, 'ES'), (382, 532, 794.6, 7, 'WS')]:
-        step = (r_px - l_px) / bays
-        bw = step * M_PER_PX * 0.86
-        for i in range(bays):
-            cx = l_px + step * (i + 0.5)
-            make_textured_plane(f'Board_{tag}_{i}', signs / f'board_{i % 4}.png', cx, 3.48, f_px + 0.48, bw, 0.83, 0.0, detail_col)
+    # Two blue boards between each pair of classroom columns. Leave the stair bay open.
+    for block in campus_teaching.PLAN['blocks']:
+        tag = block['key']
+        if tag not in ('ES', 'WS'):
+            continue
+        edges = block['edges']
+        front = block['front'] + 8.08
+        for i, x in enumerate(edges):
+            make_textured_plane(f'Banner_{tag}_Pillar_{i}', signs / f'pillar_{i%2}.png',
+                                x, 2.24, front+.045, .335, 4.03, 0, detail_col, height_is_meters=True)
+        for i, (left, right) in enumerate(zip(edges, edges[1:])):
+            half = (right-left-1.35)/2
+            for j in range(2):
+                index = 2*i+j
+                cx = left+.675+half*(j+.5)
+                make_textured_plane(f'Board_{tag}_{index}', signs / f'board_{index%4}.png',
+                                    cx, 3.74, front, half*M_PER_PX-.04, 1.02, 0, detail_col,
+                                    height_is_meters=True)
 
     make_textured_plane('Banner_Ave_1', signs / 'banner_avenue.png', 965, 5.35, 1106, 13.5, 1.35, 90.0, detail_col)
     make_textured_plane('Banner_Ave_2', signs / 'banner_avenue.png', 1245, 5.35, 1106, 13.5, 1.35, 90.0, detail_col)
@@ -906,7 +919,7 @@ def add_real_campus_details(detail_col):
 def add_v5_san_andreas_precision(detail_col):
     """5x Campus Architectural & GTA San Andreas Open-World Props batched into 4 clean meshes:
       1. Campus_RoadMarkings    (crosswalk zebra stripes, yellow dashed avenue centerline, parking bays, speed bumps)
-      2. Campus_SportsPrecision (soccer goals, 8 running track lanes, 5-tier bleachers, 4 court backboards, ping-pong tables)
+      2. Campus_SportsPrecision (soccer goals, 5-tier bleachers and court backboards)
       3. Campus_StreetFurniture (recycling bins, bike sheds, gazebos, dorm rooftop solar water heaters, drains)
       4. Campus_TuckShop        (walkable Dining Hall tuck-shop pavilion, vending machines, illuminated bulletin boards)
     """
@@ -971,12 +984,8 @@ def add_v5_san_andreas_precision(detail_col):
         box(bm_sp, 1341.0, 1.25, gz - g_dir * 4.0, 0.10, 0.10, 2.5, 0)
         box(bm_sp, 1365.0, 1.25, gz - g_dir * 4.0, 0.10, 0.10, 2.5, 0)
         box(bm_sp, 1353.0, 2.48, gz - g_dir * 4.0, 7.6, 0.10, 0.10, 0)
-    # 6 Running track straight lane stripes + finish line
-    for lane_i in range(7):
-        lx = 1205.0 + lane_i * 4.0
-        box(bm_sp, lx, 0.115, 440.0, 0.09, 105.0, 0.02, 3)
-        box(bm_sp, 1502.0 - lane_i * 4.0, 0.115, 440.0, 0.09, 105.0, 0.02, 3)
-    box(bm_sp, 1217.0, 0.12, 440.0, 8.2, 0.45, 0.022, 3)
+    # The T mesh already has eight continuous lanes, including both bends.
+    # Do not draw a second, mismatched set of white stripes on the straights.
     # 5-tier Track West Stadium Bleachers (px 1175..1190, pz 340..540)
     for tier in range(5):
         tx = 1188.0 - tier * 3.2
@@ -988,15 +997,7 @@ def add_v5_san_andreas_precision(detail_col):
         box(bm_sp, cx_b, 1.65, 764.2, 0.22, 0.22, 3.3, 0)
         box(bm_sp, cx_b, 3.35, 766.0, 0.18, 1.30, 0.18, 0)
         box(bm_sp, cx_b, 3.45, 766.9, 1.80, 0.08, 1.06, 1)
-    # 6 Outdoor Courtyard Ping-Pong Tables (West & East wings)
-    for tx_p in (592.0, 608.0, 962.0, 978.0):
-        for tz_p in (696.0, 718.0):
-            if tx_p in (608.0, 962.0) and tz_p > 710.0:
-                continue
-            box(bm_sp, tx_p, 0.76, tz_p, 1.52, 2.74, 0.08, 1)
-            box(bm_sp, tx_p, 0.38, tz_p, 0.26, 1.65, 0.72, 2)
-            box(bm_sp, tx_p, 0.87, tz_p, 1.60, 0.04, 0.15, 3)
-
+    # The six courtyard tables now share the detailed steel pattern in street details.
     m_sp = bpy.data.meshes.new('Campus_SportsPrecision')
     bm_sp.to_mesh(m_sp)
     bm_sp.free()
@@ -1738,6 +1739,7 @@ def main():
     # Arrival reads the original six steps; only then may the new A shell replace them.
     for zone in (campus_arrival, campus_landmarks):
         zone.populate(detail_col, LAYOUT, px_to_blender_m, make_simple_mat)
+    campus_trackside.populate(detail_col, px_to_blender_m, make_simple_mat)
     campus_facades.populate(detail_col, LAYOUT, px_to_blender_m, make_simple_mat,
                             load_img(TEX_WORK/'signs'/'interior_room_atlas.png'))
     campus_commons.populate(detail_col, px_to_blender_m, make_simple_mat)

@@ -684,6 +684,25 @@ func _deciduous(td: Array) -> bool:
 	return posmod(x * 13 + z * 7, 17) < 11
 
 
+func _register_trackside() -> void:
+	var plan: Dictionary = _read_json("res://data/trackside.json", {})
+	var fence_runs: Array = plan.get("fence_runs", [])
+	var post := 0.035 / m_per_px
+	for i in range(fence_runs.size()):
+		if not campus_root.find_child("Arch_T_Fence_%d" % i, true, false):
+			continue
+		var run: Array = fence_runs[i]
+		_add_px_collider(minf(run[0], run[2]) - post, maxf(run[0], run[2]) + post,
+				minf(run[1], run[3]) - post, maxf(run[1], run[3]) + post,
+				(float(plan.height_m) + 0.02) / uniform_scale)
+	if campus_root.find_child("Arch_T_Flags", true, false):
+		var base: Array = plan.flag_base
+		_add_px_collider(base[0], base[1], base[2], base[3], 0.55 / uniform_scale)
+		for x in plan.poles:
+			var z := (float(base[2]) + float(base[3])) * 0.5
+			_add_px_collider(x - 0.25, x + 0.25, z - 0.25, z + 0.25, 12.0 / uniform_scale)
+
+
 func _load_campus_and_trees() -> void:
 	# v5.0.1: campus buildings were invisible on Android (trees/cars/characters fine).
 	# Add to tree BEFORE material upgrade, force cull/LOD safety, and fall back to
@@ -698,6 +717,8 @@ func _load_campus_and_trees() -> void:
 			_upgrade_materials(campus_root, false)
 			_force_campus_visibility(campus_root)
 			campus_ok = _count_mesh_instances(campus_root) > 0
+			if campus_ok:
+				_register_trackside()
 			print("[Campus] campus_hq loaded, mesh instances: ", _count_mesh_instances(campus_root))
 	if not campus_ok:
 		push_warning("[Campus] campus_hq.glb failed to load; using procedural layout fallback")
@@ -1041,6 +1062,13 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 				bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 				bm.cull_mode = BaseMaterial3D.CULL_DISABLED
 				bm.vertex_color_use_as_albedo = false
+				mat_cache[cache_key] = bm
+				continue
+			if nm.contains("Mat_TrackWire"):
+				bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+				bm.alpha_scissor_threshold = 0.36
+				bm.texture_repeat = true
+				bm.cull_mode = BaseMaterial3D.CULL_DISABLED
 				mat_cache[cache_key] = bm
 				continue
 			if nm.contains("Mat_Botanical"):

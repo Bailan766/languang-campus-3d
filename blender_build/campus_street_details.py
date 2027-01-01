@@ -5,6 +5,9 @@ import random
 
 # Original J group table centres, measured in the rectified R2 image.
 TABLES = [(407 + i * 27, 843) for i in range(7)] + [(995 + i * 25, 848) for i in range(8)]
+# Separate from TABLES: only the original J proxy centres may take part in removal.
+COURTYARD = ((571, 689, .0691), (592, 689, .0691), (608, 689, .0691),
+             (962, 702, .0717), (978, 702, .0717), (999, 702, .0717))
 STONE_SETS = ((662, 744), (902, 744), (696, 842), (866, 842))
 WATER_STATIONS = ((644, 725), (918, 725), (712, 818), (852, 818))
 NOTICES = ((702, 840, 90), (861, 840, -90), (528, 796, 0), (1040, 808, 0))
@@ -185,27 +188,51 @@ def _resurface_paths(obj, convert, make_mat):
 
 
 def _table_tennis(batch, blue, red, white):
-    for x, z in TABLES:
-        batch.at(x, z, COURT_Y)
+    for x, z, ground in [*((x, z, COURT_Y) for x, z in TABLES), *COURTYARD]:
+        batch.at(x, z, ground)
         batch.box(blue, 0, 0, 0.733, 1.525, 2.74, 0.054, 0.016)
         for sign in (-1, 1):
             batch.box(white, 0.747*sign, 0, 0.762, 0.018, 2.70, 0.004)
             batch.box(white, 0, 1.358*sign, 0.762, 1.492, 0.016, 0.004)
-            # Curved tubular steel A-frames (photos 68, 77 and 78).
+            # Outdoor tables use red uprights and triangulated cross-braces.
             for end in (-1, 1):
-                batch.tube(red, [(0.55*sign, end*y, h) for y, h in
-                                 ((1.05, 0.029), (0.96, 0.30), (0.80, 0.55), (0.57, 0.707))], 0.029)
-            batch.tube(red, [(0.55*sign, -0.89, 0.40), (0.55*sign, 0.89, 0.40)], 0.017)
-            batch.tube(red, [(-0.55, sign*0.85, 0.46), (0.55, sign*0.85, 0.46)], 0.022)
+                a, b = .545*sign, .95*end
+                batch.tube(red, [(a,b,.018),(a,b,.708)], .027, 8)
+                batch.tube(red, [(a,b,.0),(a,b,.026)], .054, 8)
+                batch.tube(red, [(a,b,.117),(a,.37*end,.666)], .014)
+            batch.tube(red, [(.545*sign,-.95,.245),(.545*sign,.95,.245)], .016)
+            batch.tube(red, [(-.545,.95*sign,.492),(.545,.95*sign,.492)], .021)
+            batch.box(blue, sign*.716, 0,.69,.028,2.52,.039)
         batch.box(white, 0, 0, 0.762, 0.008, 2.70, 0.004)
         batch.box(red, 0, 0, 0.843, 1.59, 0.024, 0.158)
         batch.box(red, 0, 0, 0.93, 1.61, 0.037, 0.016)
+
+
+def _granite(make_mat):
+    import bpy
+    import numpy as np
+    mat = make_mat('Mat_StudyGranite', (.45,.44,.43), .71)
+    mat['tile_m'] = .88
+    rng = np.random.default_rng(519)
+    field = rng.normal(0.,1.,(512,512))
+    grain = .57*field + .36*np.roll(field, 1, axis=0) + .36*np.roll(field, 1, axis=1)
+    flecks = np.where(grain < -.92, -.175, np.where(grain > .87, .167, 0.))
+    rgba = np.ones((512,512,4),dtype='f')
+    rgba[:,:,:3] = (.42 + flecks + grain*.05)[:,:,None]*(1.02,1.,.985)
+    im = bpy.data.images.new('Salt and pepper stone',width=512,height=512,alpha=False)
+    im.pixels.foreach_set(rgba.ravel()); im.update(); im.pack()
+    nt = mat.node_tree
+    tex = nt.nodes.new('ShaderNodeTexImage'); tex.image = im
+    nt.links.new(tex.outputs[0],nt.nodes.get('Principled BSDF').inputs['Base Color'])
+    return mat
 
 
 def _stone_sets(batch, granite, base):
     for x, z in STONE_SETS:
         batch.at(x, z, PLAZA_Y)
         batch.box(granite, 0, 0, 0.745, 1.42, 0.81, 0.085, 0.025)
+        for px, py in ((.09, .19), (-.08, -.19)):
+            batch.tube(base, [(px, py, .7875), (px, py, .791)], .011, 8)
         for side in (-1, 1):
             batch.box(base, side*0.47, 0, 0.35, 0.17, 0.56, 0.70)
             batch.box(granite, 0, side*0.84, 0.427, 1.38, 0.37, 0.086, 0.022)
@@ -219,11 +246,24 @@ def _after_class(batch, ink, red, paper, steel, green):
     for (x, z), yaw, side in zip(STONE_SETS[2:], (8, -14), (1, -1)):
         batch.at(x, z, PLAZA_Y + .7875, yaw)
         batch.box(ink, -.18, 0, .002, .338, .225, .004, .006)
+        # Pages rise just above the binding. The figures are original study diagrams.
+        def page(u, v, side, lift=0.0):
+            return (-.18 + side*u, v, .013 + .010*math.sin(math.pi*u/.165)*math.exp(-8*u) + lift)
         for edge in (-1, 1):
-            batch.box(paper, -.18 + edge*.082, 0, .009, .159, .217, .012, .004)
-            for i in range(7):
-                batch.box(steel, -.18 + edge*.082, .07 - i*.019, .0155, .12, .001, .001)
-        batch.tube(red,[(-.18,-.108,.017),(-.18,-.02,.019),(-.18,.102,.017)],.002)
+            batch.box(paper, -.18 + edge*.082, 0, .008, .16, .217, .009, .004)
+            for k in range(16):
+                l, r = k*.01025, (k+1)*.01025
+                corners = [(l,-.108),(r,-.108),(r,.108),(l,.108)]
+                if edge < 0: corners.reverse()
+                batch.face(paper, *(batch.vertex(*page(u,v,edge)) for u,v in corners))
+            for i in range(9):
+                end = .112 if i in (3,8) else .143
+                batch.tube(steel,[page(.022+(end-.022)*j/10,-.026-i*.008,edge,.0006) for j in range(11)],.00056,3)
+            for j, color in enumerate((green,red,steel,ink)):
+                arc = [(j+k/10)*math.pi/2 for k in range(11)]
+                batch.tube(color,[page(.082+.034*math.cos(a),.044+.034*math.sin(a),edge,.0026) for a in arc], .0034,5)
+            batch.tube(steel,[page(.035+.009*j,.044,edge,.001) for j in range(12)], .00065,4)
+        batch.tube(red,[(-.18,-.108,.014),(-.18,-.02,.015),(-.18,.102,.014)],.001)
         batch.tube(ink,[(.042,.08,.793-.7875),(.134,-.053,.0055)],.0055,8)
         batch.at(x, z, PLAZA_Y + .7875, -yaw*.38)
         for j in range(1 if side < 0 else 3):
@@ -348,7 +388,7 @@ def add_street_details(detail_col, px_to_blender_m, make_simple_mat, make_textur
     base = bpy.data.materials['pave']
     props = _Batch(px_to_blender_m)
     _table_tennis(props, blue, red, white)
-    _stone_sets(props, stone, base)
+    _stone_sets(props, _granite(make_simple_mat), base)
     _after_class(props, dark, red, white, steel, green)
     _stations(props, steel, dark, green, base)
     _notices(props, steel, green, dark, make_textured_plane, signs, detail_col)

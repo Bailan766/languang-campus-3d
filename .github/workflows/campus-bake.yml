@@ -1,0 +1,73 @@
+name: Campus · production environment
+on:
+  push:
+    branches: [release/v8.3.0]
+    paths:
+      - .github/workflows/campus-bake.yml
+      - blender_build/build_campus_hq.py
+      - blender_build/campus_*.py
+      - '!blender_build/campus_student.py'
+      - blender_build/classroom_details.py
+      - blender_build/fetch_cc0_pbr.py
+      - blender_build/gen_signs.py
+      - godot-campus/data/trackside.json
+      - godot-campus/data/teaching.json
+      - godot-campus/data/commons.json
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bake:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    env:
+      CAMPUS_TEST_BUILD: '0'
+      CAMPUS_GAMEPLAY_MEDIA: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            blender_build
+            godot-campus/data
+            walk-src
+            lab/R2
+      - name: Verify production input files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p payload tex_work blender_out
+          gh release download v2.0.0 -R "$GITHUB_REPOSITORY" -p languang-r2.glb -D payload
+          gh release download v2.1.0 -R "$GITHUB_REPOSITORY" -p walk-assets-v2.1.0.zip -D payload
+          for file in payload/*; do
+            digest=$(jq -er --arg name "${file#*/}" '.[$name]' release-inputs.json)
+            echo "$digest  $file" | sha256sum --check -
+          done
+          sha256sum release-inputs.json blender_build/{build_campus_hq,campus_*,classroom_details,fetch_cc0_pbr,gen_signs}.py godot-campus/data/{commons,teaching,trackside}.json lab/R2/{registration,layout}.json walk-src/r2-trees-data.json | grep -v 'campus_student.py' > blender_out/bake-inputs.sha256
+      - name: Prepare Blender and surface maps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk python3-pil python3-numpy
+          base=https://download.blender.org/release/Blender4.2
+          curl -fsSL --retry 3 "$base/blender-4.2.3-linux-x64.tar.xz" -o blender.tar.xz
+          curl -fsSL --retry 3 "$base/blender-4.2.3.sha256" | awk '/linux-x64.tar.xz$/ {print $1 "  blender.tar.xz"}' | sha256sum -c -
+          tar -xf blender.tar.xz
+          /usr/bin/python3 blender_build/fetch_cc0_pbr.py tex_work
+          /usr/bin/python3 blender_build/gen_signs.py payload tex_work
+      - name: Bake interiors and outdoor lighting
+        run: |
+          ./blender-4.2.3-linux-x64/blender -b --factory-startup --disable-autoexec --python-exit-code 2 -P blender_build/build_campus_hq.py -- payload . tex_work blender_out 2>&1 | tee bake.log
+          grep -E 'Baked|bake fallback|bake skipped|Exported campus|Trackside:' bake.log > blender_out/bake-report.txt
+          grep -Eq 'GI irradiance into COLOR_0 for [1-9][0-9]* outdoor' blender_out/bake-report.txt
+          grep -F 'Trackside: 8 continuous lanes' blender_out/bake-report.txt
+          for asset in campus_hq.glb campus_tree_hq.glb interior_room_atlas.png detail_noise.png sky_{day,sunset,night}_2k.jpg cycles_baked_{classroom101,lobby}.png; do test -s "blender_out/$asset"; done
+          (cd blender_out && sha256sum *.glb *.jpg *.png > baked.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: campus-production
+          path: blender_out/
+          if-no-files-found: error
+          retention-days: 7

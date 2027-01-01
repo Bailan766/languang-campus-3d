@@ -25,6 +25,15 @@ def lesson_index(number):
 
 def paint_signs(folder, font):
     from PIL import Image, ImageDraw
+    # Existing campus wording on the narrow vermilion pillar panels.
+    for i, line in enumerate(('严谨求实勤奋创新', '文化塑造思想教育改变命运')):
+        panel = Image.new('RGB', (128, 1536), (182, 40, 26))
+        brush = ImageDraw.Draw(panel)
+        gold = (255, 216, 118)
+        brush.rectangle((5, 6, 122, 1529), outline=(245, 173, 74), width=3)
+        for j, ch in enumerate(line):
+            brush.text((64, 60+(j+.5)*1416/len(line)), ch, font=font(86), fill=gold, anchor='mm')
+        panel.save(folder / f'pillar_{i}.png')
     signs = Image.new('RGB', (2048, 2048), (30, 54, 66))
     pen = ImageDraw.Draw(signs)
     for floor in range(1, 5):
