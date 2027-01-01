@@ -67,30 +67,31 @@ def _wood_geometry(points, uvs, triangles):
 
 
 def _leaf_geometry(points, triangles):
-    # Sample across the original crown, not a sphere. Inclined fans also read
-    # from above, unlike pairs of upright crossed cards at identical centres.
+    # Sample across the original crown with lush feathery clusters and blossoms
+    # so canopies feel full, translucent, and conceal blunt branch tips from below.
     rng = random.Random(70419)
     vertices, faces, colors = [], [], []
-    for triangle in rng.sample(triangles, min(1200, len(triangles))):
+    for triangle in rng.sample(triangles, min(1550, len(triangles))):
         x, y, z = [sum(points[i][axis] for i in triangle) / 3 for axis in range(3)]
         angle = math.atan2(y, x) + rng.uniform(-1.75, 1.75)
         tilt = rng.uniform(-0.45, 1.28)
-        half = rng.uniform(0.023, 0.053)
-        cell = rng.choices((0,1,2,3), weights=(36,25,17,22))[0]
-        dx, dy = (cell%2)*.5, (.5 if cell < 2 else 0.)
+        half = rng.uniform(0.028, 0.062)
+        cell = rng.choices((0, 1, 2, 3), weights=(31, 23, 25, 21))[0]
+        dx, dy = (cell % 2) * .5, (.5 if cell < 2 else 0.)
         if cell == 2:
-            tilt = rng.uniform(-.17, .74)
+            tilt = rng.uniform(-.15, .72)
+            half *= 1.12
         ca, sa = math.cos(angle), math.sin(angle)
-        rise = math.cos(tilt) * half * 1.09
-        lean = math.sin(tilt) * half * 1.09
+        rise = math.cos(tilt) * half * 1.10
+        lean = math.sin(tilt) * half * 1.10
         start = len(vertices)
         for side, tip in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
             vertices.append((x - side * sa * half + tip * ca * lean,
                              y + side * ca * half + tip * sa * lean,
-                             z + tip * rise, dx+.25+side*.246, dy+.25+tip*.246))
+                             z + tip * rise, dx + .25 + side * .246, dy + .25 + tip * .246))
         faces.append((start, start + 1, start + 2, start + 3))
-        light = min(1.0, 0.63 + 0.35 * z + rng.uniform(-0.09, 0.12))
-        colors.extend([(light * rng.uniform(0.84, 1.0), light, light * 0.90, 1.0)] * 4)
+        light = min(1.0, 0.72 + 0.34 * z + rng.uniform(-0.07, 0.11))
+        colors.extend([(light * rng.uniform(0.88, 1.0), light, light * 0.92, 1.0)] * 4)
     return vertices, faces, colors
 
 
@@ -155,6 +156,8 @@ def build_tree_template_meshes(tex_work, load_img):
             for v, rgba in zip(tint.data, colors):
                 v.color = rgba
             mesh.color_attributes.active_color = tint
+            for poly in mesh.polygons:
+                poly.use_smooth = True
         else:
             for poly in mesh.polygons:
                 poly.use_smooth = True

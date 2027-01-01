@@ -141,6 +141,8 @@ func _spawn_vehicle_entry(spec_idx: int, wp: Vector3, vyaw: float) -> int:
 			car_node.rotation = Vector3.ZERO
 	if car_node == null:
 		car_node = _build_fallback_vehicle()
+	else:
+		_polish_vehicle_materials(car_node)
 
 	var wrap := Node3D.new()
 	wrap.name = "Veh_%s_%d" % [str(spec["node"]), vehicles.size()]
@@ -192,6 +194,31 @@ func _spawn_vehicle_entry(spec_idx: int, wp: Vector3, vyaw: float) -> int:
 		"durability": 100.0,
 	})
 	return vehicles.size() - 1
+
+
+func _polish_vehicle_materials(node: Node) -> void:
+	if node is MeshInstance3D and node.mesh != null:
+		var mi := node as MeshInstance3D
+		for s in range(mi.mesh.get_surface_count()):
+			var mat := mi.get_active_material(s)
+			if not (mat is BaseMaterial3D):
+				continue
+			var bm := (mat as BaseMaterial3D).duplicate() as BaseMaterial3D
+			var low := (bm.resource_name + " " + mi.name).to_lower()
+			if low.contains("glass") or low.contains("wind"):
+				bm.roughness = 0.08
+				bm.metallic = 0.45
+				bm.clearcoat_enabled = true
+				bm.clearcoat = 1.0
+				bm.clearcoat_roughness = 0.04
+			elif low.contains("body") or low.contains("paint") or low.contains("car"):
+				bm.roughness = clampf(bm.roughness, 0.16, 0.28)
+				bm.clearcoat_enabled = true
+				bm.clearcoat = 0.92
+				bm.clearcoat_roughness = 0.07
+			mi.set_surface_override_material(s, bm)
+	for child in node.get_children():
+		_polish_vehicle_materials(child)
 
 
 func spawn_vehicle_near(spec_idx: int, player_pos: Vector3, player_yaw: float, ground_fn: Callable) -> String:

@@ -42,16 +42,16 @@ def generate_atlases(folder):
                 x, y = bx+(ex-bx)*t, by+(ey-by)*t
                 for side in (-1, 1):
                     a = -math.pi/2 + side*rng.uniform(.54, 1.45)+branch*.13
-                    rgb = ((83, 118, 43), (53, 91, 42), (93, 116, 48))[cell]
+                    rgb = ((92, 148, 46), (58, 118, 48), (104, 146, 54))[cell]
                     leaf(x, y, a, rng.uniform(42, 78), rng.uniform(11, 19),
-                         shade(rgb, rng.uniform(.59, 1.27)*(.5+.65*t)))
+                         shade(rgb, rng.uniform(.66, 1.28)*(.54+.62*t)))
             if cell == 2:
-                for _ in range(14):
-                    x, y = ex+rng.uniform(-36, 36), ey+rng.uniform(-30, 26)
+                for _ in range(20):
+                    x, y = ex+rng.uniform(-42, 42), ey+rng.uniform(-34, 30)
                     for j in range(5):
-                        px, py = x+8*math.sin(j*math.tau/5), y+8*math.cos(j*math.tau/5)
-                        draw.ellipse((px-6, py-6, px+6, py+6), fill=shade((216, 210, 185), rng.uniform(.75, 1.06)))
-                    draw.ellipse((x-3, y-3, x+3, y+3), fill=(195, 148, 61))
+                        px, py = x+9*math.sin(j*math.tau/5), y+9*math.cos(j*math.tau/5)
+                        draw.ellipse((px-7, py-7, px+7, py+7), fill=shade((248, 244, 236), rng.uniform(.86, 1.04)))
+                    draw.ellipse((x-3, y-3, x+3, y+3), fill=(228, 178, 86))
 
     for _ in range(92):
         x = rng.uniform(645, 891)
@@ -240,15 +240,51 @@ def _district(collection, wall, roof):
         for row in range(3):
             edge = -offset-row*79+20
             while edge < offset+row*79-22:
-                bays = rng.randint(8, 14) if row == 0 else rng.randint(6, 10)
-                floors = rng.randint(5, 9) if row == 0 else rng.randint(11, 21) if row == 1 else rng.randint(16, 30)
+                bays = rng.randint(6, 14) if row == 0 else rng.randint(5, 11)
+                if row == 0:
+                    floors = rng.randint(4, 10)
+                elif row == 1:
+                    floors = rng.randint(9, 24)
+                else:
+                    floors = rng.randint(14, 34) if rng.random() > 0.25 else rng.randint(32, 44)
                 if side == 2:
                     floors = max(4, int(floors*.57))
-                depth = rng.uniform(13, 19)
-                building(edge+bays*1.8, offset+row*79+rng.uniform(-12, 12), bays, floors, depth)
-                edge += bays*3.6+rng.uniform(11, 34)
+                depth = rng.uniform(13, 21)
+                building(edge+bays*1.8, offset+row*79+rng.uniform(-14, 14), bays, floors, depth)
+                edge += bays*3.6+rng.uniform(12, 38)
         blocks.link('District_Walls_%d' % side, collection, wall)
         caps.link('District_Roofs_%d' % side, collection, roof)
+
+
+def _distant_mountains(collection, mountain_mat):
+    """Add a 360-degree layered distant mountain horizon ring (Ref #2 & #4 atmospheric depth)."""
+    ridges = _Surface()
+    segs = 96
+    for layer, (radius, base_h, peak_h, phase, col_low, col_high) in enumerate((
+        (980.0, 26.0, 86.0, 0.4, (0.28, 0.38, 0.54), (0.44, 0.56, 0.72)),
+        (1340.0, 52.0, 178.0, 1.9, (0.36, 0.48, 0.68), (0.76, 0.84, 0.96)),
+    )):
+        pts_bot, pts_top = [], []
+        for i in range(segs):
+            a = i * math.tau / segs
+            # Dramatic multi-harmonic mountain peaks (stronger alpine ridge to the north/east)
+            ridge = (
+                0.42 * math.sin(a * 3.0 + phase) +
+                0.28 * math.sin(a * 7.0 - phase * 1.4) +
+                0.18 * math.sin(a * 13.0 + phase * 2.1) +
+                0.12 * math.cos(a * 21.0 - phase * 0.7)
+            )
+            ridge = max(0.0, ridge * 0.5 + 0.5) ** 1.35
+            north_boost = 0.72 + 0.55 * max(0.0, math.sin(a + 0.5))
+            h = base_h + peak_h * ridge * north_boost
+            ca, sa = math.cos(a), math.sin(a)
+            pts_bot.append((ca * radius, sa * radius, -6.0))
+            pts_top.append((ca * radius, sa * radius, h))
+        for i in range(segs):
+            ni = (i + 1) % segs
+            ridges.quad((pts_bot[i], pts_bot[ni], pts_top[ni], pts_top[i]),
+                        (0.0, 0.0, 1.0, 1.0), col_low, col_high)
+    ridges.link('District_Mountains', collection, mountain_mat)
 
 
 def add_landscape(collection, convert, folder, load_img, make_mat):
@@ -256,5 +292,7 @@ def add_landscape(collection, convert, folder, load_img, make_mat):
     planting = _material('Mat_Botanical', (.1,.2,.05), load_img(folder/'botanical.png'), leaves=True)
     wall = _material('Mat_Residential', (.42,.39,.34), load_img(folder/'residential.png'))
     roof = make_mat('Mat_ResidentialRoof', (.21,.195,.17), .85)
+    mountain = make_mat('Mat_Mountain', (.72, .80, .92), .92, double_sided=True)
     _planting(collection, convert, planting)
     _district(collection, wall, roof)
+    _distant_mountains(collection, mountain)

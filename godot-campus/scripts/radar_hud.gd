@@ -96,8 +96,8 @@ func setup(spawns: Array, blocks: Dictionary, origin_px: Vector2, m_per_px: floa
 	ui_theme.default_font_size = 14
 
 	var glass_sb := StyleBoxFlat.new()
-	glass_sb.bg_color = Color(0.05, 0.10, 0.16, 0.72)
-	glass_sb.border_color = Color(0.28, 0.80, 0.98, 0.48)
+	glass_sb.bg_color = Color(0.05, 0.11, 0.20, 0.74)
+	glass_sb.border_color = Color(0.42, 0.84, 1.0, 0.45)
 	glass_sb.set_border_width_all(1)
 	glass_sb.set_corner_radius_all(14)
 	glass_sb.set_content_margin_all(10)
@@ -107,15 +107,16 @@ func setup(spawns: Array, blocks: Dictionary, origin_px: Vector2, m_per_px: floa
 	walk_button.focus_mode = Control.FOCUS_NONE
 	walk_button.theme = ui_theme
 	walk_button.position = Vector2(_safe_left + 6, _safe_top + 6)
-	walk_button.custom_minimum_size = Vector2(0, 52)
-	walk_button.add_theme_font_size_override("font_size", 18)
-	walk_button.add_theme_color_override("font_color", Color("f9edd0"))
+	walk_button.custom_minimum_size = Vector2(0, 50)
+	walk_button.add_theme_font_size_override("font_size", 17)
+	walk_button.add_theme_color_override("font_color", Color("f7fbff"))
 	for state in ["normal", "hover", "pressed"]:
 		var panel := StyleBoxFlat.new()
-		panel.bg_color = Color("163b39e8") if state == "normal" else Color("295854ed")
-		panel.set_corner_radius_all(8)
+		panel.bg_color = Color(0.05, 0.13, 0.24, 0.80) if state == "normal" else Color(0.09, 0.22, 0.38, 0.88)
+		panel.set_corner_radius_all(12)
+		panel.set_border_width_all(1)
 		panel.border_width_left = 4
-		panel.border_color = Color("e9bc73")
+		panel.border_color = Color(0.50, 0.86, 1.0, 0.85)
 		panel.content_margin_left = 18
 		panel.content_margin_right = 18
 		walk_button.add_theme_stylebox_override(state, panel)

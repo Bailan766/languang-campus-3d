@@ -95,6 +95,7 @@ func set_variant(idx: int) -> void:
 			if inst is Node3D:
 				current_root = inst as Node3D
 				add_child(current_root)
+				_polish_materials(current_root)
 				_bind_student(current_root)
 				_bind_parts(current_root)
 				return
@@ -111,6 +112,40 @@ func set_variant(idx: int) -> void:
 	part_leg_l = null
 	part_leg_r = null
 	part_skirt = null
+
+
+func _polish_materials(node: Node) -> void:
+	# Soften cloth/skin shading & add sunlit anime-film rim light so students blend into the sunlit world.
+	if node is MeshInstance3D and node.mesh != null:
+		var mi := node as MeshInstance3D
+		var low_name := mi.name.to_lower()
+		for s in range(mi.mesh.get_surface_count()):
+			var mat := mi.get_active_material(s)
+			if not (mat is BaseMaterial3D):
+				continue
+			var bm := (mat as BaseMaterial3D).duplicate() as BaseMaterial3D
+			var mat_low := (bm.resource_name + " " + low_name).to_lower()
+			if mat_low.contains("hair"):
+				bm.roughness = clampf(bm.roughness, 0.42, 0.58)
+				bm.metallic_specular = 0.34
+				bm.rim_enabled = true
+				bm.rim = 0.36
+				bm.rim_tint = 0.55
+			elif mat_low.contains("skin") or mat_low.contains("face"):
+				bm.roughness = clampf(bm.roughness, 0.62, 0.76)
+				bm.metallic_specular = 0.18
+				bm.rim_enabled = true
+				bm.rim = 0.22
+				bm.rim_tint = 0.45
+			else:
+				bm.roughness = clampf(maxf(bm.roughness, 0.76), 0.76, 0.90)
+				bm.metallic_specular = 0.20
+				bm.rim_enabled = true
+				bm.rim = 0.30
+				bm.rim_tint = 0.38
+			mi.set_surface_override_material(s, bm)
+	for child in node.get_children():
+		_polish_materials(child)
 
 
 func _clear_visual() -> void:

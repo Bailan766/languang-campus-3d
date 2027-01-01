@@ -191,31 +191,55 @@ def _gen_fallback_sky(variant: str) -> Image.Image:
     return Image.fromarray(np.clip(col, 0.0, 255.0).astype(np.uint8), "RGB")
 
 
+def _grade_day_sky(folder: Path) -> None:
+    """Infuse Makoto Shinkai cobalt-cerulean zenith & crisp luminous clouds into the daylight dome."""
+    day = np.asarray(Image.open(folder / 'sky_day_2k.jpg'), dtype=np.float32)
+    h = day.shape[0]
+    y = np.arange(h, dtype=np.float32)[:, None]
+    altitude = np.clip(1.0 - 2.0 * y / h, 0.0, 1.0)
+    # Identify clear blue sky pixels vs bright white clouds
+    blue_excess = np.clip((day[..., 2] - np.maximum(day[..., 0], day[..., 1])) / 90.0, 0.0, 1.0)
+    luma = (day[..., 0] * 0.299 + day[..., 1] * 0.587 + day[..., 2] * 0.114)[..., None]
+    vivid = luma + (day - luma) * 1.32
+    cobalt_zenith = np.array([12.0, 92.0, 238.0], dtype=np.float32)
+    cyan_horizon = np.array([164.0, 224.0, 255.0], dtype=np.float32)
+    sky_grad = cyan_horizon + (cobalt_zenith - cyan_horizon) * (altitude ** 0.72)[..., None]
+    # Push clear sky toward vibrant cobalt while keeping sunlit clouds crisp luminous white
+    sky_blend = (blue_excess * np.clip(altitude * 4.5, 0.0, 1.0))[..., None] * 0.55
+    graded = vivid * (1.0 - sky_blend) + sky_grad * sky_blend
+    cloud_hi = np.clip((luma - 170.0) / 85.0, 0.0, 1.0) * (1.0 - blue_excess[..., None])
+    graded = graded * (1.0 - cloud_hi * 0.25) + np.array([255.0, 253.0, 248.0], dtype=np.float32) * (cloud_hi * 0.25)
+    above = np.clip((h * 0.5 + 18.0 - y) / 24.0, 0.0, 1.0)[..., None]
+    result = day * (1.0 - above) + graded * above
+    Image.fromarray(np.clip(result, 0, 255).astype(np.uint8)).save(folder / 'sky_day_2k.jpg', quality=94)
+
+
 def _dusk_clouds(folder: Path) -> None:
-    """Combine the two CC0 domes, preserving cloud detail through the LDR export."""
+    """Combine the two CC0 domes into a Makoto Shinkai / film-grade pink-violet-gold dusk dome."""
     day = np.asarray(Image.open(folder/'sky_day_2k.jpg'), dtype=np.float32)
     dusk = np.asarray(Image.open(folder/'sky_sunset_2k.jpg'), dtype=np.float32)
     h = day.shape[0]
     y = np.arange(h, dtype=np.float32)
     altitude = np.clip(1.0-2.0*y/h, 0, 1)
     source = day[(h*.5*(1.0-altitude**.78)).astype(int)]
-    cloud = np.clip((source[...,0]/np.maximum(source[...,2],1)-.48)*2.0,0,1)
+    cloud = np.clip((source[...,0]/np.maximum(source[...,2],1)-.46)*2.15,0,1)
     altitude = altitude[:,None]
     cloud *= np.clip(altitude*12,0,1)
-    sun = np.clip((dusk[...,0]-191)/64,0,1)
-    warm = np.clip(.48*sun + np.exp(-((altitude-.115)/.19)**2)*.68,0,1)
+    sun = np.clip((dusk[...,0]-182)/73,0,1)
+    warm = np.clip(.54*sun + np.exp(-((altitude-.12)/.20)**2)*.72,0,1)
 
     def blend(a,b,amount):
         return a + (b-a)*amount[...,None]
 
-    sky = blend(np.array([93,131,177]),np.array([30,54,102]),np.clip(altitude*1.34,0,1))
-    sky = blend(sky,np.array([234,137,92]),warm*np.exp(-altitude*4.0))
-    color = blend(np.array([85,94,144]),np.array([238,153,130]),warm)
-    color *= .68+.42*source[...,0:1]/255.
-    color += np.clip(cloud-np.roll(cloud,-4,axis=0),0,1)[...,None]*[64,41,19]
-    sky = blend(sky,color,cloud*.92)
-    sky += (sun**5*np.exp(-altitude*3.7))[...,None]*[78,68,46]
-    ground = dusk*[.37,.36,.42]
+    # Deep cobalt-indigo zenith -> luminous violet-magenta mid -> coral-gold horizon (Ref #3 & #5)
+    sky = blend(np.array([152,102,174]),np.array([22,42,126]),np.clip(altitude*1.42,0,1))
+    sky = blend(sky,np.array([252,126,96]),warm*np.exp(-altitude*3.5))
+    color = blend(np.array([88,78,158]),np.array([255,148,128]),warm)
+    color *= .70+.44*source[...,0:1]/255.
+    color += np.clip(cloud-np.roll(cloud,-4,axis=0),0,1)[...,None]*[92,54,28]
+    sky = blend(sky,color,cloud*.94)
+    sky += (sun**4*np.exp(-altitude*3.3))[...,None]*[110,82,52]
+    ground = dusk*[.34,.32,.46]
     result = blend(ground,sky,np.clip((h*.5+42-y[:,None])/42,0,1))
     Image.fromarray(np.clip(result,0,255).astype(np.uint8)).save(folder/'sky_sunset_2k.jpg',quality=94)
 
@@ -289,6 +313,7 @@ def main() -> None:
             fb_img.save(jpg_path, "JPEG", quality=92, optimize=True)
             print(f"[Fallback Sky] Generated procedural 2K panorama -> {jpg_path.name}")
 
+    _grade_day_sky(tex_work)
     _dusk_clouds(tex_work)
     _generate_detail_noise(tex_work / "detail_noise.png")
     print(f"Finished Poly Haven CC0 fetch ({ok_sets}/{len(PBR_ASSETS)} PBR sets, 3x 2K skies, detail_noise.png).")

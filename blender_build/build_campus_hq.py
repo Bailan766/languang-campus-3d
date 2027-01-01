@@ -186,12 +186,12 @@ def build_realistic_material(mat):
         return tile_m
 
     if name in ('glass', 'blue', 'aqua'):
-        col_map = {'glass': (0.039, 0.085, 0.128, 1.0), 'blue': (0.046, 0.128, 0.218, 1.0), 'aqua': (0.16, 0.48, 0.58, 1.0)}
+        col_map = {'glass': (0.036, 0.095, 0.165, 1.0), 'blue': (0.042, 0.145, 0.275, 1.0), 'aqua': (0.16, 0.52, 0.66, 1.0)}
         bsdf.inputs['Base Color'].default_value = col_map[name]
-        bsdf.inputs['Roughness'].default_value = 0.26 if name in ('glass', 'blue') else 0.12
-        bsdf.inputs['Metallic'].default_value = 0.28 if name in ('glass', 'blue') else 0.42
+        bsdf.inputs['Roughness'].default_value = 0.14 if name in ('glass', 'blue') else 0.10
+        bsdf.inputs['Metallic'].default_value = 0.36 if name in ('glass', 'blue') else 0.45
         if 'Coat Weight' in bsdf.inputs:
-            bsdf.inputs['Coat Weight'].default_value = 0.18 if name in ('glass', 'blue') else 0.5
+            bsdf.inputs['Coat Weight'].default_value = 0.45 if name in ('glass', 'blue') else 0.65
             bsdf.inputs['Coat Roughness'].default_value = 0.02
         if 'IOR' in bsdf.inputs:
             bsdf.inputs['IOR'].default_value = 1.52
@@ -635,14 +635,26 @@ def add_southeast_gate_and_lights(detail_col):
 
     for lx, lz in lamp_positions:
         base = px_to_blender_m(lx, 0.12, lz)
-        res_p = bmesh.ops.create_cone(bm_p, cap_ends=True, cap_tris=False, segments=8,
-                                      radius1=0.14, radius2=0.09, depth=5.8,
-                                      matrix=Matrix.Translation(base + Vector((0, 0, 2.9))))
+        res_base = bmesh.ops.create_cone(bm_p, cap_ends=True, cap_tris=False, segments=14,
+                                         radius1=0.22, radius2=0.15, depth=0.45,
+                                         matrix=Matrix.Translation(base + Vector((0, 0, 0.225))))
+        for v in res_base['verts']:
+            for f in v.link_faces:
+                f.material_index = 0
+        res_p = bmesh.ops.create_cone(bm_p, cap_ends=True, cap_tris=False, segments=14,
+                                      radius1=0.13, radius2=0.075, depth=5.55,
+                                      matrix=Matrix.Translation(base + Vector((0, 0, 3.0))))
         for v in res_p['verts']:
             for f in v.link_faces:
                 f.material_index = 0
-        res_b = bmesh.ops.create_icosphere(bm_p, subdivisions=1, radius=0.28,
-                                           matrix=Matrix.Translation(base + Vector((0, 0, 5.95))))
+        res_neck = bmesh.ops.create_cone(bm_p, cap_ends=True, cap_tris=False, segments=14,
+                                         radius1=0.08, radius2=0.16, depth=0.18,
+                                         matrix=Matrix.Translation(base + Vector((0, 0, 5.74))))
+        for v in res_neck['verts']:
+            for f in v.link_faces:
+                f.material_index = 0
+        res_b = bmesh.ops.create_icosphere(bm_p, subdivisions=3, radius=0.27,
+                                           matrix=Matrix.Translation(base + Vector((0, 0, 5.98))))
         for v in res_b['verts']:
             for f in v.link_faces:
                 f.material_index = 1
@@ -650,6 +662,8 @@ def add_southeast_gate_and_lights(detail_col):
     l_mesh = bpy.data.meshes.new('Campus_Lampposts')
     bm_p.to_mesh(l_mesh)
     bm_p.free()
+    for poly in l_mesh.polygons:
+        poly.use_smooth = True
     l_obj = bpy.data.objects.new('Campus_Lampposts', l_mesh)
     l_obj.data.materials.append(mat_pole)
     l_obj.data.materials.append(mat_bulb)

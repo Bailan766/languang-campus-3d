@@ -81,12 +81,13 @@ var foliage_shader: Shader
 var interior_tex: Texture2D
 var detail_tex: Texture2D
 var sky_panoramas: Dictionary = {}
+var sky_textures: Dictionary = {}
 var mat_cache: Dictionary = {}
 
-# Lighting & Weather state (v6.0.0: 6 photoreal + Vice City presets, default 0 = Real Sunny Panorama)
+# Lighting & Weather state (v8.3: 6 Makoto Shinkai / Film-Grade presets, default 0 = Vivid Cobalt Sunny)
 var lighting_idx: int = 0
-var quality_idx: int = 0       # 0=Smart Balanced, 1=Ultra Photo, 2=Fast SoC Esports
-var photo_filter_idx: int = 0  # 0=Natural, 1=Warm Film, 2=Vice 80s, 3=B&W
+var quality_idx: int = 0       # 0=Sweet-Spot High (60FPS), 1=Ultra Photo, 2=Fast Esports
+var photo_filter_idx: int = 0  # 0=Shinkai Clear, 1=Cinema Dusk, 2=Warm Film, 3=Vice 80s, 4=B&W
 var wet_rain: bool = false
 const TOUR_STOPS := [1, 2, 0, 3]
 const TOUR_TITLES := ["校门 · 蓝光中学", "林荫大道", "主楼广场", "西翼 · 101 教室"]
@@ -94,6 +95,7 @@ var tour_index := -1
 var autumn_season: bool = false
 var wet_val: float = 0.0
 var night_val: float = 0.0
+var dusk_val: float = 0.0
 var autumn_val: float = 0.0
 var mouse_captured: bool = false
 var user_settings: Dictionary = {}  # v5.0.3: ui_scale + volumes, see game_settings.gd
@@ -418,34 +420,44 @@ func _setup_environment() -> void:
 		if ResourceLoader.exists(spath):
 			var tex: Texture2D = load(spath)
 			if tex:
+				sky_textures[variant] = tex
 				var pm := PanoramaSkyMaterial.new()
 				pm.panorama = tex
 				sky_panoramas[variant] = pm
+	if ResourceLoader.exists("res://shaders/dusk_sky.gdshader"):
+		var sky_sh: Shader = load("res://shaders/dusk_sky.gdshader")
+		if sky_sh:
+			dusk_sky_mat = ShaderMaterial.new()
+			dusk_sky_mat.shader = sky_sh
+			sky.sky_material = dusk_sky_mat
 	env_res.background_mode = Environment.BG_SKY
 	env_res.sky = sky
 	env_res.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env_res.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
 	env_res.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env_res.tonemap_white = 4.6
 	env_res.ssao_enabled = not is_mobile and RenderingServer.get_rendering_device() != null
-	env_res.ssao_radius = 1.4
-	env_res.ssao_intensity = 1.28
-	env_res.ssao_power = 1.35
+	env_res.ssao_radius = 1.65
+	env_res.ssao_intensity = 1.55
+	env_res.ssao_power = 1.45
 	env_res.ssil_enabled = false
 	env_res.ssil_radius = 5.0
 	env_res.ssil_intensity = 0.75
 	env_res.ssr_enabled = false
-	env_res.ssr_max_steps = 36
+	env_res.ssr_max_steps = 40
 	env_res.glow_enabled = not is_mobile
-	env_res.glow_intensity = 0.42
-	env_res.glow_bloom = 0.035
-	env_res.glow_hdr_threshold = 1.22
+	env_res.glow_intensity = 0.52
+	env_res.glow_bloom = 0.055
+	env_res.glow_hdr_threshold = 1.12
+	env_res.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	env_res.volumetric_fog_enabled = false
-	env_res.volumetric_fog_density = 0.0018
-	env_res.volumetric_fog_length = 380.0
+	env_res.volumetric_fog_density = 0.0012
+	env_res.volumetric_fog_length = 420.0
 	env_res.fog_enabled = true
 	env_res.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env_res.fog_density = 0.00024
+	env_res.fog_density = 0.00062
+	env_res.fog_aerial_perspective = 0.68
 	env_res.adjustment_enabled = true
 
 	world_env.environment = env_res
@@ -454,12 +466,12 @@ func _setup_environment() -> void:
 	sun = DirectionalLight3D.new()
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if is_mobile else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = 165.0 if is_mobile else 220.0
+	sun.directional_shadow_max_distance = 165.0 if is_mobile else 230.0
 	sun.directional_shadow_blend_splits = not is_mobile
-	sun.shadow_bias = 0.03
-	sun.shadow_normal_bias = 0.82
-	sun.shadow_opacity = 0.93
-	sun.shadow_blur = 1.28
+	sun.shadow_bias = 0.024
+	sun.shadow_normal_bias = 0.96
+	sun.shadow_opacity = 0.92
+	sun.shadow_blur = 1.38
 	add_child(sun)
 
 
@@ -795,15 +807,17 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 				bm.cull_mode = BaseMaterial3D.CULL_DISABLED
 				bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 				bm.alpha_scissor_threshold = 0.39
-				bm.roughness = 0.88
+				bm.roughness = 0.78
 				bm.backlight_enabled = true
-				bm.backlight = Color(0.23, 0.30, 0.10)
+				bm.backlight = Color(0.42, 0.58, 0.18)
 				mat_cache[cache_key] = bm
 				continue
-			if nm.contains("Mat_Residential"):
+			if nm.contains("Mat_Residential") or nm.contains("Mat_Mountain"):
 				bm.vertex_color_use_as_albedo = true
 				bm.texture_repeat = true
-				bm.roughness = 0.84
+				bm.roughness = 0.88
+				if nm.contains("Mat_Mountain"):
+					bm.cull_mode = BaseMaterial3D.CULL_DISABLED
 				mat_cache[cache_key] = bm
 				continue
 			if is_tree and foliage_shader:
@@ -914,9 +928,14 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 					sm.set_shader_parameter("base_emission", bm.emission_energy_multiplier)
 					sm.set_shader_parameter("emission_color", Vector3(bm.emission.r, bm.emission.g, bm.emission.b))
 				var is_glass_mat := low_nm.contains("glass") or bm.resource_name == "blue"
+				var is_grass_mat := bm.resource_name in ["pitch", "stripe", "lawn", "green", "fern"]
 				sm.set_shader_parameter("is_glass", is_glass_mat)
-				if bm.resource_name in ["pitch", "stripe", "court", "red", "rubber", "track"]:
-					sm.set_shader_parameter("tint_color", bm.albedo_color * Color(0.78,0.78,0.78))
+				sm.set_shader_parameter("is_grass", is_grass_mat)
+				sm.set_shader_parameter("is_pitch", bm.resource_name in ["pitch", "stripe"])
+				if bm.resource_name in ["court", "red", "rubber", "track"]:
+					sm.set_shader_parameter("tint_color", bm.albedo_color * Color(0.86, 0.86, 0.86))
+				elif is_grass_mat:
+					sm.set_shader_parameter("tint_color", bm.albedo_color * Color(0.96, 1.06, 0.90))
 				if is_glass_mat and interior_tex:
 					sm.set_shader_parameter("room_atlas", interior_tex)
 					sm.set_shader_parameter("has_rooms", true)
@@ -927,7 +946,7 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 		_upgrade_materials(child, is_tree)
 
 
-## v6.0.0: Authentic photorealistic native BaseMaterial3D tuning for Android Mobile (zero fake pink gloss, preserves v5.0.1 visibility!).
+## v8.3: High-saturation Makoto Shinkai BaseMaterial3D tuning for Android Mobile (preserves v5.0.1 visibility!).
 func _stylize_flat_material(bm: BaseMaterial3D, nm: String) -> void:
 	bm.cull_mode = BaseMaterial3D.CULL_DISABLED
 	bm.vertex_color_use_as_albedo = true
@@ -936,16 +955,20 @@ func _stylize_flat_material(bm: BaseMaterial3D, nm: String) -> void:
 		bm.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 	var low := nm.to_lower()
 	if low.contains("road") or low.contains("soil"):
-		bm.roughness = 0.88
+		bm.roughness = 0.86
 		bm.metallic = 0.0
 	elif low.contains("pave") or low.contains("terrace") or low.contains("slab"):
-		bm.roughness = 0.82
+		bm.roughness = 0.80
 		bm.metallic = 0.0
+	elif bm.resource_name in ["pitch", "stripe", "lawn", "green", "fern"]:
+		bm.albedo_color = bm.albedo_color * Color(0.94, 1.08, 0.88)
+		bm.roughness = 0.84
 	elif low.contains("glass") or bm.resource_name == "blue":
-		bm.roughness = 0.25
-		bm.metallic = 0.35
+		bm.roughness = 0.12
+		bm.metallic = 0.48
 		bm.clearcoat_enabled = true
 		bm.clearcoat = 1.0
+		bm.clearcoat_roughness = 0.04
 	if detail_tex and not (low.contains("glass") or low.contains("lampbulb") or bm.resource_name == "blue"):
 		bm.detail_enabled = true
 		bm.detail_albedo = detail_tex
@@ -1219,8 +1242,8 @@ func _setup_dusk_streetscape() -> void:
 		var sm := SphereMesh.new()
 		sm.radius = 0.22
 		sm.height = 0.44
-		sm.radial_segments = 10
-		sm.rings = 6
+		sm.radial_segments = 20
+		sm.rings = 12
 		bulb.mesh = sm
 		bulb.material_override = lamp_mat
 		bulb.position = Vector3(lb.x, 6.6, lb.z + 1.7)
@@ -1230,12 +1253,43 @@ func _setup_dusk_streetscape() -> void:
 	add_child(_merged_mesh(lverts, lnorms, dark))
 
 
+func _configure_sky_shader(variant: String, zenith: Color, mid: Color, horizon: Color, ground: Color,
+		cloud_lit: Color, cloud_shadow: Color, sun_glow: Color, sun_dir: Vector3,
+		pano_mix: float, pano_sat: float, pano_con: float, pano_exp: float,
+		halo_str: float, disc_str: float, cloud_amt: float, cloud_tint: float, star_str: float) -> void:
+	if dusk_sky_mat == null:
+		sky_res.sky_material = sky_panoramas.get(variant, sky_mat)
+		return
+	sky_res.sky_material = dusk_sky_mat
+	var tex: Texture2D = sky_textures.get(variant, null)
+	dusk_sky_mat.set_shader_parameter("has_panorama", tex != null and pano_mix > 0.01)
+	if tex != null:
+		dusk_sky_mat.set_shader_parameter("panorama_tex", tex)
+	dusk_sky_mat.set_shader_parameter("panorama_mix", pano_mix)
+	dusk_sky_mat.set_shader_parameter("panorama_sat", pano_sat)
+	dusk_sky_mat.set_shader_parameter("panorama_contrast", pano_con)
+	dusk_sky_mat.set_shader_parameter("panorama_exposure", pano_exp)
+	dusk_sky_mat.set_shader_parameter("zenith_color", zenith)
+	dusk_sky_mat.set_shader_parameter("mid_color", mid)
+	dusk_sky_mat.set_shader_parameter("horizon_color", horizon)
+	dusk_sky_mat.set_shader_parameter("ground_color", ground)
+	dusk_sky_mat.set_shader_parameter("cloud_lit_color", cloud_lit)
+	dusk_sky_mat.set_shader_parameter("cloud_shadow_color", cloud_shadow)
+	dusk_sky_mat.set_shader_parameter("sun_glow_color", sun_glow)
+	dusk_sky_mat.set_shader_parameter("sun_direction", sun_dir)
+	dusk_sky_mat.set_shader_parameter("sun_halo_strength", halo_str)
+	dusk_sky_mat.set_shader_parameter("sun_disc_strength", disc_str)
+	dusk_sky_mat.set_shader_parameter("cloud_amount", cloud_amt)
+	dusk_sky_mat.set_shader_parameter("cloud_tint_mix", cloud_tint)
+	dusk_sky_mat.set_shader_parameter("star_strength", star_str)
+
+
 func _apply_lighting(idx: int) -> void:
 	lighting_idx = posmod(idx, 6)
 	var is_dusk: bool = (lighting_idx == 2 or lighting_idx == 4)
 	var is_night: bool = (lighting_idx == 3 or lighting_idx == 5)
 	var is_vice_grade: bool = (lighting_idx == 4 or lighting_idx == 5)
-	env_res.ambient_light_color = Color(0.0, 0.0, 0.0)
+	var is_compat: bool = RenderingServer.get_rendering_device() == null
 	var glow_amt: float = 1.0 if is_night else (0.72 if is_dusk else 0.05)
 	for i in range(night_lights.size()):
 		night_lights[i].visible = is_dusk or is_night
@@ -1246,73 +1300,115 @@ func _apply_lighting(idx: int) -> void:
 	for i in range(glow_mats.size()):
 		glow_mats[i].emission_energy_multiplier = 0.08 + glow_base[i] * glow_amt
 
+	var sky_tint := Vector3(0.14, 0.50, 0.98)
+	var hor_tint := Vector3(0.72, 0.91, 1.0)
+	env_res.adjustment_brightness = 1.02
+
 	if lighting_idx == 0:
-		# 0: Photorealistic Real Sunny Sky Panorama (v6.0.0 default)
-		sky_res.sky_material = sky_panoramas.get("day", sky_mat)
-		if sky_res.sky_material == sky_mat:
-			sky_mat.sky_top_color = Color(0.22, 0.50, 0.88)
-			sky_mat.sky_horizon_color = Color(0.76, 0.87, 0.96)
-		env_res.ambient_light_sky_contribution = 0.68
-		env_res.ambient_light_color = Color(0.71, 0.79, 0.90)
-		env_res.ambient_light_energy = 0.75
-		env_res.tonemap_exposure = 0.87
-		env_res.fog_light_color = Color(0.76, 0.85, 0.94)
-		env_res.fog_density = 0.00082
-		env_res.adjustment_contrast = 1.035
-		env_res.adjustment_saturation = 1.01
-		sun.light_color = Color(1.0, 0.943, 0.868)
-		sun.light_energy = 0.91 if RenderingServer.get_rendering_device() == null else 1.34
-		sun.rotation_degrees = Vector3(-38.0, -44.0, 0.0)
+		# 0: Makoto Shinkai Vivid Cobalt Sunny Sky (v8.3 default, Ref #1 / #2 / #4)
+		sun.rotation_degrees = Vector3(-36.0, -42.0, 0.0)
+		var sun_dir := Basis.from_euler(sun.rotation).z.normalized()
+		_configure_sky_shader("day",
+			Color(0.02, 0.25, 0.88), Color(0.14, 0.56, 0.98), Color(0.68, 0.90, 1.0), Color(0.24, 0.30, 0.38),
+			Color(1.0, 0.99, 0.96), Color(0.46, 0.66, 0.92), Color(1.0, 0.95, 0.78), sun_dir,
+			0.78, 1.26, 1.14, 1.08, 0.82, 1.65, 0.36, 0.32, 0.0)
+		sky_tint = Vector3(0.10, 0.46, 0.96)
+		hor_tint = Vector3(0.72, 0.92, 1.0)
+		env_res.ambient_light_sky_contribution = 0.56
+		env_res.ambient_light_color = Color(0.46, 0.69, 0.98)
+		env_res.ambient_light_energy = 0.82
+		env_res.tonemap_exposure = 0.96
+		env_res.fog_light_color = Color(0.58, 0.81, 1.0)
+		env_res.fog_density = 0.00062
+		env_res.fog_aerial_perspective = 0.68
+		env_res.adjustment_contrast = 1.09
+		env_res.adjustment_saturation = 1.18
+		env_res.adjustment_brightness = 1.01
+		sun.light_color = Color(1.0, 0.95, 0.84)
+		sun.light_energy = 1.06 if is_compat else 1.56
 	elif lighting_idx == 1:
-		# 1: Documentary Overcast Soft Daylight
-		sky_res.sky_material = sky_mat
-		sky_mat.sky_top_color = Color(0.55, 0.65, 0.80)
-		sky_mat.sky_horizon_color = Color(0.84, 0.87, 0.90)
-		sky_mat.ground_horizon_color = Color(0.70, 0.72, 0.76)
-		sky_mat.ground_bottom_color = Color(0.42, 0.44, 0.48)
-		sky_mat.sky_curve = 0.22
-		env_res.ambient_light_sky_contribution = 0.92
-		env_res.ambient_light_energy = 1.00
-		env_res.tonemap_exposure = 0.98
-		env_res.fog_light_color = Color(0.80, 0.83, 0.88)
-		env_res.fog_density = 0.00182
-		env_res.adjustment_contrast = 1.04
-		env_res.adjustment_saturation = 1.04
-		sun.light_color = Color(1.0, 0.97, 0.94)
-		sun.light_energy = 1.30
+		# 1: Crisp Luminous Overcast
 		sun.rotation_degrees = Vector3(-44.0, -35.0, 0.0)
+		var sun_dir := Basis.from_euler(sun.rotation).z.normalized()
+		_configure_sky_shader("day",
+			Color(0.36, 0.52, 0.76), Color(0.58, 0.70, 0.84), Color(0.84, 0.89, 0.94), Color(0.38, 0.42, 0.46),
+			Color(0.95, 0.96, 0.98), Color(0.62, 0.68, 0.76), Color(0.98, 0.96, 0.92), sun_dir,
+			0.35, 0.88, 1.04, 1.02, 0.35, 0.35, 0.68, 0.65, 0.0)
+		sky_tint = Vector3(0.52, 0.66, 0.82)
+		hor_tint = Vector3(0.84, 0.89, 0.94)
+		env_res.ambient_light_sky_contribution = 0.82
+		env_res.ambient_light_color = Color(0.72, 0.78, 0.88)
+		env_res.ambient_light_energy = 0.96
+		env_res.tonemap_exposure = 0.98
+		env_res.fog_light_color = Color(0.78, 0.84, 0.90)
+		env_res.fog_density = 0.00145
+		env_res.fog_aerial_perspective = 0.55
+		env_res.adjustment_contrast = 1.05
+		env_res.adjustment_saturation = 1.06
+		sun.light_color = Color(1.0, 0.97, 0.93)
+		sun.light_energy = 1.12 if is_compat else 1.38
 	elif lighting_idx == 2 or lighting_idx == 4:
-		# 2: Real Golden Sunset | 4: Vice City 1986 Neon Sunset
-		sky_res.sky_material = sky_panoramas.get("sunset", sky_mat)
-		if sky_res.sky_material == sky_mat:
-			sky_mat.sky_top_color = Color(0.24, 0.34, 0.54)
-			sky_mat.sky_horizon_color = Color(0.93, 0.63, 0.42)
-			sky_mat.ground_horizon_color = Color(0.61, 0.44, 0.39)
-			sky_mat.sky_curve = 0.32
-		env_res.ambient_light_sky_contribution = 0.55
-		env_res.ambient_light_color = Color(0.58, 0.64, 0.82)
-		env_res.ambient_light_energy = 0.70
-		env_res.tonemap_exposure = 0.89
-		env_res.fog_light_color = Color(0.88, 0.56, 0.66) if is_vice_grade else Color(0.84, 0.64, 0.52)
-		env_res.fog_density = 0.00116
-		env_res.adjustment_contrast = 1.03
-		env_res.adjustment_saturation = 1.24 if is_vice_grade else 1.12
-		sun.light_color = Color(1.0, 0.68, 0.58) if is_vice_grade else Color(1.0, 0.74, 0.50)
-		sun.light_energy = 0.92 if RenderingServer.get_rendering_device() == null else 1.52
-		sun.rotation_degrees = Vector3(-16.0, -63.0, 0.0)
-	else:
-		# 3: Evening Self-Study Night | 5: Vice City 1986 Neon Night
-		sky_res.sky_material = sky_panoramas.get("night", sky_mat)
-		env_res.ambient_light_sky_contribution = 0.72
-		env_res.ambient_light_energy = 0.42 if is_vice_grade else 0.36
-		env_res.tonemap_exposure = 1.12
-		env_res.fog_light_color = Color(0.24, 0.14, 0.36) if is_vice_grade else Color(0.14, 0.16, 0.28)
-		env_res.fog_density = 0.00168
+		# 2: Makoto Shinkai / Spider-Verse Cinematic Sunset (Ref #3 / #5) | 4: Vice 1986 Neon Sunset
+		sun.rotation_degrees = Vector3(-15.0, -58.0, 0.0)
+		var sun_dir := Basis.from_euler(sun.rotation).z.normalized()
+		if is_vice_grade:
+			_configure_sky_shader("sunset",
+				Color(0.08, 0.08, 0.34), Color(0.62, 0.22, 0.64), Color(1.0, 0.44, 0.56), Color(0.18, 0.12, 0.28),
+				Color(1.0, 0.56, 0.68), Color(0.34, 0.20, 0.54), Color(1.0, 0.68, 0.46), sun_dir,
+				0.64, 1.34, 1.16, 1.08, 1.15, 2.20, 0.52, 0.54, 0.35)
+			sky_tint = Vector3(0.46, 0.26, 0.72)
+			hor_tint = Vector3(1.0, 0.50, 0.62)
+		else:
+			_configure_sky_shader("sunset",
+				Color(0.07, 0.14, 0.46), Color(0.56, 0.30, 0.64), Color(1.0, 0.52, 0.38), Color(0.20, 0.16, 0.28),
+				Color(1.0, 0.64, 0.46), Color(0.36, 0.28, 0.58), Color(1.0, 0.80, 0.50), sun_dir,
+				0.74, 1.28, 1.16, 1.12, 1.10, 2.15, 0.46, 0.44, 0.18)
+			sky_tint = Vector3(0.34, 0.34, 0.74)
+			hor_tint = Vector3(1.0, 0.58, 0.44)
+		env_res.ambient_light_sky_contribution = 0.42
+		env_res.ambient_light_color = Color(0.44, 0.44, 0.86) if not is_vice_grade else Color(0.52, 0.38, 0.88)
+		env_res.ambient_light_energy = 0.84
+		env_res.tonemap_exposure = 0.99
+		env_res.fog_light_color = Color(0.92, 0.52, 0.66) if is_vice_grade else Color(0.86, 0.54, 0.66)
+		env_res.fog_density = 0.00090
+		env_res.fog_aerial_perspective = 0.74
 		env_res.adjustment_contrast = 1.10
-		env_res.adjustment_saturation = 1.26 if is_vice_grade else 1.10
-		sun.light_color = Color(0.55, 0.65, 0.95)
-		sun.light_energy = 0.26
+		env_res.adjustment_saturation = 1.26 if is_vice_grade else 1.22
+		env_res.adjustment_brightness = 1.03
+		sun.light_color = Color(1.0, 0.66, 0.58) if is_vice_grade else Color(1.0, 0.74, 0.48)
+		sun.light_energy = 1.08 if is_compat else 1.72
+	else:
+		# 3: Starry Evening Self-Study Night | 5: Vice City 1986 Neon Night
 		sun.rotation_degrees = Vector3(-52.0, -30.0, 0.0)
+		var sun_dir := Basis.from_euler(sun.rotation).z.normalized()
+		_configure_sky_shader("night",
+			Color(0.015, 0.035, 0.14), Color(0.06, 0.10, 0.28),
+			Color(0.24, 0.14, 0.36) if is_vice_grade else Color(0.12, 0.18, 0.36), Color(0.05, 0.06, 0.12),
+			Color(0.26, 0.24, 0.44), Color(0.08, 0.10, 0.22), Color(0.58, 0.72, 1.0), sun_dir,
+			0.55, 1.15, 1.12, 1.15, 0.22, 0.35, 0.24, 0.45, 1.35)
+		sky_tint = Vector3(0.08, 0.14, 0.34)
+		hor_tint = Vector3(0.26, 0.18, 0.42) if is_vice_grade else Vector3(0.16, 0.22, 0.42)
+		env_res.ambient_light_sky_contribution = 0.64
+		env_res.ambient_light_color = Color(0.24, 0.30, 0.56)
+		env_res.ambient_light_energy = 0.46 if is_vice_grade else 0.40
+		env_res.tonemap_exposure = 1.12
+		env_res.fog_light_color = Color(0.24, 0.14, 0.38) if is_vice_grade else Color(0.12, 0.16, 0.30)
+		env_res.fog_density = 0.00148
+		env_res.fog_aerial_perspective = 0.60
+		env_res.adjustment_contrast = 1.10
+		env_res.adjustment_saturation = 1.26 if is_vice_grade else 1.14
+		sun.light_color = Color(0.58, 0.70, 1.0)
+		sun.light_energy = 0.28
+
+	# Sync shader globals immediately so instant captures & first frames match the lighting preset
+	dusk_val = 1.0 if is_dusk else 0.0
+	night_val = 1.0 if is_night else (0.55 if is_dusk else 0.0)
+	var active_sun_dir := Basis.from_euler(sun.rotation).z.normalized()
+	RenderingServer.global_shader_parameter_set("campus_dusk", dusk_val)
+	RenderingServer.global_shader_parameter_set("campus_night_glow", night_val)
+	RenderingServer.global_shader_parameter_set("campus_sun_dir", active_sun_dir)
+	RenderingServer.global_shader_parameter_set("campus_sky_tint", sky_tint)
+	RenderingServer.global_shader_parameter_set("campus_horizon_tint", hor_tint)
 
 	audio.set_environment_targets(1.0 if wet_rain else 0.0, 1.0 if is_night else (0.55 if is_dusk else 0.0))
 
@@ -1322,6 +1418,7 @@ func _apply_quality(idx: int) -> void:
 	var vp := get_viewport()
 	var soc: String = perf.soc_family if perf else "desktop"
 	var compat: bool = perf.compat_fast_mode if perf else false
+	var has_rd: bool = RenderingServer.get_rendering_device() != null
 
 	if is_mobile:
 		# Mobile profiles tuned specifically for Snapdragon / Dimensity / Kirin TBDR GPUs
@@ -1342,7 +1439,7 @@ func _apply_quality(idx: int) -> void:
 			# Dimensity (Mali/Immortalis) & Kirin (Maleoon/Mali): cut TBDR overdraw & shadow atlas pressure
 			RenderingServer.directional_shadow_atlas_set_size(1024, false)
 			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-			sun.directional_shadow_max_distance = 145.0
+			sun.directional_shadow_max_distance = 140.0
 			sun.shadow_enabled = true
 			env_res.glow_enabled = false
 			if leaf_particles: leaf_particles.emitting = false
@@ -1350,42 +1447,45 @@ func _apply_quality(idx: int) -> void:
 			# Snapdragon Adreno high-bandwidth mobile tier
 			RenderingServer.directional_shadow_atlas_set_size(1536, true)
 			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-			sun.directional_shadow_max_distance = 175.0
+			sun.directional_shadow_max_distance = 170.0
 			sun.shadow_enabled = true
 			env_res.glow_enabled = (quality_idx == 1)
 	elif quality_idx == 0:
-		# Desktop CS2 Steady 60+ FPS
+		# Desktop v8.3 Sweet-Spot High Quality (Razor-sharp 60+ FPS default)
 		vp.msaa_3d = Viewport.MSAA_DISABLED
-		vp.use_taa = RenderingServer.get_rendering_device() != null
-		RenderingServer.directional_shadow_atlas_set_size(2048, true)
-		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		sun.directional_shadow_max_distance = 185.0
-		env_res.ssao_enabled = RenderingServer.get_rendering_device() != null
+		vp.use_taa = has_rd
+		RenderingServer.directional_shadow_atlas_set_size(3072, true)
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		sun.directional_shadow_max_distance = 220.0
+		sun.directional_shadow_blend_splits = true
+		env_res.ssao_enabled = has_rd
 		env_res.ssil_enabled = false
-		env_res.ssr_enabled = wet_rain
+		env_res.ssr_enabled = wet_rain and has_rd
 		env_res.volumetric_fog_enabled = false
 		env_res.glow_enabled = true
 		sun.shadow_enabled = true
 	elif quality_idx == 1:
-		# Desktop Ultra Photo
+		# Desktop Ultra Photo Showcase (Crisp native + subtle volumetric sun shafts)
 		vp.msaa_3d = Viewport.MSAA_2X
-		vp.use_taa = RenderingServer.get_rendering_device() != null
+		vp.use_taa = has_rd
 		RenderingServer.directional_shadow_atlas_set_size(4096, true)
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-		sun.directional_shadow_max_distance = 300.0
-		env_res.ssao_enabled = RenderingServer.get_rendering_device() != null
-		env_res.ssil_enabled = true
-		env_res.ssr_enabled = true
-		env_res.volumetric_fog_enabled = true
+		sun.directional_shadow_max_distance = 285.0
+		sun.directional_shadow_blend_splits = true
+		env_res.ssao_enabled = has_rd
+		env_res.ssil_enabled = false
+		env_res.ssr_enabled = has_rd
+		env_res.volumetric_fog_enabled = has_rd
 		env_res.glow_enabled = true
 		sun.shadow_enabled = true
 	else:
-		# Desktop Fast Esports
+		# Desktop Fast Esports (Keeps full Makoto Shinkai sky/shaders without heavy post passes)
 		vp.msaa_3d = Viewport.MSAA_DISABLED
 		vp.use_taa = false
-		RenderingServer.directional_shadow_atlas_set_size(1024, true)
+		RenderingServer.directional_shadow_atlas_set_size(2048, true)
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		sun.directional_shadow_max_distance = 120.0
+		sun.directional_shadow_max_distance = 150.0
+		sun.directional_shadow_blend_splits = false
 		env_res.ssao_enabled = false
 		env_res.ssil_enabled = false
 		env_res.ssr_enabled = false
@@ -1801,20 +1901,28 @@ func _input(event: InputEvent) -> void:
 
 
 func _cycle_photo_filter() -> void:
-	photo_filter_idx = (photo_filter_idx + 1) % 4
-	var fnames := ["写实原片", "胶片暖调", "罪城1986复古", "黑白纪实"]
+	photo_filter_idx = (photo_filter_idx + 1) % 5
+	var fnames := ["新海诚晴空", "电影暖霞", "清透胶片", "罪城1986复古", "高反差黑白"]
 	if photo_filter_idx == 0:
-		env_res.adjustment_saturation = 1.08
-		env_res.adjustment_contrast = 1.035
+		env_res.adjustment_saturation = 1.20
+		env_res.adjustment_contrast = 1.09
+		env_res.adjustment_brightness = 1.02
 	elif photo_filter_idx == 1:
-		env_res.adjustment_saturation = 1.22
-		env_res.adjustment_contrast = 1.12
+		env_res.adjustment_saturation = 1.32
+		env_res.adjustment_contrast = 1.13
+		env_res.adjustment_brightness = 1.04
 	elif photo_filter_idx == 2:
-		env_res.adjustment_saturation = 1.38
-		env_res.adjustment_contrast = 1.16
+		env_res.adjustment_saturation = 1.12
+		env_res.adjustment_contrast = 1.06
+		env_res.adjustment_brightness = 1.00
+	elif photo_filter_idx == 3:
+		env_res.adjustment_saturation = 1.42
+		env_res.adjustment_contrast = 1.17
+		env_res.adjustment_brightness = 1.03
 	else:
 		env_res.adjustment_saturation = 0.04
-		env_res.adjustment_contrast = 1.22
+		env_res.adjustment_contrast = 1.24
+		env_res.adjustment_brightness = 1.01
 	hud.show_toast("拍照滤镜: " + fnames[photo_filter_idx])
 
 
@@ -1837,10 +1945,13 @@ func _process(delta: float) -> void:
 	# Smoothly update global shaders: true dry/rain wetness + evening interior glass glow
 	wet_val = lerpf(wet_val, 1.0 if wet_rain else 0.0, minf(1.0, dt * 2.2))
 	var want_night_g: float = 1.0 if (lighting_idx == 3 or lighting_idx == 5) else (0.55 if (lighting_idx == 2 or lighting_idx == 4) else 0.0)
+	var want_dusk_g: float = 1.0 if (lighting_idx == 2 or lighting_idx == 4) else 0.0
 	night_val = lerpf(night_val, want_night_g, minf(1.0, dt * 3.0))
+	dusk_val = lerpf(dusk_val, want_dusk_g, minf(1.0, dt * 3.0))
 	autumn_val = lerpf(autumn_val, 1.0 if autumn_season else 0.0, minf(1.0, dt * 2.2))
 	RenderingServer.global_shader_parameter_set("campus_wetness", wet_val)
 	RenderingServer.global_shader_parameter_set("campus_night_glow", night_val)
+	RenderingServer.global_shader_parameter_set("campus_dusk", dusk_val)
 	RenderingServer.global_shader_parameter_set("campus_autumn", autumn_val)
 	RenderingServer.global_shader_parameter_set("campus_wind", 1.8 if wet_rain else 1.0)
 
@@ -2089,8 +2200,8 @@ func _format_telemetry() -> String:
 			("自由飞行" if rig.app_mode == "fly" else "步行") + "·" + ("3P" if rig.perspective == "3p" else "1P")
 		)
 	)
-	var light_names := ["写实晴空", "阴天柔光", "金色落日", "晚自习夜", "罪城夕阳", "罪城霓虹夜"]
-	var qual_names := ["智能稳60帧", "旗舰写真", "极速高帧"]
+	var light_names := ["新海诚晴空", "清透多云", "电影晚霞", "星夜自习", "罪城夕阳", "罪城霓虹夜"]
+	var qual_names := ["甜点高画质", "极致摄影", "核显流畅"]
 	var gpu := RenderingServer.get_video_adapter_name()
 	if gpu.length() > 22:
 		gpu = gpu.substr(0, 22)

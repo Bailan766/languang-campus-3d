@@ -528,31 +528,31 @@ def main():
     _plaster_src = 'plaster_color' if 'plaster_color' in raw else 'brick_color'
     _brick_src = 'brick_color' if 'brick_color' in raw else _plaster_src
     tint_specs = [
-        ('front_brick', _brick_src, (1.04, 0.78, 0.63), 0.54, 1.09),
-        ('brick',   _brick_src,    (0.92, 0.80, 0.72), 0.72, 0.98),
-        ('warm',    _plaster_src,  (0.96, 0.90, 0.80), 0.48, 1.04),
-        ('peach',   _plaster_src,  (0.89, 0.79, 0.69), 0.50, 0.94),
-        ('rust',    _brick_src,    (0.88, 0.68, 0.58), 0.75, 0.94),
-        ('wine',    _brick_src,    (0.82, 0.62, 0.58), 0.70, 0.90),
-        ('pink',    _plaster_src,  (0.95, 0.88, 0.84), 0.44, 1.02),
-        ('rose',    _plaster_src,  (0.92, 0.80, 0.76), 0.52, 0.98),
-        ('terrace', 'paving_color',  (0.72, 0.72, 0.73), 0.30, 0.82),
-        ('pave',    'paving_color',  (0.61, 0.63, 0.65), 0.27, 0.80),
-        ('roof',    'paving_color',  (0.64, 0.65, 0.64), 0.35, 0.88),
-        ('slab',    'paving_color',  (0.62, 0.64, 0.63), 0.35, 0.90),
-        ('road',    'asphalt_color', (0.83, 0.84, 0.85), 0.23, 1.08),
-        ('soil',    'asphalt_color', (0.74, 0.70, 0.64), 0.45, 0.92),
-        ('lawn',    'grass_color',   (0.72, 0.80, 0.64), 0.78, 0.98),
-        ('green',   'grass_color',   (0.62, 0.72, 0.54), 0.80, 0.94),
-        ('fern',    'grass_color',   (0.54, 0.66, 0.46), 0.82, 0.90),
-        ('pitch',   'grass_color',   (0.56, 0.76, 0.56), 0.84, 0.98),
-        ('stripe',  'grass_color',   (0.62, 0.82, 0.62), 0.84, 1.02),
+        ('front_brick', _brick_src, (1.03, 0.75, 0.59), 0.72, 1.03),
+        ('brick',   _brick_src,    (0.95, 0.79, 0.69), 0.84, 0.97),
+        ('warm',    _plaster_src,  (0.97, 0.90, 0.79), 0.58, 1.00),
+        ('peach',   _plaster_src,  (0.92, 0.79, 0.67), 0.60, 0.94),
+        ('rust',    _brick_src,    (0.92, 0.67, 0.55), 0.86, 0.94),
+        ('wine',    _brick_src,    (0.86, 0.61, 0.56), 0.82, 0.90),
+        ('pink',    _plaster_src,  (0.96, 0.87, 0.83), 0.52, 0.99),
+        ('rose',    _plaster_src,  (0.94, 0.79, 0.74), 0.62, 0.96),
+        ('terrace', 'paving_color',  (0.75, 0.76, 0.78), 0.34, 0.84),
+        ('pave',    'paving_color',  (0.64, 0.66, 0.70), 0.32, 0.82),
+        ('roof',    'paving_color',  (0.65, 0.67, 0.68), 0.38, 0.88),
+        ('slab',    'paving_color',  (0.64, 0.67, 0.68), 0.38, 0.90),
+        ('road',    'asphalt_color', (0.81, 0.83, 0.86), 0.25, 1.05),
+        ('soil',    'asphalt_color', (0.74, 0.69, 0.62), 0.50, 0.92),
+        ('lawn',    'grass_color',   (0.66, 0.92, 0.52), 1.12, 1.04),
+        ('green',   'grass_color',   (0.56, 0.84, 0.44), 1.14, 1.00),
+        ('fern',    'grass_color',   (0.48, 0.78, 0.40), 1.14, 0.96),
+        ('pitch',   'grass_color',   (0.52, 0.90, 0.46), 1.18, 1.05),
+        ('stripe',  'grass_color',   (0.60, 0.96, 0.52), 1.18, 1.08),
     ]
     for name, src_key, rgb, sat, br in tint_specs:
         tint_image(raw[src_key], tinted / f'{name}.png', rgb, sat, br)
 
     if 'tree_leaves' in raw:
-        tint_image(raw['tree_leaves'], raw['tree_leaves'], (0.86, 1.04, 0.78), sat=1.12, bright=1.08)
+        tint_image(raw['tree_leaves'], raw['tree_leaves'], (0.84, 1.12, 0.70), sat=1.22, bright=1.10)
 
     signs = TEX_WORK / 'signs'
     signs.mkdir(exist_ok=True)

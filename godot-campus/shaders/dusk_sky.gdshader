@@ -1,19 +1,30 @@
 shader_type sky;
-// v5.0.3 low-poly dusk sky: pink-violet sunset band -> purple -> deep-blue
-// star field, with slow procedural cloud wisps. Original procedural shader;
-// palette inspired by the user's reference stills, no copied assets.
-render_mode use_half_res_pass;
 
-uniform vec3 horizon_color : source_color = vec3(0.98, 0.45, 0.55);
-uniform vec3 mid_color : source_color = vec3(0.45, 0.30, 0.62);
-uniform vec3 zenith_color : source_color = vec3(0.03, 0.06, 0.22);
-uniform vec3 ground_color : source_color = vec3(0.16, 0.12, 0.24);
-uniform vec3 cloud_lit_color : source_color = vec3(1.0, 0.52, 0.58);
-uniform vec3 cloud_shadow_color : source_color = vec3(0.30, 0.20, 0.48);
-uniform vec3 sun_glow_color : source_color = vec3(1.0, 0.62, 0.42);
-uniform float star_strength : hint_range(0.0, 2.0) = 1.0;
-uniform float cloud_amount : hint_range(0.0, 1.0) = 0.62;
-uniform vec3 sun_direction = vec3(-0.72, 0.10, -0.45);
+// v8.3 Makoto Shinkai / Cinematic High-Saturation Multi-Mood Sky Shader.
+// Blends genuine 2K cloud panoramas with vibrant cobalt zeniths, luminous
+// peach-magenta-violet dusk bands, radiant sun aureoles, and twinkling night stars.
+
+uniform bool has_panorama = false;
+uniform sampler2D panorama_tex : source_color, filter_linear;
+uniform float panorama_mix : hint_range(0.0, 1.0) = 0.72;
+uniform float panorama_sat : hint_range(0.5, 2.0) = 1.24;
+uniform float panorama_contrast : hint_range(0.7, 1.8) = 1.14;
+uniform float panorama_exposure : hint_range(0.4, 2.0) = 1.08;
+
+uniform vec3 zenith_color : source_color = vec3(0.03, 0.28, 0.88);
+uniform vec3 mid_color : source_color = vec3(0.16, 0.58, 0.98);
+uniform vec3 horizon_color : source_color = vec3(0.72, 0.91, 1.0);
+uniform vec3 ground_color : source_color = vec3(0.22, 0.28, 0.36);
+
+uniform vec3 cloud_lit_color : source_color = vec3(1.0, 0.98, 0.94);
+uniform vec3 cloud_shadow_color : source_color = vec3(0.46, 0.64, 0.88);
+uniform vec3 sun_glow_color : source_color = vec3(1.0, 0.93, 0.76);
+uniform vec3 sun_direction = vec3(0.54, 0.59, 0.60);
+uniform float sun_halo_strength : hint_range(0.0, 2.5) = 0.85;
+uniform float sun_disc_strength : hint_range(0.0, 4.0) = 1.65;
+uniform float cloud_amount : hint_range(0.0, 1.0) = 0.42;
+uniform float cloud_tint_mix : hint_range(0.0, 1.0) = 0.35;
+uniform float star_strength : hint_range(0.0, 2.5) = 0.0;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -34,57 +45,95 @@ float value_noise(vec2 p) {
 
 float fbm(vec2 p) {
 	float v = 0.0;
-	float amp = 0.55;
+	float amp = 0.54;
 	for (int i = 0; i < 4; i++) {
 		v += amp * value_noise(p);
-		p = p * 2.03 + vec2(17.3, 9.1);
+		p = p * 2.04 + vec2(19.7, 11.3);
 		amp *= 0.5;
 	}
 	return v;
 }
 
+vec3 grade_color(vec3 c, float sat, float con, float exp_mul) {
+	c *= exp_mul;
+	float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+	c = mix(vec3(luma), c, sat);
+	c = (c - 0.5) * con + 0.5;
+	return max(c, vec3(0.0));
+}
+
 void sky() {
 	vec3 dir = normalize(EYEDIR);
 	float h = dir.y;
-
-	// Vertical gradient: warm pink horizon, violet mid band, deep blue zenith.
-	vec3 col = mix(horizon_color, mid_color, smoothstep(0.0, 0.28, h));
-	col = mix(col, zenith_color, smoothstep(0.22, 0.75, h));
-	col = mix(ground_color, col, smoothstep(-0.12, 0.015, h));
-
-	// Low sun glow hugging the horizon.
 	vec3 sd = normalize(sun_direction);
-	float sun_amt = pow(max(dot(dir, sd), 0.0), 18.0);
-	float sun_core = pow(max(dot(dir, sd), 0.0), 220.0);
-	col += sun_glow_color * (sun_amt * 0.55 + sun_core * 0.9) * smoothstep(-0.05, 0.10, h);
+	float sun_dot = max(dot(dir, sd), 0.0);
 
-	// Procedural cloud layer projected on a plane above the viewer.
-	// Stretched horizontally so wisps streak like the reference stills.
-	if (h > -0.02) {
-		vec2 cuv = dir.xz / (abs(h) + 0.22);
-		cuv = vec2(cuv.x * 0.55 + cuv.y * 0.22, cuv.y * 1.35 - cuv.x * 0.10);
-		cuv += vec2(TIME * 0.004, TIME * 0.0015);
-		float n = fbm(cuv * 1.6);
-		float n2 = fbm(cuv * 4.2 + 31.7);
-		float density = smoothstep(1.0 - cloud_amount, 1.15 - cloud_amount, n * 0.78 + n2 * 0.34);
-		// Clouds are densest near the horizon band, thinning to wisps overhead.
-		float band = mix(1.0, 0.35, smoothstep(0.05, 0.65, h));
-		float cloud_a = clamp(density * band, 0.0, 0.92);
-		// Lit pink undersides near horizon, violet shadow higher up.
-		vec3 cloud_col = mix(cloud_lit_color, cloud_shadow_color, smoothstep(0.0, 0.55, h));
-		cloud_col *= 0.82 + 0.36 * n2;
-		cloud_col += sun_glow_color * sun_amt * 0.35;
-		col = mix(col, cloud_col, cloud_a * smoothstep(-0.02, 0.06, h));
+	// 1. Vivid Makoto Shinkai sky dome gradient
+	vec3 grad = mix(horizon_color, mid_color, smoothstep(0.0, 0.26, h));
+	grad = mix(grad, zenith_color, smoothstep(0.20, 0.78, h));
+	grad = mix(ground_color, grad, smoothstep(-0.10, 0.015, h));
 
-		// Stars fade in above the sunset band, twinkling gently.
-		vec2 suv = vec2(atan(dir.z, dir.x) * 57.0, asin(clamp(h, -1.0, 1.0)) * 114.0);
+	vec3 col = grad;
+	float cloud_mask = 0.0;
+
+	// 2. Blend real 2K cloud panorama with artistic sky grading
+	if (has_panorama) {
+		float u = atan(dir.x, -dir.z) / 6.2831853 + 0.5;
+		float v = acos(clamp(h, -1.0, 1.0)) / 3.14159265;
+		vec3 pano = texture(panorama_tex, vec2(u, v)).rgb;
+		pano = grade_color(pano, panorama_sat, panorama_contrast, panorama_exposure);
+		// Detect bright cloud masses vs clear sky in the panorama so we keep
+		// crisp photographic clouds while infusing vivid Makoto Shinkai sky hues.
+		float pano_luma = dot(pano, vec3(0.299, 0.587, 0.114));
+		float blue_excess = max(0.0, pano.b - max(pano.r, pano.g));
+		float clear_sky = smoothstep(0.02, 0.24, blue_excess) * smoothstep(-0.02, 0.14, h);
+		cloud_mask = clamp((pano_luma - 0.28) * 1.45 * (1.0 - clear_sky * 0.75), 0.0, 1.0);
+		vec3 tinted_pano = mix(pano, grad * (0.72 + 0.55 * pano_luma), clear_sky * 0.62);
+		// Infuse sunlit cloud rim & cool shadow harmony
+		vec3 styl_cloud = mix(cloud_shadow_color, cloud_lit_color, smoothstep(0.25, 0.85, pano_luma + pow(sun_dot, 5.0) * 0.35));
+		tinted_pano = mix(tinted_pano, styl_cloud, cloud_mask * cloud_tint_mix * smoothstep(-0.02, 0.06, h));
+		col = mix(grad, tinted_pano, panorama_mix * smoothstep(-0.08, 0.03, h));
+	}
+
+	// 3. Crisp high-altitude procedural wispy clouds for extra anime-film depth
+	if (h > -0.01 && cloud_amount > 0.02) {
+		vec2 cuv = dir.xz / (abs(h) + 0.26);
+		cuv = vec2(cuv.x * 0.62 + cuv.y * 0.18, cuv.y * 1.28 - cuv.x * 0.12);
+		cuv += vec2(TIME * 0.0025, TIME * 0.001);
+		float n1 = fbm(cuv * 1.45);
+		float n2 = fbm(cuv * 3.8 + vec2(27.4, 14.1));
+		float wisp = smoothstep(1.02 - cloud_amount * 0.58, 1.24 - cloud_amount * 0.58, n1 * 0.72 + n2 * 0.38);
+		float band = smoothstep(0.0, 0.08, h) * mix(1.0, 0.38, smoothstep(0.18, 0.75, h));
+		float wisp_a = clamp(wisp * band * (has_panorama ? 0.38 : 0.86), 0.0, 0.90);
+		float silver_lining = pow(sun_dot, 6.0) * 0.55 + (n2 - 0.35) * 0.45;
+		vec3 wisp_col = mix(cloud_shadow_color, cloud_lit_color, clamp(0.45 + silver_lining, 0.0, 1.0));
+		wisp_col += sun_glow_color * pow(sun_dot, 12.0) * 0.42;
+		col = mix(col, wisp_col, wisp_a);
+		cloud_mask = max(cloud_mask, wisp_a);
+	}
+
+	// 4. Radiant Makoto Shinkai Mie Scattering & Sun Disc Aureole
+	float sun_wide = pow(sun_dot, 5.0);
+	float sun_mid = pow(sun_dot, 28.0);
+	float sun_core = pow(sun_dot, 280.0);
+	float above_horizon = smoothstep(-0.04, 0.08, h);
+	col += sun_glow_color * (sun_wide * 0.24 + sun_mid * 0.58) * sun_halo_strength * above_horizon;
+	col += mix(sun_glow_color, vec3(1.0, 0.99, 0.96), 0.65) * sun_core * sun_disc_strength * above_horizon;
+
+	// Subtle luminous horizon scattering band
+	float horizon_glow = exp(-abs(h - 0.015) * 14.0);
+	col += horizon_color * horizon_glow * (0.14 + 0.18 * sun_wide) * smoothstep(-0.06, 0.04, h);
+
+	// 5. Crisp twinkling star field (night & upper twilight)
+	if (star_strength > 0.01 && h > 0.06) {
+		vec2 suv = vec2(atan(dir.z, dir.x) * 64.0, asin(clamp(h, -1.0, 1.0)) * 128.0);
 		vec2 cell = floor(suv);
 		vec2 f = fract(suv) - 0.5;
 		float rnd = hash21(cell);
-		float star = smoothstep(0.10, 0.0, length(f)) * step(0.965, rnd);
-		float twinkle = 0.75 + 0.25 * sin(TIME * (1.5 + rnd * 3.0) + rnd * 40.0);
-		float star_fade = smoothstep(0.12, 0.55, h) * (1.0 - cloud_a);
-		col += vec3(0.92, 0.95, 1.0) * star * twinkle * star_fade * star_strength;
+		float star = smoothstep(0.11, 0.0, length(f)) * step(0.962, rnd);
+		float twinkle = 0.72 + 0.28 * sin(TIME * (1.8 + rnd * 3.4) + rnd * 47.0);
+		float star_fade = smoothstep(0.08, 0.45, h) * (1.0 - clamp(cloud_mask * 0.9, 0.0, 1.0));
+		col += vec3(0.90, 0.95, 1.0) * star * twinkle * star_fade * star_strength;
 	}
 
 	COLOR = col;

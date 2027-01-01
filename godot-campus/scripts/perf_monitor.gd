@@ -96,16 +96,16 @@ func _detect_soc_chip() -> void:
 
 func get_drs_bounds() -> Vector2:
 	if compat_fast_mode:
-		return Vector2(0.66, 0.78)
+		return Vector2(0.68, 0.80)
 	match soc_family:
 		"snapdragon":
-			return Vector2(0.78, 0.96)
+			return Vector2(0.80, 0.96)
 		"dimensity":
-			return Vector2(0.72, 0.92)
+			return Vector2(0.74, 0.92)
 		"kirin":
-			return Vector2(0.70, 0.90)
+			return Vector2(0.72, 0.90)
 		_:
-			return Vector2(0.84, 1.00)
+			return Vector2(0.90, 1.00)
 
 
 func set_fps_cap(cap_idx: int) -> void:
@@ -169,10 +169,10 @@ func set_quality_mode(qual_idx: int) -> void:
 	var bounds: Vector2 = get_drs_bounds()
 	if qual_idx == 0:
 		auto_fsr_enabled = true
-		res_scale = lerpf(bounds.x, bounds.y, 0.58)
+		res_scale = lerpf(bounds.x, bounds.y, 0.65)
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR if is_mob or RenderingServer.get_rendering_device() == null else Viewport.SCALING_3D_MODE_FSR
 		vp.scaling_3d_scale = res_scale
-		vp.fsr_sharpness = 0.25
+		vp.fsr_sharpness = 0.18
 	elif qual_idx == 1:
 		auto_fsr_enabled = false
 		res_scale = 1.00 if not is_mob else bounds.y
