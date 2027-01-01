@@ -56,7 +56,15 @@ jobs:
           python -c 'import bpy; print(bpy.app.version_string); assert bpy.app.version[:2] == (4, 2)'
           mkdir -p characters tex_work
           /usr/bin/python3 blender_build/gen_character_textures.py tex_work
-          python blender_build/build_gta_assets.py -- tex_work characters
+          # Finish the isolated bpy worker after the synchronous exports. bpy 4.2
+          # crashes during Python finalization after the glTF add-on is unloaded.
+          python -u - -- tex_work characters <<'PY'
+          import os, runpy
+          from pathlib import Path
+          runpy.run_path('blender_build/build_gta_assets.py', run_name='__main__')
+          assert len(list(Path('characters').glob('*.glb'))) == 5
+          os._exit(0)
+          PY
           /usr/bin/python3 blender_build/gen_audio.py godot-campus/audio
           /usr/bin/python3 campus-qa/stage_release.py
           tar -czf campus.tar.gz godot-campus game.sha256 campus-qa tools/verify_journal.gd
@@ -167,7 +175,9 @@ jobs:
           sha256sum -c game.sha256 --quiet
           mkdir -p "$HOME/.local/share/godot/export_templates/4.4.1.stable" Windows
           cp templates/windows_release_x86_64.exe "$HOME/.local/share/godot/export_templates/4.4.1.stable/"
-          ./godot --headless --path godot-campus --import > import.log 2>&1 || { tail -45 import.log; exit 1; }
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth libgl1-mesa-dri
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./godot --audio-driver Dummy --rendering-method gl_compatibility --path godot-campus --import > import.log 2>&1 || { tail -45 import.log; exit 1; }
           ./godot --headless --path godot-campus --export-release 'Windows Desktop' "$PWD/Windows/LanguangCampus.exe" > export.log 2>&1 || { tail -50 export.log; exit 1; }
           if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^ERROR:|Parse Error' import.log export.log; then exit 1; fi
           test -s Windows/LanguangCampus.exe && test -s Windows/LanguangCampus.pck
@@ -228,7 +238,9 @@ jobs:
           export/android/android_sdk_path = "$ANDROID_HOME"
           export/android/java_sdk_path = "$JAVA_HOME"
           SETTINGS
-          ./godot --headless --path godot-campus --import > import.log 2>&1 || { tail -45 import.log; exit 1; }
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth libgl1-mesa-dri
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./godot --audio-driver Dummy --rendering-method gl_compatibility --path godot-campus --import > import.log 2>&1 || { tail -45 import.log; exit 1; }
           if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^ERROR:|Parse Error' import.log; then exit 1; fi
       - name: Sign the arm64 release APK
         env:
@@ -287,7 +299,7 @@ jobs:
           mkdir -p "$templates"
           cp macos.zip "$templates/"
           editor="$PWD/Godot.app/Contents/MacOS/Godot"
-          "$editor" --headless --path godot-campus --import > import.log 2>&1 || { tail -45 import.log; exit 1; }
+          "$editor" --audio-driver Dummy --rendering-method gl_compatibility --path godot-campus --import > import.log 2>&1 || { tail -45 import.log; exit 1; }
           "$editor" --headless --path godot-campus --export-release macOS "$PWD/LanguangCampus.app" > export.log 2>&1 || { tail -50 export.log; exit 1; }
           if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^ERROR:|Parse Error' import.log export.log; then exit 1; fi
           zip="LanguangCampus-macOS-Universal-$VERSION.zip"
