@@ -43,6 +43,28 @@ func _run() -> void:
 	game.gta_menu._switch_tab(0)
 	await _shot("04-map")
 	game.gta_menu.set_open(false)
+	var touch: MobileTouchHud = game.touch_hud
+	root.size = Vector2i(1560, 720)
+	if not touch.active_enabled: game.hud.set_touch_ui(touch.toggle_enabled())
+	game._sync_controls()
+	for frame in 4: await RenderingServer.frame_post_draw
+	var start: Vector3 = game.rig.player_pos
+	var event := InputEventScreenTouch.new()
+	event.index = 0
+	event.position = touch.joy_center + Vector2.UP * touch.joy_radius * .95
+	event.pressed = true
+	touch._input(event)
+	for phase in 3:
+		await _shot("run-%d" % phase)
+		print("[Touch] phase=", phase, " stride=", game.player_hero.stride_phase, " pos=", game.rig.player_pos)
+	event.pressed = false
+	touch._input(event)
+	if game.rig.player_pos.distance_to(start) < .35 or touch.joy_vec != Vector2.ZERO:
+		push_error("Touch movement or release failed")
+		failed = true
+	game.hud.set_touch_ui(touch.toggle_enabled())
+	root.size = Vector2i(1600, 900)
+	game._sync_controls()
 	game.companion_enabled = false
 	game.companion_hero.hide()
 	game.hud.hide()
