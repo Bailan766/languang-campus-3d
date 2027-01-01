@@ -20,6 +20,7 @@ const SPAWNS := [
 ]
 
 var journal := preload("res://scripts/campus_journal.gd").new()
+var exploration := preload("res://scripts/campus_exploration.gd").new()
 var title_screen := preload("res://scripts/campus_title.gd").new()
 var _capturing := false
 var _session_started := false
@@ -345,6 +346,7 @@ func _ready() -> void:
 	_teleport_to(0)
 	hud.set_walk_mode(true)
 	hud.set_touch_ui(touch_hud.active_enabled)
+	exploration.setup(self)
 	journal.restore(self)
 	add_child(title_screen)
 	title_screen.play_requested.connect(_enter_campus)
@@ -396,6 +398,7 @@ func _summary() -> String:
 
 func _refresh_book() -> void:
 	gta_menu.set_journal({"from_title":title_screen.visible,"bounds":campus_poly,"walk_done":missions.walk_done,
+		"exploration":exploration,
 		"mission":missions.mission_id,"summary":_summary(),"gps":missions.custom_gps_active,
 		"waypoint":missions.custom_gps_target,"discoveries":interactions.get_discovered_count(),
 		"total":interactions.landmarks.size(),"places":interactions.landmarks,"save_status":journal.status,
@@ -464,6 +467,8 @@ func _journal_action(action: String, index: int) -> void:
 		return
 	if title_screen.visible and action != "save": _enter_campus()
 	match action:
+		"explore":
+			if not exploration.choose(self, index): return
 		"mission":
 			if index < 0 or index > 8: return
 			if index > 0: missions.clear_marker()
@@ -684,6 +689,40 @@ func _deciduous(td: Array) -> bool:
 	return posmod(x * 13 + z * 7, 17) < 11
 
 
+func _register_furniture() -> void:
+	# Use the bounds of each tabletop in the exported geometry. The combined
+	# street-detail mesh also includes bikes and bottles, so its AABB is too broad.
+	var street := campus_root.find_child("Campus_StreetDetails", true, false) as MeshInstance3D
+	if not street or not street.mesh:
+		return
+	for surface in street.mesh.get_surface_count():
+		var material := street.mesh.surface_get_material(surface)
+		if material == null or material.resource_name not in ["Mat_StudyGranite", "Mat_StreetTableBlue"]:
+			continue
+		var data := street.mesh.surface_get_arrays(surface)
+		var vertices: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
+		var boxes: Array[Rect2] = []
+		for vertex in vertices:
+			var pos := street.global_transform * vertex
+			if pos.y < .74: continue
+			# Group corners by tabletop dimensions in metres, independent of the
+			# ordering chosen by Godot during mesh optimisation and LOD creation.
+			var point := Vector2(pos.x, pos.z)
+			var found := false
+			for i in boxes.size():
+				var expanded := boxes[i].expand(point)
+				if expanded.size.x <= 1.56 and expanded.size.y <= 2.77:
+					boxes[i] = expanded
+					found = true
+					break
+			if not found:
+				boxes.append(Rect2(point, Vector2.ZERO))
+		for rect: Rect2 in boxes:
+			var start := _world_to_px(rect.position.x, rect.position.y)
+			var end := _world_to_px(rect.end.x, rect.end.y)
+			_add_px_collider(start.x, end.x, start.y, end.y, .90 / uniform_scale)
+
+
 func _register_trackside() -> void:
 	var plan: Dictionary = _read_json("res://data/trackside.json", {})
 	var fence_runs: Array = plan.get("fence_runs", [])
@@ -714,6 +753,7 @@ func _load_campus_and_trees() -> void:
 			campus_root = packed.instantiate()
 			campus_root.name = "CampusHQ"
 			add_child(campus_root)
+			_register_furniture()
 			_upgrade_materials(campus_root, false)
 			_force_campus_visibility(campus_root)
 			campus_ok = _count_mesh_instances(campus_root) > 0
@@ -1254,6 +1294,7 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 				sm.set_shader_parameter("is_side_wing_glass", is_side_wing_glass)
 				sm.set_shader_parameter("is_grass", is_grass_mat)
 				sm.set_shader_parameter("is_pitch", bm.resource_name in ["pitch", "stripe"])
+				sm.set_shader_parameter("is_track", bm.resource_name == "track")
 				if is_track_mat:
 					sm.set_shader_parameter("tint_color", bm.albedo_color * Color(0.86, 0.86, 0.86))
 				elif is_grass_mat:
@@ -1962,7 +2003,8 @@ func _handle_interact() -> void:
 	if rpg and rpg.is_near_tuck_shop(rig.player_pos):
 		rpg.buy_tuck_snack()
 		return
-	interactions.trigger_interact(rig.player_pos, camera)
+	if not interactions.trigger_interact(rig.player_pos, camera):
+		exploration.interact(self)
 
 
 func _open_touch_layout_editor() -> void:
@@ -2431,6 +2473,7 @@ func _process(delta: float) -> void:
 		hud.update_gta_status(rpg, radio.get_station_name())
 
 	interactions.step(dt, rig.player_pos, camera, Callable(self, "_analytic_ground"))
+	exploration.step(self, dt)
 	audio.update_ambience(dt, 0.0 if vehicles.is_driving() else actual_speed)
 
 	var near_v: int = -1 if vehicles.is_driving() else vehicles.find_nearest_vehicle(rig.player_pos, 3.8)
@@ -2450,7 +2493,9 @@ func _process(delta: float) -> void:
 		prompt = "[交互] 蓝光小卖部补充体力与生命 (-$15)"
 	elif rig.app_mode == "walk" and not vehicles.is_driving():
 		prompt = interactions.get_prompt(rig.player_pos)
-	var tracking := _summary() if missions.mission_id > 0 else ""
+		if prompt.is_empty():
+			prompt = exploration.prompt(self)
+	var tracking: String = _summary() if missions.mission_id > 0 else exploration.tracking(self)
 	if tracking != _last_summary:
 		_last_summary = tracking
 		hud.set_mission_summary(tracking)

@@ -658,10 +658,44 @@ func _build_missions() -> void:
 		var details := str(_journal.get("summary", ""))
 		summary.text = details if active != 0 and not details.is_empty() else "自由漫游    /    选择一项任务，随时可以回到这里取消。"
 	)
+	if _journal.has("exploration"):
+		_build_exploration(_journal.exploration)
 	_text(content_vbox, "切换或取消任务会结束本轮挑战。已经到访的地标和收集的校徽会保留。", 22, SLATE, true)
 	# Put the walking route first without changing IDs used by the game or saves.
 	for id in [8, 1, 2, 3, 4, 5, 6, 7]:
 		_add_mission(id)
+
+
+func _build_exploration(exploration) -> void:
+	var stack := _v(_card(content_vbox), 12)
+	var head := _h(stack, 20)
+	_text(head, "课后探索   %d / %d" % [exploration.stamps.size(), exploration.STOPS.size()], 26, TEAL)
+	var busy := int(_journal.get("mission", 0)) != 0
+	var unlocked: bool = exploration.complete()
+	var hint := "任选一站导航，步行到达后互动。集齐五枚星章，解锁快速回访。"
+	if unlocked: hint = "星章已集齐，步行时可快速回访，随时挑战新纪录。"
+	if busy: hint = "请先完成或取消当前任务，再开始课后探索。"
+	_text(head, hint, 21, SLATE, true)
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 12)
+	row.add_theme_constant_override("v_separation", 10)
+	stack.add_child(row)
+	for i in exploration.STOPS.size():
+		var stop: Dictionary = exploration.STOPS[i]
+		var found: bool = exploration.stamps.has(stop.id)
+		var point: Vector3 = exploration.points[i]
+		var distance := roundi(_player_pos.distance_to(point))
+		var title := ("★ " if found else "☆ ") + str(stop.title)
+		var action := "快速回访" if unlocked else "导航   %d 米" % distance
+		var fill := PALE if found else PAPER
+		var choose := journal_action.emit.bind("explore", i)
+		var button := _button(row, title + "\n" + action, choose, 90, HONEY if unlocked else fill)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.custom_minimum_size.x = 230
+		button.tooltip_text = stop.note if found else stop.action
+		button.disabled = busy
+	if exploration.best_seconds > 0:
+		_text(stack, "折返跑个人最佳   %.2f 秒" % exploration.best_seconds, 21, TEAL)
 
 
 func _add_mission(index: int) -> void:

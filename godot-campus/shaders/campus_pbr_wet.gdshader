@@ -26,6 +26,7 @@ uniform vec3 emission_color = vec3(1.0);
 uniform bool is_glass = false;
 uniform bool is_grass = false;
 uniform bool is_pitch = false;
+uniform bool is_track = false;
 uniform bool is_residential = false;
 uniform bool is_architecture = false;
 uniform bool is_side_wing_glass = false;
@@ -91,6 +92,16 @@ void fragment() {
 		float patch_t = clamp(age * 0.72 + zone * 0.28, 0.0, 1.0);
 		base *= mix(stone_cool, stone_warm, patch_t) * (0.86 + 0.24 * grit);
 		raw_r = clamp(raw_r + (0.5 - age) * 0.14 + (0.5 - grit) * 0.08, 0.18, 0.96);
+	}
+
+	// The rubber flecks fade at distance via the texture mip chain.
+	if (is_track && has_detail) {
+		float chips = texture(detail_tex, wpos.xz * 0.92).r - texture(detail_tex, wpos.xz * 0.92, 3.0).r;
+		chips = clamp(5.0 * chips, -0.45, 0.45);
+		float wear = value_noise(wpos.xz * vec2(0.86, 0.09));
+		base *= 0.94 + 0.12 * wear + 0.36 * chips;
+		raw_r = clamp(0.84 + 0.13 * chips, 0.66, 0.96);
+		spec_val = 0.26;
 	}
 
 	// 2. Natural multi-tone meadow grass & mowed pitch (Ref #2, zero neon green)

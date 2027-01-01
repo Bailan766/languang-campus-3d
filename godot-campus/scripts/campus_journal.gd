@@ -23,6 +23,7 @@ func save(game) -> bool:
 		"quality":game.quality_idx, "fps":game.perf.fps_cap_mode, "compat":game.perf.compat_fast_mode,
 		"time":game.rpg.clock_hours, "flow":game.rpg.clock_flowing,
 		"best":m.best_race_sec, "walk_step":m.walk_step, "walk_done":m.walk_done,
+		"after_school":game.exploration.stamps, "after_school_best":game.exploration.best_seconds,
 		"tracked":m.mission_id if m.mission_id in [3,7,8] else 0,
 		"marker":m.custom_gps_target if m.custom_gps_active else null,
 		"saved":Time.get_datetime_string_from_system(false,true)}
@@ -46,6 +47,7 @@ func restore(game) -> void:
 		return
 	var data := {}
 	for key in cfg.get_section_keys("journal"): data[key] = cfg.get_value("journal",key)
+	game.exploration.restore(data.get("after_school", []), data.get("after_school_best", 0.0))
 	var found = data.get("found",[])
 	if found is Array:
 		for place in game.interactions.landmarks:
