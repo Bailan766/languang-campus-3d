@@ -19,6 +19,13 @@ const SPAWNS := [
 	{"id": "garden", "name": "12. 后园中轴", "px": Vector2(789, 200), "look": Vector2(789, 534), "pitch": 0.01},
 ]
 
+var journal := preload("res://scripts/campus_journal.gd").new()
+var title_screen := preload("res://scripts/campus_title.gd").new()
+var _capturing := false
+var _session_started := false
+var _drawer_was_open := false
+var _photo_was_open := false
+var _last_summary := ""
 var layout_data: Dictionary = {}
 var reg_data: Dictionary = {}
 var trees_data: Array = []
@@ -28,7 +35,10 @@ var m_per_px: float = 0.3208364643913673
 var uniform_scale: float = 1.0694548813045577
 
 var teaching := preload("res://scripts/teaching_wings.gd").new()
+var commons := preload("res://scripts/campus_commons.gd").new()
 var colliders: Array[Dictionary] = []
+const WALL_GRID := 8.0
+var wall_cells := {}
 var campus_poly: PackedVector2Array = PackedVector2Array()
 
 var world_env: WorldEnvironment
@@ -116,6 +126,7 @@ func _ready() -> void:
 		float(user_settings["music_volume"]),
 		float(user_settings["sfx_volume"]))
 	_load_json_data()
+	commons.configure(self, _read_json("res://data/commons.json", {}))
 	_build_colliders()
 	teaching.metres = m_per_px
 	teaching.configure(self, _read_json("res://data/teaching.json", {}))
@@ -149,7 +160,8 @@ func _ready() -> void:
 	add_child(camera)
 
 	player_hero = CharacterVisual.new()
-	player_hero.setup_hero(0, false)
+	player_hero.allow_local_portrait = true
+	player_hero.setup_hero(CharacterVisual.DEFAULT_PLAYER_VARIANT, false)
 	add_child(player_hero)
 
 	companion_hero = CharacterVisual.new()
@@ -158,8 +170,7 @@ func _ready() -> void:
 
 	rig = CameraRig.new()
 	rig.binder_ref = input_binder
-	if is_mobile:
-		rig.perspective = "3p"
+	rig.perspective = "3p"
 	add_child(rig)
 
 	audio = AudioManager.new()
@@ -170,7 +181,7 @@ func _ready() -> void:
 	interactions = CampusInteractions.new()
 	add_child(interactions)
 	interactions.setup(campus_root, SPAWNS, origin_px, m_per_px, uniform_scale, audio)
-	if campus_root:
+	if campus_root and campus_root.name != "CampusFallback":
 		teaching.register_doors(campus_root, interactions)
 
 	vehicles = VehicleSystem.new()
@@ -223,10 +234,11 @@ func _ready() -> void:
 		hud.show_toast(txt)
 		if win:
 			audio.play_sfx("discover_chime", -2.0, 1.0)
-			vice.show_classic_banner("MISSION PASSED!", txt, Color(1.0, 0.86, 0.24), 3.0)
+			if not hud.walk_mode: vice.show_classic_banner("挑战完成", txt, Color("f7c469"), 3.0)
 		if rew > 0 and rpg:
+			rpg.respect += 15 if win else 0
 			rpg.add_cash(rew, true)
-			rpg.respect += 15
+		if win: journal.save(self)
 	)
 
 	aerial = AerialSync.new()
@@ -240,23 +252,27 @@ func _ready() -> void:
 	hud = RadarHud.new()
 	add_child(hud)
 	hud.setup(SPAWNS, layout_data.get("blocks", {}), origin_px, m_per_px)
-	hud.spawn_selected.connect(func(idx: int): _teleport_to(idx))
+	hud.spawn_selected.connect(func(idx: int): _journal_action("travel",idx))
 	hud.menu_requested.connect(Callable(self, "_toggle_gta_menu"))
 	hud.quick_action_triggered.connect(Callable(self, "_handle_quick_action"))
 	teaching.build_directory(self)
 	interactions.discovery_updated.connect(func(_c: int, _t: int, msg: String) -> void:
 		hud.show_toast(msg)
-		if rpg: rpg.add_cash(50, true)
 	)
+	interactions.landmark_found.connect(func(_id: String) -> void:
+		if rpg: rpg.add_cash(50, true)
+		journal.save(self)
+	)
+	missions.walk_progress_changed.connect(func(): journal.save(self))
 
 	gta_menu = GtaMenuOverlay.new()
 	add_child(gta_menu)
 	gta_menu.setup_menu(layout_data.get("blocks", {}), origin_px, m_per_px, input_binder, vice, perf)
 	gta_menu.pedal_mode_enabled = input_binder.driving_pedal_mode
-	gta_menu.close_requested.connect(func() -> void: _set_mouse_capture(not is_mobile and not touch_hud.active_enabled))
+	gta_menu.close_requested.connect(_sync_controls)
+	gta_menu.journal_action.connect(_journal_action)
 	gta_menu.gps_waypoint_set.connect(func(wp: Vector3) -> void:
-		wp.y = _analytic_ground(wp.x, wp.z)
-		missions.set_custom_gps(wp)
+		_mark_destination(wp)
 	)
 	gta_menu.spawn_vehicle_requested.connect(func(idx: int) -> void:
 		var vn: String = vehicles.spawn_vehicle_near(idx, rig.player_pos, rig.char_yaw, Callable(self, "_analytic_ground"))
@@ -319,13 +335,158 @@ func _ready() -> void:
 		_apply_saved_touch_layout()
 		hud.show_toast("自定义键位布局已保存并生效!")
 	)
-	layout_editor.editor_closed.connect(func() -> void: _set_mouse_capture(not is_mobile and not touch_hud.active_enabled))
+	layout_editor.editor_closed.connect(_sync_controls)
 
 	_apply_lighting(4 if vice.vice_mode_enabled else 0)
 	_apply_quality(2 if (is_mobile and (perf.soc_family == "dimensity" or perf.soc_family == "kirin")) else 0)
 	_teleport_to(0)
 	hud.set_walk_mode(true)
-	_set_mouse_capture(not is_mobile)
+	hud.set_touch_ui(touch_hud.active_enabled)
+	journal.restore(self)
+	add_child(title_screen)
+	title_screen.play_requested.connect(_enter_campus)
+	title_screen.settings_requested.connect(func(): _open_book(7))
+	title_screen.route_requested.connect(func():
+		_enter_campus()
+		_journal_action("mission",8)
+	)
+	_show_title()
+
+
+func _show_title() -> void:
+	if gta_menu.menu_open: gta_menu.set_open(false)
+	if hud.quick_open: hud.toggle_quick_drawer(0)
+	if rig.app_mode == "photo": _leave_camera()
+	if rig.app_mode == "aerial": _toggle_aerial()
+	title_screen.refresh(interactions.get_discovered_count(),interactions.landmarks.size(),journal.has_save or _session_started,missions.mission_id == 8)
+	camera.global_position = _px_to_world(851,917) + Vector3.UP * 6.4
+	camera.look_at(_px_to_world(735,642) + Vector3.UP * 8.5)
+	player_hero.hide()
+	companion_hero.hide()
+	missions.hide()
+	_sync_controls()
+
+
+func _enter_campus() -> void:
+	_session_started = true
+	title_screen.hide()
+	missions.show()
+	companion_hero.visible = companion_enabled
+	rig.tp_initialized = false
+	_sync_controls()
+
+
+func _sync_controls() -> void:
+	var blocked := title_screen.visible or gta_menu.menu_open or layout_editor.editor_open or teaching.panel.visible
+	hud.visible = not (title_screen.visible or gta_menu.menu_open) and not _capturing
+	vice.banner_layer.visible = not blocked and not _capturing
+	touch_hud.set_modal(blocked or hud.quick_open)
+	_set_mouse_capture(not (blocked or hud.quick_open or is_mobile or touch_hud.active_enabled or Input.is_key_pressed(KEY_ALT)))
+
+
+func _summary() -> String:
+	return missions.get_hud_summary(interactions.baskets_scored,interactions.get_discovered_count(),interactions.landmarks.size(),rpg)
+
+
+func _refresh_book() -> void:
+	gta_menu.set_journal({"mission":missions.mission_id,"summary":_summary(),"gps":missions.custom_gps_active,
+		"waypoint":missions.custom_gps_target,"discoveries":interactions.get_discovered_count(),
+		"total":interactions.landmarks.size(),"places":interactions.landmarks,"save_status":journal.status,
+		"hero":player_hero.variant_idx,"companion":companion_enabled,"quality":quality_idx,"lighting":lighting_idx})
+	gta_menu.update_stats_text(rpg,rig.player_pos,vehicles.get_radar_points())
+
+
+func _open_book(tab: int) -> void:
+	if hud.quick_open: hud.toggle_quick_drawer(0)
+	_refresh_book()
+	gta_menu.current_tab = tab
+	gta_menu.set_open(true)
+	_refresh_book()
+	_sync_controls()
+
+
+func _save_session() -> bool:
+	if not _session_started: return false
+	var progress_ok := rpg.save_progress()
+	var extras_ok := vice.save_v6_state()
+	var ok := journal.save(self) and progress_ok and extras_ok
+	if not ok: journal.status = "部分进度未能保存，请检查可用空间"
+	return ok
+
+
+func _notification(what: int) -> void:
+	if not _session_started or not is_node_ready(): return
+	if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_WM_CLOSE_REQUEST]: _save_session()
+
+
+func _mark_destination(pos: Vector3) -> void:
+	if not pos.is_finite() or not _is_inside_campus(pos.x,pos.z):
+		journal.status = "请在校内选择目的地"
+		_refresh_book()
+		return
+	# Map taps on a solid wall snap to nearby pavement instead of an unreachable target.
+	if _is_blocked(pos.x,pos.z,_analytic_ground(pos.x,pos.z)):
+		var found := false
+		for radius in range(1,21):
+			for ray in 24:
+				var point := pos + Vector3.RIGHT.rotated(Vector3.UP,ray*TAU/24.0)*radius
+				if _safe_exit(point):
+					pos = point
+					found = true
+					break
+			if found: break
+		if not found:
+			journal.status = "附近没有可步行的路面，请换个位置"
+			_refresh_book()
+			return
+	if missions.mission_id != 0: missions.select_mission(0,interactions.baskets_scored,interactions.landmarks,rpg)
+	pos.y = _analytic_ground(pos.x,pos.z)
+	missions.set_custom_gps(pos)
+	missions.active_target = pos
+	missions.has_active_target = true
+	_refresh_book()
+
+
+func _journal_action(action: String, index: int) -> void:
+	if action == "title":
+		if _session_started and not _save_session():
+			_refresh_book()
+			return
+		_show_title()
+		return
+	if title_screen.visible and action != "save": _enter_campus()
+	match action:
+		"mission":
+			if index < 0 or index > 8: return
+			if index > 0: missions.clear_marker()
+			missions.select_mission(index,interactions.baskets_scored,interactions.landmarks,rpg)
+			journal.save(self)
+		"clear_gps":
+			missions.clear_marker()
+			journal.save(self)
+			_refresh_book()
+			return
+		"navigate", "travel", "home":
+			if action == "home": index = 0
+			if index < 0 or index >= interactions.landmarks.size(): return
+			var place: Dictionary = interactions.landmarks[index]
+			if action == "navigate":
+				_mark_destination(place.pos)
+			elif vehicles.is_driving() or (action != "home" and not place.found):
+				journal.status = "请先下车" if vehicles.is_driving() else "请先到这里走一走"
+				_refresh_book()
+				hud.show_toast(journal.status)
+				return
+			else:
+				_teleport_to(index)
+				journal.save(self)
+		"save":
+			if not _session_started: journal.status = "进入校园后可以保存"
+			else: _save_session()
+			_refresh_book()
+			return
+		_: return
+	if gta_menu.menu_open: gta_menu.set_open(false)
 
 
 func _load_json_data() -> void:
@@ -384,6 +545,14 @@ func _add_px_collider(l: float, r: float, b: float, f: float, max_y: float) -> v
 		"z0": minf(p0.z, p1.z), "z1": maxf(p0.z, p1.z),
 		"max_y": max_y * uniform_scale,
 	})
+	# Register every touched tile, including the walking capsule at tile seams.
+	var rect: Dictionary = colliders.back()
+	for x in range(floori((rect.x0-.36)/WALL_GRID),floori((rect.x1+.36)/WALL_GRID)+1):
+		for z in range(floori((rect.z0-.36)/WALL_GRID),floori((rect.z1+.36)/WALL_GRID)+1):
+			var cell := Vector2i(x,z)
+			if not wall_cells.has(cell):
+				wall_cells[cell] = []
+			wall_cells[cell].append(rect)
 
 
 func _build_colliders() -> void:
@@ -408,6 +577,20 @@ func _build_colliders() -> void:
 					var cx := (l + 1.0 if s == 0 else r - 1.0) if along else (l + t * (r - l))
 					var cz := (b + t * (f - b)) if along else (b + 1.0 if s == 0 else f - 1.0)
 					_add_px_collider(cx - 0.65, cx + 0.65, cz - 0.65, cz + 0.65, h)
+			continue
+		if key == "A3":
+			# The lobby door sits behind the canopy. No whole-building box in front of it.
+			_add_px_collider(l,764.3,b,f,h)
+			_add_px_collider(798.7,r,b,f,h)
+			_add_px_collider(764.3,798.7,b,638.3,h)
+			_add_px_collider(764.3,777.0,655.3,656.1,h)
+			_add_px_collider(786.0,798.7,655.3,656.1,h)
+			_add_px_collider(790.2,796.8,641.6,644.9,2.1)
+			_add_px_collider(764.3,765.9,645,649.5,3.0)
+			for col in [747,767,796,816]:
+				_add_px_collider(col-1.15,col+1.15,664.05,666.35,4.6)
+			continue
+		if commons.cut_block(self,str(key),Rect2(l,b,r-l,f-b),h):
 			continue
 		_add_px_collider(l, r, b, f, h)
 
@@ -555,7 +738,7 @@ func _load_campus_and_trees() -> void:
 		apron.material_override = am
 	add_child(apron)
 
-	# 4x4 Frustum-Culled 698 Scanned Trees via MultiMeshInstance3D + GPU Wind Shader
+	# Keep full crowns at distance; tiny shoots have their own visibility range.
 	if trees_data.is_empty():
 		return
 	var tree_parts: Array[Mesh] = []
@@ -568,29 +751,41 @@ func _load_campus_and_trees() -> void:
 			tmp.queue_free()
 
 	var buckets: Dictionary = {}
+	var broad: Dictionary = {}
 	for i in range(trees_data.size()):
 		var td: Array = trees_data[i]
-		var cx := clampi(int((float(td[0]) + 280.0) / 140.0), 0, 3)
-		var cz := clampi(int((float(td[1]) + 220.0) / 110.0), 0, 3)
-		var key := cx * 4 + cz
-		if not buckets.has(key):
-			buckets[key] = []
-		buckets[key].append([i, td])
+		var cx := floori((float(td[0]) + 280.0) / 70.0)
+		var cz := floori((float(td[1]) + 220.0) / 55.0)
+		var fine_key := cx * 32 + cz
+		var coarse_key := clampi(cx >> 1, 0, 3) * 4 + clampi(cz >> 1, 0, 3)
+		if not buckets.has(fine_key):
+			buckets[fine_key] = []
+		if not broad.has(coarse_key):
+			broad[coarse_key] = []
+		var item := [i, td]
+		buckets[fine_key].append(item)
+		broad[coarse_key].append(item)
 
 	var palette := [
 		Color(0.87, 0.96, 0.81), Color(0.73, 0.85, 0.76),
 		Color(1.0, 0.95, 0.72), Color(0.84, 0.89, 0.76),
 	]
-	for key in buckets.keys():
-		var entries: Array = buckets[key]
-		var b_count := entries.size()
-		for part_index in range(tree_parts.size()):
-			var part_mesh: Mesh = tree_parts[part_index]
-			var is_leaf := false
-			for surface in range(part_mesh.get_surface_count()):
-				var material := part_mesh.surface_get_material(surface) as ShaderMaterial
-				if material and bool(material.get_shader_parameter("is_foliage")):
-					is_leaf = true
+	for part_index in range(tree_parts.size()):
+		var part_mesh: Mesh = tree_parts[part_index]
+		var is_leaf := false
+		var is_twig := false
+		for surface in range(part_mesh.get_surface_count()):
+			var material := part_mesh.surface_get_material(surface) as ShaderMaterial
+			if material and material.resource_name == "Tree_Branches":
+				is_twig = true
+			if material and bool(material.get_shader_parameter("is_foliage")):
+				is_leaf = true
+		var cells := buckets if is_twig else broad
+		var source_bounds := part_mesh.get_aabb()
+		for key in cells:
+			var entries: Array = cells[key]
+			var b_count := entries.size()
+			var bounds := AABB()
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.use_colors = true
@@ -601,20 +796,32 @@ func _load_campus_and_trees() -> void:
 				var idx: int = entries[j][0]
 				var td: Array = entries[j][1]
 				var avenue := absf(absf(float(td[1]) - 144.7) - 11.55) < 0.2
-				var width := float(td[3]) * (3.78 if avenue else 2.24)
-				var height := (float(td[2]) + float(td[3]) * 0.82) * (1.58 if avenue else 1.06)
-				var aspect := 0.87 + float((idx * 37) % 23) * 0.01
+				var width := float(td[3]) * (2.16 if avenue else 1.72)
+				var height := (float(td[2]) + float(td[3]) * 0.82) * (1.40 if avenue else 1.06)
+				var aspect := 0.88 + 0.22 * absf(sin(float(td[0]) * 1.17 + float(td[1]) * 2.31))
+				# Use the same shear for trunk, twigs and canopy, anchored at the root.
 				var b := Basis(Vector3.UP, fmod(float(idx) * 2.39996, TAU))
-				b = b.scaled(Vector3(width * aspect, height, width))
-				mm.set_instance_transform(j, Transform3D(b, Vector3(float(td[0]), -0.05, float(td[1]))))
+				var lean := 0.016 if avenue else 0.038
+				b.y += Vector3(sin(float(idx)*2.34),0.0,cos(float(idx)*1.52))*lean
+				b = b * Basis.from_scale(Vector3(width * aspect, height, width))
+				var placement := Transform3D(b, Vector3(float(td[0]), -0.05, float(td[1])))
+				var instance_bounds := placement * source_bounds
+				bounds = instance_bounds if j == 0 else bounds.merge(instance_bounds)
+				mm.set_instance_transform(j, placement)
 				mm.set_instance_color(j, palette[idx % palette.size()] if is_leaf else Color.WHITE)
 				# A deterministic visual mix, not a claim of botanical identification.
 				mm.set_instance_custom_data(j, Color(1.0 if _deciduous(td) else 0.0, float((idx * 17) % 31) / 31.0, 0, 1))
 			var mmi := MultiMeshInstance3D.new()
 			mmi.name = "R2Trees_%s_%d" % [str(key), part_index]
 			mmi.multimesh = mm
+			mmi.custom_aabb = bounds.grow(.30) # Include wind displacement.
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			mmi.visibility_range_end = 180.0 if is_mobile else 275.0
+			mmi.visibility_range_end_margin = 6.0
+			if is_twig:
+				# Half a grid diagonal is 44.5 m; even an edge tree retains close detail.
+				mmi.visibility_range_end = 83.0 if is_mobile else 118.0
+				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(mmi)
 	for i in range(trees_data.size()):
 		if _deciduous(trees_data[i]):
@@ -717,6 +924,20 @@ func _force_campus_visibility(node: Node) -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		mi.visible = true
+		if mi.name.begins_with("Arch"):
+			mi.extra_cull_margin = 0.6
+			mi.lod_bias = 1.0
+			var mid_detail := mi.name.begins_with("ArchMid_")
+			var near_detail := mi.name.begins_with("ArchNear_")
+			var interior := mi.name.begins_with("ArchRoom_")
+			if mid_detail or near_detail or interior:
+				# Visibility uses the AABB centre. Never cull a long row at its near end.
+				var reach := (17.0 if is_mobile else 27.0) if near_detail else (46.0 if is_mobile else 76.0)
+				mi.visibility_range_end = reach + mi.get_aabb().size.length()*.5
+				mi.visibility_range_end_margin = 5.0
+				if is_mobile or near_detail:
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			return
 		if mi.name.begins_with("Classroom_"):
 			mi.extra_cull_margin = 0.5
 			mi.visibility_range_end = 22.0 if is_mobile else 37.0
@@ -863,6 +1084,7 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 			if is_tree and foliage_shader:
 				var fm := ShaderMaterial.new()
 				fm.shader = foliage_shader
+				fm.resource_name = bm.resource_name
 				fm.set_shader_parameter("is_foliage", nm.contains("Leaves"))
 				fm.set_shader_parameter("alpha_cutout", nm.contains("Leaves"))
 				fm.set_shader_parameter("is_wood", nm.contains("Bark") or nm.contains("Whitewash"))
@@ -981,7 +1203,7 @@ func _upgrade_materials(node: Node, is_tree: bool) -> void:
 				if bm.emission_enabled:
 					sm.set_shader_parameter("base_emission", bm.emission_energy_multiplier)
 					sm.set_shader_parameter("emission_color", Vector3(bm.emission.r, bm.emission.g, bm.emission.b))
-				var is_side_wing_glass := bm.resource_name.begins_with("Mat_MainFacadeGlass")
+				var is_side_wing_glass := bm.resource_name.begins_with("Mat_InsetGlass")
 				var is_glass_mat := (low_nm.contains("glass") or bm.resource_name == "blue" or is_side_wing_glass) and not bm.resource_name.contains("Backboard")
 				var is_grass_mat := bm.resource_name in ["pitch", "stripe", "lawn", "green", "fern"]
 				var is_lamp_mat := nm.contains("LampBulb") or nm.contains("InteriorLight")
@@ -1028,6 +1250,8 @@ func _stylize_flat_material(bm: BaseMaterial3D, nm: String) -> void:
 	elif low.contains("glass") or bm.resource_name == "blue" or bm.resource_name.begins_with("Mat_MainFacadeGlass"):
 		bm.roughness = 0.12
 		bm.metallic = 0.48
+		if bm.resource_name.begins_with("Mat_InsetGlass"):
+			bm.albedo_color = Color(.48,.58,.66)
 		bm.clearcoat_enabled = true
 		bm.clearcoat = 1.0
 		bm.clearcoat_roughness = 0.04
@@ -1380,17 +1604,17 @@ func _apply_lighting(idx: int) -> void:
 	env_res.adjustment_brightness = 1.02
 
 	if lighting_idx == 0:
-		# 0: Makoto Shinkai Vivid Cobalt Sunny Sky (v8.3 default, Ref #1 / #2 / #4)
+		# 0: Daylight, warm sun with a low-contrast blue skylight
 		sun.rotation_degrees = Vector3(-36.0, -42.0, 0.0)
 		var sun_dir := Basis.from_euler(sun.rotation).z.normalized()
 		_configure_sky_shader("day",
-			Color(0.02, 0.25, 0.88), Color(0.14, 0.56, 0.98), Color(0.68, 0.90, 1.0), Color(0.24, 0.30, 0.38),
+			Color(0.17, 0.40, 0.71), Color(0.40, 0.66, 0.87), Color(0.78, 0.88, 0.93), Color(0.24, 0.30, 0.38),
 			Color(1.0, 0.99, 0.96), Color(0.46, 0.66, 0.92), Color(1.0, 0.95, 0.78), sun_dir,
-			0.72, 1.08, 1.06, 1.04, 0.82, 1.65, 0.36, 0.32, 0.0)
-		sky_tint = Vector3(0.10, 0.46, 0.96)
-		hor_tint = Vector3(0.72, 0.92, 1.0)
+			0.82, 0.99, 1.03, 1.02, 0.46, 1.28, 0.23, 0.19, 0.0)
+		sky_tint = Vector3(0.19, 0.42, 0.72)
+		hor_tint = Vector3(0.72, 0.83, 0.90)
 		rim_color = Vector3(1.0, 0.92, 0.74)
-		rim_strength = 0.68
+		rim_strength = 0.39
 		_base_ambient_sky_contrib = 0.36
 		_base_ambient_color = Color(0.68, 0.76, 0.90)
 		_base_ambient_energy = 0.58
@@ -1399,7 +1623,7 @@ func _apply_lighting(idx: int) -> void:
 		_base_fog_density = 0.00056
 		env_res.fog_aerial_perspective = 0.74
 		env_res.adjustment_contrast = 1.07
-		env_res.adjustment_saturation = 1.05
+		env_res.adjustment_saturation = 1.0
 		env_res.adjustment_brightness = 1.01
 		sun.light_color = Color(1.0, 0.94, 0.84)
 		sun.light_energy = 1.10 if is_compat else 1.52
@@ -1627,7 +1851,7 @@ func _teleport_to(idx: int) -> void:
 	rig.reset_pose(Vector3(p.x, gy, p.z), nyaw, npitch)
 	rig.on_ground = (rig.app_mode == "walk")
 	if rig.app_mode == "aerial" or rig.app_mode == "photo":
-		rig.exit_photo_mode(camera, world_env)
+		_leave_camera()
 		rig.app_mode = "walk"
 		aerial.set_wipe_visible(false)
 		hud.aerial_label.visible = false
@@ -1642,13 +1866,13 @@ func _open_directory() -> void:
 		return
 	if hud.quick_open:
 		hud.toggle_quick_drawer(0)
-	_set_mouse_capture(false)
 	teaching.show_directory()
+	_sync_controls()
 
 
 func _close_directory() -> void:
 	teaching.panel.hide()
-	_set_mouse_capture(not is_mobile and not touch_hud.active_enabled)
+	_sync_controls()
 
 
 func _visit_room(number: int) -> void:
@@ -1664,19 +1888,26 @@ func _visit_room(number: int) -> void:
 	hud.show_toast("%s · %d   %s" % [room.label, number, room.subject])
 
 
+func _safe_exit(p: Vector3) -> bool:
+	return _is_inside_campus(p.x,p.z) and not _is_blocked(p.x,p.z,_analytic_ground(p.x,p.z))
+
+
 func _handle_interact() -> void:
 	if rig.app_mode != "walk" and rig.app_mode != "fly":
 		return
 	if vehicles.is_driving():
-		var res := vehicles.enter_or_exit(rig.player_pos)
+		var res := vehicles.enter_or_exit(rig.player_pos, _safe_exit)
 		if str(res.get("action", "")) == "exit":
 			var ex: Vector3 = res["pos"]
 			ex.y = _analytic_ground(ex.x, ex.z)
-			rig.player_pos = ex
+			rig.reset_pose(ex,rig.yaw,rig.pitch)
+			rig.on_ground = true
 			hud.show_toast("已离开载具: " + str(res.get("name", "")))
+		elif res.get("action") == "blocked":
+			hud.show_toast("两侧空间不足，请挪车后再下车")
 		return
 	if vehicles.find_nearest_vehicle(rig.player_pos, 3.8) >= 0:
-		var res := vehicles.enter_or_exit(rig.player_pos)
+		var res := vehicles.enter_or_exit(rig.player_pos, _safe_exit)
 		if str(res.get("action", "")) == "enter":
 			rig.app_mode = "walk"
 			radio.auto_tune_on_enter_vehicle()
@@ -1701,6 +1932,7 @@ func _open_touch_layout_editor() -> void:
 	descs.append_array(hud.get_layout_descriptors(vp_sz))
 	_set_mouse_capture(false)
 	layout_editor.open_editor(descs, input_binder.touch_layout, input_binder.driving_pedal_mode)
+	_sync_controls()
 
 
 func _apply_saved_touch_layout() -> void:
@@ -1724,6 +1956,10 @@ func _next_tour_stop() -> void:
 
 func _handle_quick_action(aid: String) -> void:
 	match aid:
+		"map": _open_book(0)
+		"journal": _open_book(8)
+		"capture": _save_clean_screenshot()
+		"filter": _cycle_photo_filter()
 		"tour": _next_tour_stop()
 		"walk_hud": hud.set_walk_mode(not hud.walk_mode)
 		"season":
@@ -1751,8 +1987,11 @@ func _handle_quick_action(aid: String) -> void:
 		"time_attack":
 			vehicles.toggle_time_attack()
 		"photo":
+			if vehicles.is_driving():
+				hud.show_toast("请先下车再拍照")
+				return
 			if rig.app_mode == "photo":
-				rig.exit_photo_mode(camera, world_env)
+				_leave_camera()
 				hud.show_toast("已退出专业拍照模式")
 			else:
 				aerial.set_wipe_visible(false)
@@ -1762,9 +2001,7 @@ func _handle_quick_action(aid: String) -> void:
 		"aerial": _toggle_aerial()
 		"edit_layout": _open_touch_layout_editor()
 		"tp_classroom": _open_directory()
-		"tp_lobby":
-			_teleport_to(0)
-			hud.show_toast("已传送至主楼大厅与广场")
+		"tp_lobby": _journal_action("home",0)
 		"flip_car":
 			vehicles.flip_active_vehicle(Callable(self, "_analytic_ground"))
 			hud.show_toast("车辆已回正防卡死")
@@ -1783,12 +2020,8 @@ func _on_settings_changed(key: String, value: float) -> void:
 
 
 func _toggle_gta_menu() -> void:
-	var op: bool = gta_menu.toggle_open()
-	if op:
-		_set_mouse_capture(false)
-		gta_menu.update_stats_text(rpg, rig.player_pos, vehicles.get_radar_points())
-	else:
-		_set_mouse_capture(not is_mobile and not touch_hud.active_enabled)
+	if gta_menu.menu_open: gta_menu.set_open(false)
+	else: _open_book(gta_menu.current_tab)
 
 
 func _handle_cheat(cid: String) -> void:
@@ -1843,7 +2076,7 @@ func _cycle_mission() -> void:
 
 func _toggle_perspective() -> void:
 	if rig.app_mode == "aerial" or rig.app_mode == "photo":
-		rig.exit_photo_mode(camera, world_env)
+		_leave_camera()
 		rig.app_mode = "walk"
 	rig.perspective = "3p" if rig.perspective == "1p" else "1p"
 	if rig.perspective == "3p" and rig.target_pitch > -0.05:
@@ -1866,6 +2099,13 @@ func _toggle_aerial() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if not is_node_ready() or gta_menu.menu_open: return
+	if event is InputEventKey and event.keycode == KEY_ALT and not event.echo:
+		_sync_controls()
+		return
+	if title_screen.visible and not layout_editor.editor_open: return
+	if layout_editor.editor_open and not event is InputEventKey: return
+	if hud.quick_open and not event is InputEventKey: return
 	if teaching.panel and teaching.panel.visible:
 		if event is InputEventKey and event.pressed and event.keycode in [KEY_ESCAPE, KEY_F8]:
 			_close_directory()
@@ -1885,7 +2125,7 @@ func _input(event: InputEvent) -> void:
 			elif rig.perspective == "3p":
 				rig.tp_distance = clampf(rig.tp_distance + 0.45, 2.2, 9.0)
 		elif event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-			if not touch_hud.active_enabled and not mouse_captured and event.position.y > 64:
+			if not touch_hud.active_enabled and not mouse_captured and not event.alt_pressed and event.position.y > 64 and get_viewport().gui_get_hovered_control() == null:
 				_set_mouse_capture(true)
 			elif mouse_captured and rig.app_mode == "walk" and not vehicles.is_driving():
 				interactions.try_shoot_held_ball(camera)
@@ -1895,23 +2135,18 @@ func _input(event: InputEvent) -> void:
 			if event.keycode == KEY_ESCAPE:
 				layout_editor.close_editor()
 			return
-		if gta_menu and gta_menu.menu_open:
-			if event.keycode == KEY_ESCAPE:
-				gta_menu.set_open(false)
-			elif event.keycode == KEY_F1 or event.keycode == KEY_I:
-				_toggle_gta_menu()
-			return
-
 		match event.keycode:
 			KEY_ESCAPE:
-				if hud and hud.quick_open:
-					hud.toggle_quick_drawer(0)
-				else:
-					_set_mouse_capture(not mouse_captured)
+				if hud.quick_open: hud.toggle_quick_drawer(0)
+				elif rig.app_mode == "photo": _handle_quick_action("photo")
+				elif rig.app_mode == "aerial": _toggle_aerial()
+				else: _toggle_gta_menu()
+				get_viewport().set_input_as_handled()
 			KEY_I:
 				_toggle_gta_menu()
 			KEY_F4:
 				var th := touch_hud.toggle_enabled()
+				hud.set_touch_ui(th)
 				_set_mouse_capture(not th)
 				hud.show_toast("虚拟触控手柄HUD: " + ("开启" if th else "关闭"))
 			KEY_B:
@@ -1988,7 +2223,10 @@ func _input(event: InputEvent) -> void:
 				var act: String = input_binder.match_event_action(event.keycode) if input_binder else ""
 				match act:
 					"menu": _toggle_gta_menu()
-					"quick_wheel": hud.toggle_quick_drawer()
+					"map", "journal": _handle_quick_action(act)
+					"quick_wheel":
+						hud.toggle_quick_drawer()
+						get_viewport().set_input_as_handled()
 					"interact": _handle_interact()
 					"outfit": _cycle_outfit()
 					"companion": _toggle_companion()
@@ -2008,13 +2246,18 @@ func _input(event: InputEvent) -> void:
 					"time_attack": _handle_quick_action("time_attack")
 
 
+func _leave_camera() -> void:
+	var had_filter := rig.app_mode == "photo" and photo_filter_idx != 0
+	rig.exit_photo_mode(camera,world_env)
+	photo_filter_idx = 0
+	if had_filter: _apply_lighting(lighting_idx)
+
+
 func _cycle_photo_filter() -> void:
 	photo_filter_idx = (photo_filter_idx + 1) % 5
-	var fnames := ["新海诚晴空", "电影暖霞", "清透胶片", "罪城1986复古", "高反差黑白"]
+	var fnames := ["原色", "晚霞", "清透胶片", "复古", "高反差黑白"]
 	if photo_filter_idx == 0:
-		env_res.adjustment_saturation = 1.20
-		env_res.adjustment_contrast = 1.09
-		env_res.adjustment_brightness = 1.02
+		_apply_lighting(lighting_idx)
 	elif photo_filter_idx == 1:
 		env_res.adjustment_saturation = 1.32
 		env_res.adjustment_contrast = 1.13
@@ -2035,19 +2278,37 @@ func _cycle_photo_filter() -> void:
 
 
 func _save_clean_screenshot() -> void:
-	var was_vis := hud.visible
-	hud.visible = false
+	if _capturing or DisplayServer.get_name() == "headless": return
+	_capturing = true
+	var layers := [hud, touch_hud, vice.banner_layer, aerial]
+	var previous: Array[bool] = []
+	for layer in layers:
+		previous.append(layer.visible)
+		layer.hide()
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
-	var path := OS.get_executable_path().get_base_dir().path_join("languang_v4_%d.png" % Time.get_ticks_msec())
-	img.save_png(path)
-	hud.visible = was_vis
-	hud.show_toast("高清截图已保存: " + path.get_file())
+	for i in layers.size(): layers[i].visible = previous[i]
+	_capturing = false
+	var album := ProjectSettings.globalize_path("user://photos")
+	var filename := "Campus_%d_%d.png" % [int(Time.get_unix_time_from_system()),Time.get_ticks_msec()]
+	var saved := DirAccess.make_dir_recursive_absolute(album) == OK and img != null and img.save_png(album.path_join(filename)) == OK
+	hud.show_toast("已保存到游戏相册 · " + filename if saved else "未能保存照片，请检查可用空间")
 
 
 func _process(delta: float) -> void:
-	if teaching.panel and teaching.panel.visible:
+	if hud.quick_open != _drawer_was_open:
+		_drawer_was_open = hud.quick_open
+		_sync_controls()
+	if _photo_was_open != (rig.app_mode == "photo"):
+		_photo_was_open = rig.app_mode == "photo"
+		hud.set_photo_controls(_photo_was_open)
+		touch_hud.set_photo_mode(_photo_was_open)
+	if title_screen.visible or gta_menu.menu_open or layout_editor.editor_open or teaching.panel.visible or hud.quick_open:
 		return
+	journal.elapsed += delta
+	if journal.elapsed >= 45.0:
+		journal.elapsed = 0.0
+		_save_session()
 	var dt := minf(0.05, delta)
 
 	# Smoothly update global shaders: true dry/rain wetness + evening interior glass glow
@@ -2103,7 +2364,7 @@ func _process(delta: float) -> void:
 		actual_speed = float(vehicles.get_speed_kmh()) / 3.6
 		player_hero.visible = false
 	else:
-		actual_speed = rig.step(dt, camera, Callable(self, "_analytic_ground"), Callable(self, "_resolve_horizontal"), Callable(self, "_camera_clearance"))
+		actual_speed = rig.step(dt, camera, Callable(self, "_analytic_ground"), Callable(self, "_resolve_horizontal"), Callable(self, "_camera_clearance"), Callable(self, "_ceiling_at"))
 		player_hero.position = rig.player_pos
 		var hide_self := (rig.app_mode == "photo") or (rig.perspective == "1p" and rig.app_mode == "walk")
 		player_hero.update_pose(dt, actual_speed, rig.on_ground, rig.char_yaw, hide_self)
@@ -2117,7 +2378,7 @@ func _process(delta: float) -> void:
 	_step_companion(dt)
 	npcs.step_npcs(dt, Callable(self, "_analytic_ground"), Callable(self, "_is_blocked"), camera.global_position)
 	missions.step_missions(dt, rig.player_pos, interactions.baskets_scored, interactions.landmarks, rpg)
-	var arcade := not hud.walk_mode or vehicles.is_driving() or missions.mission_id > 0 or vice.vice_mode_enabled or rpg.wanted_stars > 0
+	var arcade := not hud.walk_mode or vehicles.is_driving() or missions.mission_id in [1,4,5,6,7] or vice.vice_mode_enabled or rpg.wanted_stars > 0
 	if arcade != vice.arcade_visible:
 		vice.set_arcade_visible(arcade)
 		for i in rpg.crest_nodes.size():
@@ -2150,15 +2411,17 @@ func _process(delta: float) -> void:
 	elif not vc_prompt.is_empty() and not vehicles.is_driving():
 		prompt = vc_prompt
 	elif near_v >= 0:
-		prompt = "[交互] 驾驶 %s · 刹车+油门可烧胎弹射!" % str(vehicles.VEHICLE_SPECS[near_v]["name"])
+		prompt = "[交互] 驾驶 %s" % str(vehicles.VEHICLE_SPECS[near_v]["name"])
 	elif rpg and rpg.is_near_tuck_shop(rig.player_pos):
 		prompt = "[交互] 蓝光小卖部补充体力与生命 (-$15)"
 	elif rig.app_mode == "walk" and not vehicles.is_driving():
 		prompt = interactions.get_prompt(rig.player_pos)
-	if prompt.is_empty() and missions.mission_id > 0:
-		prompt = missions.get_hud_summary(interactions.baskets_scored, interactions.get_discovered_count(), interactions.landmarks.size(), rpg)
+	var tracking := _summary() if missions.mission_id > 0 else ""
+	if tracking != _last_summary:
+		_last_summary = tracking
+		hud.set_mission_summary(tracking)
 
-	var has_extra_prompt: bool = (not vc_prompt.is_empty()) or (rpg != null and rpg.is_near_tuck_shop(rig.player_pos))
+	var has_extra_prompt: bool = not prompt.is_empty() and rig.app_mode == "walk"
 	touch_hud.update_state(vehicles.is_driving(), vehicles.get_active_vehicle_name(), vehicles.get_speed_kmh(), near_v >= 0, interactions.ball_held, has_extra_prompt, vehicles.get_gear_label(), vehicles.rpm_ratio)
 
 	hud.set_activity_controls(vehicles.is_driving() or missions.mission_id > 0 or rig.app_mode == "aerial" or rpg.wanted_stars > 0 or layout_editor.editor_open)
@@ -2209,6 +2472,9 @@ func _analytic_ground(wx: float, wz: float) -> float:
 	# Walkable Lobby floor height & full portico doorway threshold (fixes Bug #1 1m step drop at pz 656.5..661!)
 	if px >= 763.5 and px <= 799.5 and pz >= 637.5 and pz <= 661.5:
 		return 1.16
+	var public_height := commons.floor_at(p)
+	if public_height >= 0.0:
+		return public_height
 	var room_height := teaching.ground(p)
 	if room_height >= 0.0:
 		return room_height
@@ -2226,11 +2492,34 @@ func _analytic_ground(wx: float, wz: float) -> float:
 				h = maxf(h, 0.18 * float(j + 1))
 	if px >= 445 and px <= 566 and pz >= 318 and pz <= 342:
 		for j in range(5):
-			if px >= 456 - j * 2 and px <= 555 + j * 2 and pz >= 319 and pz <= 339 - j * 3:
+			if px >= 456 - j * 2 and px <= 555 + j * 2 and pz >= 318 and pz <= 339 - j * 3:
 				h = maxf(h, 0.22 + float(j) * 0.17)
 	if px >= 1194 and px <= 1515 and pz >= 141 and pz <= 758:
 		h = maxf(h, 0.09)
 	return h * uniform_scale
+
+
+func _ceiling_at(wx: float, wz: float) -> float:
+	var p := _world_to_px(wx,wz)
+	for hall: Dictionary in commons.halls:
+		var offset: Vector2 = p - hall.front
+		var depth := offset.dot(hall.inward)
+		if absf(offset.dot(hall.right)) < 5.3 and (absf(depth-.58)<2.0 or (hall.through and absf(depth-hall.d+.58)<2.0)):
+			return float(hall.floor)+2.42
+		if hall.box.has_point(p):
+			return float(hall.floor)+float(hall.height)
+	for block: Dictionary in teaching.blocks:
+		if teaching.contains(block,p) and absf(p.y-block.front)<2.1:
+			return teaching.ground(p)+2.4
+	return INF
+
+
+func _lobby_door_hit(p: Vector2, radius: float) -> bool:
+	if not interactions or interactions.door_nodes.is_empty(): return false
+	var angle := float(interactions.door_nodes[0].angle)
+	var hinge := Vector2(777,655.7)
+	var end := hinge + Vector2(2.85/m_per_px,0).rotated(-angle)
+	return p.distance_to(Geometry2D.get_closest_point_to_segment(p,hinge,end))*m_per_px < radius+.065
 
 
 func _is_blocked(wx: float, wz: float, fy: float) -> bool:
@@ -2238,20 +2527,18 @@ func _is_blocked(wx: float, wz: float, fy: float) -> bool:
 	var px := p.x
 	var pz := p.y
 
-	# Exempt carved walkable Main Building Lobby & Classroom 101 interior + open doors
-	if px >= 764.8 and px <= 798.2 and pz >= 638.8 and pz <= 655.0:
-		# Inside lobby: allow (desk at 790.5..796.5, 642..644.5 still blocks)
-		if px >= 790.2 and px <= 796.8 and pz >= 641.6 and pz <= 644.9:
+	if fy < 4.35 and px > 765 and px < 798 and absf(pz-655.7) < 11.0:
+		if _lobby_door_hit(p,.36):
 			return true
-		return false
-	if interactions.lobby_door_open and px >= 777.5 and px <= 785.5 and pz >= 654.2 and pz <= 657.2:
-		return false
+	if fy < 2.8 and commons.tree_hit(Vector2(wx,wz),.36):
+		return true
 
 	if teaching.blocked(p,fy):
 		return true
 
 	var r := 0.36
-	for b in colliders:
+	var cell := Vector2i(floori(wx/WALL_GRID),floori(wz/WALL_GRID))
+	for b: Dictionary in wall_cells.get(cell, []):
 		if fy > float(b["max_y"]) - 0.15:
 			continue
 		if wx + r > float(b["x0"]) and wx - r < float(b["x1"]) and wz + r > float(b["z0"]) and wz - r < float(b["z1"]):
@@ -2285,6 +2572,19 @@ func _camera_clearance(origin: Vector3, dir: Vector3, max_dist: float) -> float:
 	var best := max_dist
 	var location := _world_to_px(origin.x, origin.z)
 	best = teaching.camera_limit(location,origin,dir,best,Callable(self, "_world_to_px"))
+	var hall := commons.room_at(location)
+	if not hall.is_empty() and dir.y > .001:
+		best = minf(best,maxf(.15,(float(hall.floor)+float(hall.height)-.22-origin.y)/dir.y))
+	if location.x >= 763 and location.x <= 800 and location.y >= 637 and location.y <= 663 and dir.y > .001:
+		best = minf(best,maxf(.15,(4.03-origin.y)/dir.y))
+	var t := .10
+	while t < best:
+		var pos := origin+dir*t
+		var q := _world_to_px(pos.x,pos.z)
+		if (pos.y > 2.15 and pos.y + .18 >= _ceiling_at(pos.x,pos.z)) or (pos.y < 4.3 and absf(q.y-655.7)<10.0 and absf(q.x-781.5)<12.0 and _lobby_door_hit(q,.20)) or (pos.y < 3.5 and commons.tree_hit(Vector2(pos.x,pos.z),.2)):
+			best = maxf(.15,t-.16)
+			break
+		t += .15
 	var inv_x := 1.0 / dir.x if absf(dir.x) > 1e-6 else 1e9
 	var inv_y := 1.0 / dir.y if absf(dir.y) > 1e-6 else 1e9
 	var inv_z := 1.0 / dir.z if absf(dir.z) > 1e-6 else 1e9
@@ -2309,6 +2609,9 @@ func _camera_clearance(origin: Vector3, dir: Vector3, max_dist: float) -> float:
 func _is_camera_indoor(pos: Vector3) -> bool:
 	var p := _world_to_px(pos.x, pos.z)
 	if p.x >= 764.8 and p.x <= 798.2 and p.y >= 638.8 and p.y <= 655.0 and pos.y >= 0.0 and pos.y < 4.5:
+		return true
+	var public_room := commons.room_at(p)
+	if not public_room.is_empty() and pos.y >= 0.0 and pos.y < float(public_room.floor)+float(public_room.height):
 		return true
 	if pos.y < 0.0 or pos.y >= 17.5:
 		return false

@@ -1,0 +1,191 @@
+name: Campus journal · Godot 4.4.1
+
+on:
+  push:
+    branches: [art/campus-journal]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: campus-journal-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash
+    env:
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      GALLIUM_DRIVER: llvmpipe
+      LP_NUM_THREADS: '2'
+      CAMPUS_SHOTS: ${{ github.workspace }}/evidence
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /godot-campus/project.godot
+            /godot-campus/campus_icon.svg
+            /godot-campus/scenes/*.tscn
+            /godot-campus/scripts/*.gd
+            /godot-campus/shaders/*.gdshader
+            /godot-campus/data/*.json
+            /godot-campus/fonts/OFL.txt
+            /lab/R2/layout.json
+            /lab/R2/registration.json
+            /lab/R2/航拍相机.json
+            /walk-src/r2-trees-data.json
+            /tools/verify_fallback_navigation.gd
+            /tools/verify_journal.gd
+            /tools/verify_overlay.gd
+
+      - name: Stage public coordinate data and checks (no media, models or export templates)
+        run: |
+          mkdir -p evidence
+          cp lab/R2/{layout,registration}.json walk-src/r2-trees-data.json godot-campus/data/
+          cp lab/R2/航拍相机.json godot-campus/data/aerial_tracks.json
+          cp tools/verify_{fallback_navigation,journal,overlay}.gd godot-campus/
+          test -s godot-campus/data/commons.json
+          test -s godot-campus/data/teaching.json
+          test -s godot-campus/fonts/OFL.txt
+
+      - name: Install Godot editor and software display
+        run: |
+          cd "$RUNNER_TEMP"
+          base=https://github.com/godotengine/godot/releases/download/4.4.1-stable
+          bin=Godot_v4.4.1-stable_linux.x86_64
+          for file in "$bin.zip" SHA512-SUMS.txt; do
+            curl -fsSL --retry 3 --max-time 100 -o "$file" "$base/$file"
+          done
+          grep -F "$bin.zip" SHA512-SUMS.txt | sha512sum --check -
+          unzip -q "$bin.zip" "$bin"
+          install -m755 "$bin" godot
+          ./godot --version | grep '^4\.4\.1\.stable'
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri libglx-mesa0 python3-fonttools python3-pil
+          # Extract instead of installing the font. System fallback must not hide a missing subset glyph.
+          apt-get download fonts-noto-cjk
+          dpkg-deb -x fonts-noto-cjk_*.deb noto
+
+      - name: Subset Noto Sans CJK SC Bold before first import (SIL OFL)
+        id: font
+        run: |
+          cd godot-campus
+          /usr/bin/python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from fontTools import subset
+          from fontTools.ttLib import TTFont
+
+          src = Path(os.environ['RUNNER_TEMP']) / 'noto/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc'
+          font = TTFont(src, fontNumber=2)
+          assert 'Noto Sans CJK SC' in font['name'].getDebugName(1)
+          files = [Path('project.godot'), *Path('scripts').glob('*.gd'), *Path('scenes').glob('*.tscn'), *Path('data').glob('*.json')]
+          chars = set(''.join(p.read_text(encoding='utf-8') for p in files))
+          chars.update(map(chr, range(32, 127)))
+          chars.update('，。！？；：、（）“”‘’…—《》【】·')
+          required = {ord(c) for c in chars if '\u3400' <= c <= '\u9fff'}
+          options = subset.Options()
+          options.name_IDs = [0, 1, 2, 3, 4, 5, 6, 13, 14]
+          options.layout_features = ['kern']
+          sub = subset.Subsetter(options=options)
+          sub.populate(text=''.join(sorted(chars)))
+          sub.subset(font)
+          for rec in font['name'].names:
+              names = {1: 'Campus UI SC', 3: 'Campus UI SC Bold', 4: 'Campus UI SC Bold', 6: 'CampusUI-Bold'}
+              if rec.nameID in names:
+                  rec.string = names[rec.nameID].encode(rec.getEncoding())
+          cff = font['CFF '].cff
+          cff.fontNames[0] = 'CampusUI-Bold'
+          cff.topDictIndex[0].FamilyName = 'Campus UI SC'
+          cff.topDictIndex[0].FullName = 'Campus UI SC Bold'
+          dest = Path('fonts/CampusUI.otf')
+          font.save(dest)
+          cmap = TTFont(dest).getBestCmap()
+          missing = ''.join(map(chr, sorted(required - cmap.keys())))
+          assert required and not missing, f'Missing CJK: {missing}'
+          print(len(cmap), 'code points;', len(required), 'Han characters;', dest.stat().st_size, 'bytes')
+          PY
+
+      - name: Import and parse every GDScript
+        id: parse
+        run: |
+          cat > "$RUNNER_TEMP/check" <<'SH'
+          #!/usr/bin/env bash
+          set -eo pipefail
+          name=$1; shift
+          export XDG_DATA_HOME="$RUNNER_TEMP/data-$name"
+          log="$CAMPUS_SHOTS/$name.log"
+          timeout -k 5s 100s "$@" 2>&1 | tee "$log"
+          # Godot can return 0 even after runtime or shader failures.
+          if grep -Ei '(^ERROR:|SCRIPT ERROR:|SHADER ERROR:|Parse Error:|Failed to load script|Compile Error:)' "$log"; then
+            exit 1
+          fi
+          SH
+          chmod +x "$RUNNER_TEMP/check"
+          cd godot-campus
+          check import godot --headless --import
+          for script in scripts/*.gd verify_*.gd; do
+            timeout 20s godot --headless --check-only --script "res://$script" 2>&1 | tee -a "$CAMPUS_SHOTS/parse.log"
+          done
+          if grep -Ei '(ERROR:|Failed to load script)' "$CAMPUS_SHOTS/parse.log"; then exit 1; fi
+
+      - name: Start the configured main scene
+        run: check startup godot --headless --path godot-campus --quit-after 6
+
+      - name: Exercise procedural navigation (not the full-asset release gate)
+        if: ${{ !cancelled() && steps.parse.outcome == 'success' }}
+        run: |
+          check navigation godot --headless --path godot-campus --script res://verify_fallback_navigation.gd
+          grep -F '[Fallback] halls=23 rooms=108 trees=698 failures=0' evidence/navigation.log
+
+      - name: Exercise journal interactions
+        if: ${{ !cancelled() && steps.parse.outcome == 'success' }}
+        run: check journal godot --headless --path godot-campus --script res://verify_journal.gd
+
+      - name: Capture UI only · Xvfb and llvmpipe
+        if: ${{ !cancelled() && steps.parse.outcome == 'success' }}
+        run: |
+          check overlay xvfb-run -a -s '-screen 0 1920x1080x24' godot --path godot-campus \
+            --display-driver x11 --rendering-method gl_compatibility --audio-driver Dummy \
+            --windowed --resolution 1600x900 --fixed-fps 30 --script res://verify_overlay.gd
+          /usr/bin/python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          frames = set()
+          for label in ('01-title', '02-hud', '03-journal', '04-map', '05-controls'):
+              with Image.open(Path('evidence') / (label + '.webp')) as im:
+                  small = im.convert('RGB').resize((160, 90))
+                  assert len(set(small.getdata())) > 20, f'Blank frame: {label}'
+                  frames.add(small.tobytes())
+          assert len(frames) == 5, 'Duplicate overlay frames'
+          PY
+
+      - name: Save screenshots and diagnostic logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: campus-ui-${{ github.run_id }}
+          path: |
+            evidence/*.log
+            evidence/*.webp
+          retention-days: 5
+          if-no-files-found: warn
+
+      - name: Save the tested font and its license
+        if: ${{ !cancelled() && steps.font.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: campus-font-${{ github.run_id }}
+          path: |
+            godot-campus/fonts/CampusUI.otf
+            godot-campus/fonts/OFL.txt
+          retention-days: 5
+          if-no-files-found: error

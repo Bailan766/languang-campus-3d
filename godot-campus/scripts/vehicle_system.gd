@@ -501,12 +501,27 @@ func find_nearest_vehicle(pos: Vector3, max_dist: float = 3.8) -> int:
 	return best_idx
 
 
-func enter_or_exit(player_pos: Vector3) -> Dictionary:
+func enter_or_exit(player_pos: Vector3, can_exit := Callable()) -> Dictionary:
 	if is_driving():
 		var v: Dictionary = vehicles[active_idx]
 		var wrap: Node3D = v["root"] as Node3D
 		var left_dir := Vector3(-cos(float(v["yaw"])), 0.0, sin(float(v["yaw"])))
 		var exit_pos := wrap.position + left_dir * 1.7
+		if can_exit.is_valid():
+			var found := false
+			for yaw in [0.0,PI,PI*.5,-PI*.5]:
+				var offset := left_dir.rotated(Vector3.UP,float(yaw)) * (1.7 if absf(cos(float(yaw))) > .5 else 3.2)
+				var clear := true
+				for step in range(1,13):
+					if not can_exit.call(wrap.position+offset*float(step)/12.0):
+						clear = false
+						break
+				if clear:
+					exit_pos = wrap.position+offset
+					found = true
+					break
+			if not found:
+				return {"action":"blocked"}
 		drive_speed = 0.0
 		is_nitro_active = false
 		is_burning_out = false
@@ -659,7 +674,18 @@ func step_driving(dt: float, camera: Camera3D, ground_fn: Callable, blocked_fn: 
 	var gy: float = float(ground_fn.call(nx, nz))
 
 	var bumper := fwd * (1.95 if drive_speed >= 0.0 else -1.95)
-	if not bool(blocked_fn.call(nx + bumper.x, nz + bumper.z, gy + 0.5)) and bool(inside_fn.call(nx, nz)):
+	var clear_path := true
+	var steps := maxi(1,ceili(absf(drive_speed*dt)/.30))
+	var flank := Vector3(-fwd.z,0,fwd.x)*.68
+	for i in range(1,steps+1):
+		var point := wrap.position + fwd*drive_speed*dt*float(i)/steps + bumper
+		for corner in [point,point+flank,point-flank]:
+			if not inside_fn.call(corner.x,corner.z) or blocked_fn.call(corner.x,corner.z,gy+.5):
+				clear_path = false
+				break
+		if not clear_path:
+			break
+	if clear_path and bool(inside_fn.call(nx, nz)):
 		wrap.position.x = nx
 		wrap.position.z = nz
 		wrap.position.y = lerpf(wrap.position.y, gy, minf(1.0, dt * 18.0))

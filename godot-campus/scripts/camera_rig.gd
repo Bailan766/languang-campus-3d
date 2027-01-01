@@ -151,7 +151,7 @@ func _apply_photo_attributes(camera: Camera3D, _env: WorldEnvironment) -> void:
 	camera.attributes = attr
 
 
-func step(dt: float, camera: Camera3D, ground_fn: Callable, resolve_fn: Callable, clearance_fn: Callable) -> float:
+func step(dt: float, camera: Camera3D, ground_fn: Callable, resolve_fn: Callable, clearance_fn: Callable, ceiling_fn: Callable) -> float:
 	# Smooth mouse response (Gimbal mode adds silky rotational damping)
 	var rot_damp := 28.0 if feel_mode == 0 else (16.0 if feel_mode == 1 else 22.0)
 	yaw = lerpf(yaw, target_yaw, minf(1.0, dt * rot_damp))
@@ -227,6 +227,10 @@ func step(dt: float, camera: Camera3D, ground_fn: Callable, resolve_fn: Callable
 	if not on_ground:
 		vel_y -= 14.5 * dt
 		player_pos.y += vel_y * dt
+		var limit := maxf(gy, float(ceiling_fn.call(player_pos.x, player_pos.z)) - 1.88)
+		if player_pos.y > limit:
+			player_pos.y = limit
+			vel_y = minf(vel_y, 0.0)
 		if player_pos.y <= gy:
 			var impact := clampf(-vel_y / 7.0, 0.35, 1.45)
 			player_pos.y = gy
@@ -236,7 +240,7 @@ func step(dt: float, camera: Camera3D, ground_fn: Callable, resolve_fn: Callable
 				landing_vel -= impact * (0.65 if feel_mode == 0 else 0.95)
 			step_triggered.emit(player_pos, sprint, impact)
 	else:
-		player_pos.y = lerpf(player_pos.y, gy, minf(1.0, dt * 18.0))
+		player_pos.y = maxf(gy,lerpf(player_pos.y, gy, minf(1.0, dt * 18.0)))
 
 	# Spring damper for landing crouch compression
 	if feel_mode == 1:
@@ -301,6 +305,12 @@ func _sync_camera(dt: float, camera: Camera3D, actual_speed: float, sprint: bool
 		tp_initialized = true
 	else:
 		tp_current_pos = tp_current_pos.lerp(target_cpos, 1.0 - exp(-16.0 * dt))
+	# Interpolation across a corner can cut a wall even with a clear target ray.
+	var path := tp_current_pos-pivot
+	if app_mode == "walk" and path.length_squared() > .0001:
+		var ray := path.normalized()
+		var allowed := float(clearance_fn.call(pivot,ray,path.length()))
+		tp_current_pos = pivot + ray*minf(allowed,path.length())
 	camera.global_position = tp_current_pos
 	camera.look_at(pivot + Vector3(0.0, 0.08, 0.0), Vector3.UP)
 

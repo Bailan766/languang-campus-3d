@@ -3,6 +3,7 @@
 The same JSON drives baked mesh placement, door pivots, walking and wayfinding.
 """
 import json
+import math
 from pathlib import Path
 
 PLAN = json.loads((Path(__file__).resolve().parents[1] / 'godot-campus/data/teaching.json').read_text(encoding='utf8'))
@@ -116,10 +117,274 @@ def _schoolbags(convert, make_mat):
     return meshes
 
 
+class _Run:
+    """One local batch. Run/depth are R2 pixels, heights are already metres."""
+    def __init__(self, convert, front, side, along_z=False):
+        from campus_street_details import _Batch
+        self.batch = _Batch(convert)
+        self.front, self.side, self.along_z = front, side, along_z
+        self.scale = (convert(1, 0, 0)-convert(0, 0, 0)).length
+
+    def point(self, x, h, d):
+        z = self.front + self.side*d
+        return tuple(self.batch.convert(z, h, x) if self.along_z else self.batch.convert(x, h, z))
+
+    def __call__(self, mat, x0, x1, h0, h1, d0, d1, bevel=0):
+        x, z = (x0+x1)*.5, self.front+self.side*(d0+d1)*.5
+        w, d = abs(x1-x0)*self.scale, abs(d1-d0)*self.scale
+        if self.along_z:
+            x, z, w, d = z, x, d, w
+        self.batch.at(x, z, (h0+h1)*.5)
+        self.batch.box(mat, 0, 0, 0, w, d, h1-h0, bevel)
+
+    def upright(self, mat, x, d, h0, h1, half):
+        # Ends are buried in the rails; omit both hidden caps on every picket.
+        batch = self.batch
+        xc, yc, _ = self.point(x, 0, d)
+        rings = []
+        for h in (h0, h1):
+            start = len(batch.verts)
+            batch.verts.extend((xc+u, yc+v, h) for u, v in
+                               ((-half, -half), (half, -half), (half, half), (-half, half)))
+            rings.append(range(start, start+4))
+        batch.bridge(mat, *rings)
+
+    def profile(self, mat, x0, x1, h, section):
+        # CCW in (depth, height). Convert reverses plan Z; swapping axes for
+        # the longitudinal bridges reverses it again. Extrude towards ring 1.
+        batch = self.batch
+        ends = sorted((x0, x1), reverse=(self.side > 0) != self.along_z)
+        rings = []
+        for x in ends:
+            start = len(batch.verts)
+            batch.verts.extend(self.point(x, h+y, d) for d, y in section)
+            rings.append(range(start, len(batch.verts)))
+        batch.face(mat, *reversed(rings[0]))
+        batch.bridge(mat, *rings)
+        batch.face(mat, *rings[1])
+
+    def link(self, name, collection):
+        self.batch.link(name, collection)
+        # populate runs after UV projection and AO. Match the builder's metric
+        # projection without importing its executable entry point.
+        mesh = collection.objects[name].data
+        uv = mesh.uv_layers.new(name='UVMap').data
+        scales = [1. / m.get('tile_m', 2.6) for m in mesh.materials]
+        for face in mesh.polygons:
+            x, y, z = map(abs, face.normal)
+            u, v = (0, 1) if z >= max(x, y) else ((1, 2) if x > y else (0, 2))
+            scale = scales[face.material_index]
+            for i in face.loop_indices:
+                p = mesh.vertices[mesh.loops[i].vertex_index].co
+                uv[i].uv = p[u]*scale, p[v]*scale
+
+
+def _room_front(box, trim, local, h, brick, rail, dark, pane):
+    # The baked side walls return 2 px into the gallery. Terminate the
+    # facing in those returns; the clerestories are already cut through 101.
+    for l, r in ((480.55, 482.015), (489.985, 492.015), (499.985, 502.99), (509.01, 511.45)):
+        box(brick, local(l), local(r), h+.073, h+3.405, -.04, .085)
+    for l, r in ((482, 490), (492, 500)):
+        a, b = local(l), local(r)
+        box(brick, local(l-.03), local(r+.03), h+.07, h+2.525, -.03, .075)
+        box(brick, local(l-.03), local(r+.03), h+3.185, h+3.41, -.03, .075)
+        # Lined jambs, transom and projecting stone stool. A single sheet
+        # avoids compounding alpha through the two skins of a glass box.
+        for x, sign in ((l, 1), (r, -1)):
+            box(rail, local(x-.02*sign), local(x+.13*sign), h+2.57, h+3.14, -.81, .105)
+        box(rail, local(l-.08), local(r+.08), h+3.13, h+3.19, -.83, .14)
+        box.profile(rail, local(l-.12), local(r+.12), h,
+                    ((-.84, 2.515), (.23, 2.515), (.29, 2.535), (.29, 2.58), (-.84, 2.58)))
+        box(dark, local(l+3.91), local(r-3.91), h+2.566, h+3.138, -.73, -.47)
+        for y in (2.575, 3.103):
+            trim(dark, local(l+.11), local(r-.11), h+y, h+y+.032, -.70, -.52)
+        batch = box.batch
+        start = len(batch.verts)
+        batch.verts.extend(box.point(x, h+y, -.61) for x, y in
+                           ((a, 2.58), (b, 2.58), (b, 3.13), (a, 3.13)))
+        batch.face(pane, *range(start, start+4))
+
+    # No threshold or extra door leaf. Leave the full 503..509 opening and
+    # the pivot at depth -.9 clear, even on the mirrored, narrower rooms.
+    box(brick, local(502.94), local(509.06), h+2.535, h+3.415, -.03, .075)
+    for x, sign in ((503, -1), (509, 1)):
+        box(dark, local(x+.012*sign), local(x+.35*sign), h+.075, h+2.57, -.10, .26)
+        trim(rail, local(x+.04*sign), local(x+.15*sign), h+.079, h+2.54, -.62, .31)
+    box.profile(dark, local(502.57), local(509.43), h,
+                ((-.61, 2.51), (.27, 2.51), (.36, 2.54), (.36, 2.63), (-.61, 2.63)))
+    # Backing only: the number atlas faces the gallery at +.15 px.
+    centre = local(506)
+    trim(dark, centre-1.24, centre+1.24, h+2.76, h+3.18, .06, .132)
+
+
+def _rear_wall(box, trim, windows, start, end, h, brick, rail, dark):
+    # Preserve 101's original sash, bars, sill books and open sky. Carry the
+    # brick skin back into the baked wall (-27.50), not a floating veneer.
+    box(brick, start-.06, end+.06, h+.05, h+1.035, -27.96, -27.44)
+    box(brick, start-.06, end+.06, h+2.765, h+3.505, -27.96, -27.44)
+    last = start-.09
+    for a, b in sorted(windows):
+        box(brick, last, a+.02, h+1.025, h+2.775, -27.985, -27.45)
+        last = b-.02
+        for x, sign in ((a, 1), (b, -1)):
+            box(rail, x-.04*sign, x+.105*sign, h+1.054, h+2.72, -28.02, -27.31)
+            trim(dark, x+.09*sign, x+.18*sign, h+1.055, h+2.705, -27.44, -27.26)
+        box(rail, a-.14, b+.14, h+2.695, h+2.785, -28.13, -27.42)
+        # Sloping precast nose joins the existing 1.06 m sill. The dark
+        # recessed drip under its lip stays outside the daylight opening.
+        box.profile(rail, a-.24, b+.24, h,
+                    ((-28.34, .96), (-27.55, .96), (-27.55, 1.057), (-28.34, 1.026)))
+        trim(dark, a-.14, b+.14, h+.935, h+.97, -28.24, -28.13)
+    box(brick, last, end+.09, h+1.025, h+2.775, -27.985, -27.45)
+
+
+def _guard(box, trim, a, b, h, d, rail, dark, curb):
+    """Open panel between columns. The curb, standards and cap stay at distance."""
+    box(curb, a, b, h-.012, h+.205, d-.23, d+.23)
+    box.profile(dark, a+.015, b-.015, h,
+                ((d-.185, 1.045), (d+.185, 1.045), (d+.185, 1.098),
+                 (d+.135, 1.116), (d-.135, 1.116), (d-.185, 1.098)))
+    trim(rail, a+.025, b-.025, h+.234, h+.276, d-.115, d+.115)
+    n = max(1, math.ceil((b-a)/4.3))
+    divisions = max(1, math.ceil((b-a-.23)/(n*.86)))
+    for j in range(n*divisions+1):
+        x = a+.115+(b-a-.23)*j/(n*divisions)
+        if j % divisions == 0:
+            box.upright(rail, x, d, h+.19, h+1.058, .027)
+        else:
+            trim.upright(rail, x, d, h+.263, h+1.052, .014)
+
+
+def _gallery(box, trim, edges, end, h, floor, layout, stone, brick, rail, dark):
+    start = edges[0]
+    box(stone, start-.18, end+.18, h-.16, h+.078, -28, 7.6)
+    # Recessed soffit and downstand beams; the outboard lip stays inside
+    # the WS/ES board planes (7.6 + .48 px) and the roof signs (+8 px).
+    box(brick, start-.08, end+.08, h+3.49, h+3.905, -28.01, 7.56)
+    box.profile(rail, start-.12, end+.12, h,
+                ((6.09, 3.245), (7.65, 3.245), (7.86, 3.34),
+                 (7.86, 3.57), (6.09, 3.57)))
+    box(rail, start-.14, end+.14, h+3.79, h+4.02, 7.54, 7.91)
+    trim(dark, start, end, h+3.735, h+3.80, 7.53, 7.75)
+    box(rail, start-.10, end+.10, h+3.70, h+3.96, -28.25, -27.91)
+    for x in (*edges, end):
+        box(brick, x-.52, x+.52, h+.065, h+3.32, 6.15, 7.54, .022)
+        box(rail, x-.69, x+.69, h+3.10, h+3.305, 5.99, 7.70, .035)
+        box(stone, x-.59, x+.59, h+.07, h+.34, 6.08, 7.63, .028)
+        trim(rail, x-.41, x+.41, h+3.285, h+3.53, -.015, 6.12)
+    if floor:
+        spans = [(a+.49, b-.49) for a, b in zip(edges, [*edges[1:], end])]
+        # Only WM and EM meet a longitudinal deck on their gallery side.
+        # The survey ends 0.4 px shy of the slab and uses a different rise.
+        if floor <= len(_LINK_LEVELS):
+            for _, l, r, back, front in layout['links']:
+                d = (front-box.front)*box.side
+                if front-back <= r-l or not 7.6 <= d <= 8.1 or r <= start or l >= end:
+                    continue
+                left, right = max(start, l)+1, min(end, r)-1
+                spans = [(u, v) for a, b in spans for u, v in
+                         ((a, min(b, left)), (max(a, right), b)) if v-u > .4]
+                rise = _LINK_LEVELS[floor-1]*layout['uniformScale']-h
+                box.profile(stone, left+.025, right-.025, h,
+                            ((7.39, -.041), (d+.19, -.041), (d+.19, rise+.006), (7.39, .084)))
+        for a, b in spans:
+            _guard(box, trim, a, b, h+.078, 7.27, rail, dark, stone)
+        # Short returns only upstairs; the ground-level passage stays open.
+        for x in (start+.20, end-.20):
+            box(stone, x-.21, x+.21, h+.071, h+.287, -.05, 6.12)
+            box(dark, x-.16, x+.16, h+1.12, h+1.194, -.03, 6.19)
+            for j in range(8):
+                z = .31+.78*j
+                box.upright(rail, x, z, h+.27, h+1.14, .021)
+
+
+def _roof(box, start, end, h, stone, rail, dark):
+    box(stone, start-.19, end+.19, h-.18, h+.255, -28.18, 7.72)
+    for d, sign in ((7.72, 1), (-28.18, -1)):
+        box(rail, start-.24, end+.24, h+.21, h+.41, d-.31*sign, d+.17*sign)
+        box(dark, start-.32, end+.32, h+.40, h+.465, d-.38*sign, d+.24*sign)
+    for x in (start, end):
+        box(rail, x-.235, x+.235, h+.215, h+.405, -27.92, 7.46)
+        box(dark, x-.29, x+.29, h+.395, h+.46, -27.86, 7.40)
+
+
+_LINK_LEVELS = (3.85, 7.70)
+
+
+def _open_link_guards(obj, layout):
+    """Remove only lab/campus.py:link's two lower warm parapets per deck.
+
+    Preserve the baked L mesh, piers, peach decks, attic and white canopy.
+    The old unbroken guards also ran straight across the two elbow openings.
+    """
+    import bmesh
+    bm = bmesh.new()
+    try:
+        bm.from_mesh(obj.data)
+        fac = layout['uniformScale']
+        old = []
+        for face in bm.faces:
+            if obj.data.materials[face.material_index].name.split('.')[0] != 'warm':
+                continue
+            heights = [(obj.matrix_world @ v.co).z / fac for v in face.verts]
+            if any(min(heights) >= y-.001 and max(heights) <= y+.891 for y in _LINK_LEVELS):
+                old.append(face)
+        if sum(len(f.verts)-2 for f in old) != len(layout['links'])*2*len(_LINK_LEVELS)*12:
+            raise ValueError('Unexpected L parapet topology; refusing to overlap R2 guards')
+        bmesh.ops.delete(bm, geom=old, context='FACES')
+        bm.to_mesh(obj.data)
+    finally:
+        bm.free()
+
+
+def _links(collection, layout, convert, rail, dark, curb):
+    import bpy
+    _open_link_guards(bpy.data.objects['L'], layout)
+    fac = layout['uniformScale']
+    for key, l, r, b, f in layout['links']:
+        along = f-b > r-l
+        start, end, low, high = (b, f, l, r) if along else (l, r, b, f)
+        box, trim = (_Run(convert, 0, 1, along) for _ in range(2))
+        # Exact support centres used both by the survey and teaching collision.
+        n = math.ceil((end-start)/16)
+        posts = [start+(.025+.95*i/n)*(end-start) for i in range(n+1)]
+        for edge, sign in ((low, -1), (high, 1)):
+            centre = edge-sign
+            spans = [(start, end)]
+            if along:
+                # Only the inner side of the long arm meets the cross-arm.
+                for _, x0, x1, z0, z1 in layout['links']:
+                    if x1-x0 > z1-z0 and edge in (x0, x1):
+                        # Stop the lips at the cross-arm's projecting fascia.
+                        spans = [(start, z0-.29), (z1+.29, end)]
+            for x in posts:
+                box(curb, x-.74, x+.74, .01, .32, centre-.74, centre+.74, .035)
+                for y in (*_LINK_LEVELS, 11.55):
+                    soffit = (y-.28)*fac
+                    box(rail, x-.85, x+.85, soffit-.18, soffit+.02,
+                        centre-.84, centre+.84, .042)
+            for a, z in spans:
+                if z <= a:
+                    continue
+                for y in (*_LINK_LEVELS, 11.55):
+                    h = y*fac
+                    box(rail, a, z, h-.245, h-.048, edge-.09*sign, edge+.28*sign)
+                    trim(dark, a+.02, z-.02, h-.319, h-.236, edge-.05*sign, edge+.16*sign)
+                box(dark, a, z, 12.45*fac-.06, 12.45*fac+.03, edge-.06*sign, edge+.22*sign)
+                # Break at pillars rather than threading a second rail through them.
+                for left, right in zip([start]+[x+.64 for x in posts],
+                                       [x-.64 for x in posts]+[end]):
+                    u, v = max(a, left), min(z, right)
+                    if v-u > .40:
+                        for y in _LINK_LEVELS:
+                            _guard(box, trim, u, v, y*fac, edge-.49*sign, rail, dark, curb)
+        box.link(f'Arch_{key}_Edges', collection)
+        trim.link(f'ArchMid_{key}_Rails', collection)
+
+
 def populate(collection, layout, convert, signs, load_img, make_mat):
     import bpy
     from mathutils import Matrix
-    from campus_street_details import _Batch
     from campus_landscape import _Surface
     from campus_foliage import _material
     source = [o for o in collection.objects if o.name.startswith(('Classroom_', 'Classroom101_', 'Door_Classroom1'))]
@@ -150,18 +415,16 @@ def populate(collection, layout, convert, signs, load_img, make_mat):
         mesh.materials.append(material)
         board_meshes.append(mesh)
 
-    scale = (convert(1,0,0)-convert(0,0,0)).length
+    _links(collection, layout, convert, rail, dark, stone)
     reference = convert(496, 0, 787)
     count = 0
     for block in PLAN['blocks']:
         key, side = block['key'], block['side']
         edges, front = block['edges'], block['front']
         end = layout['blocks'][key]['rect'][1]
-        section, signs_batch = _Batch(convert), _Surface()
-
-        def box(mat, x0, x1, y0, y1, d0, d1):
-            section.at((x0+x1)/2, front+side*(d0+d1)/2, (y0+y1)/2)
-            section.box(mat, 0,0,0, abs(x1-x0)*scale, abs(d1-d0)*scale, y1-y0)
+        box = _Run(convert, front, side)
+        trim = _Run(convert, front, side)
+        signs_batch = _Surface()
 
         def plate(x, y, code):
             index = (code//100-1)*28+code%100-1
@@ -172,26 +435,15 @@ def populate(collection, layout, convert, signs, load_img, make_mat):
 
         for floor in range(PLAN['floors']):
             h = PLAN['floor_height']*floor
-            box(stone, edges[0],end,h-.16,h+.078,-28,7.6)
-            box(brick, edges[0],end,h+3.43,h+3.90,-28,7.6)
-            box(rail, edges[0],end,h+3.77,h+3.98,7.55,7.87)
-            if floor:
-                box(rail, edges[0],end,h+.08,h+.34,7.1,7.55)
-                box(dark, edges[0],end,h+1.13,h+1.20,7.05,7.55)
-                for i in range(round((end-edges[0])/1.8)):
-                    bx = edges[0]+i*1.8
-                    box(rail, bx,bx+.16,h+.3,h+1.16,7.2,7.38)
-                for bx in (edges[0],end-.4):
-                    box(rail,bx,bx+.4,h+.08,h+1.18,0,7.55)
-            for bx in [*edges, end]:
-                box(brick,bx-.52,bx+.52,h+.075,h+3.45,6.15,7.54)
+            _gallery(box, trim, edges, end, h, floor, layout, stone, brick, rail, dark)
+            windows = []
             # Lift landing at the east end of each corridor.
             cx = (edges[-1]+end)/2
-            box(brick,edges[-1],end,h+.07,h+3.45,-28,0)
-            box(dark,cx-2.9,cx+2.9,h+.08,h+2.52,0,.10)
+            box(brick,edges[-1]-.03,end,h+.07,h+3.50,-27.95,0)
+            box(dark,cx-2.9,cx+2.9,h+.075,h+2.52,-.02,.10)
             for n in (-1,1):
                 box(lift,cx+n*.056,cx+n*2.63,h+.10,h+2.40,.11,.14)
-            box(dark,cx+3.5,cx+3.88,h+1.1,h+1.50,0,.26)
+            box(dark,cx+3.5,cx+3.88,h+1.1,h+1.50,-.02,.26)
             plate(cx, h+2.88, floor*100+128)
             for i, suffix in enumerate(block['rooms']):
                 a, b = edges[i], edges[i+1]
@@ -218,36 +470,21 @@ def populate(collection, layout, convert, signs, load_img, make_mat):
                         copy.data = board_meshes[lesson_index(number)]
                     copy.matrix_world = mat @ original.matrix_world
                     collection.objects.link(copy)
-                # Per-bay facade skin, leaving the true 1.90 m template opening clear.
+                # Use the same X transform as the baked room, including the
+                # original (identity) 101. Sort each mirrored opening in plan.
                 def local(x):
                     return mid+side*(x-496)*sx
-                box(brick,local(509),local(512.5),h+.08,h+3.44,0,.08)
-                for bottom,top in ((.08,2.53),(3.18,3.44)):
-                    box(brick,local(479.5),local(503),h+bottom,h+top,0,.08)
-                for l,r in ((479.5,482),(490,492),(500,503)):
-                    box(brick,local(l),local(r),h+2.53,h+3.18,0,.08)
-                for l,r in ((482,490),(492,500)):
-                    box(pane,local(l),local(r),h+2.53,h+3.18,-.30,-.24)
-                    for x in (l,l+4,r):
-                        box(dark,local(x-.1),local(x+.1),h+2.53,h+3.18,-.35,.02)
-                    for y in (2.53,3.16):
-                        box(rail,local(l-.14),local(r+.14),h+y,h+y+.05,-.4,.22)
-                box(brick,local(503),local(509),h+2.53,h+3.44,0,.08)
-                for l,r in ((502.65,503),(509,509.35)):
-                    box(dark,local(l),local(r),h+.08,h+2.61,.08,.28)
-                box(dark,local(502.65),local(509.35),h+2.52,h+2.63,.08,.28)
+                _room_front(box, trim, local, h, brick, rail, dark, pane)
                 plate(local(506), h+2.97, number)
-                # Keep the north windows open. Add reveals and an exterior brick apron.
-                for l,r in ((479.5,486),(495,498),(507,512.5)):
-                    box(brick,local(l),local(r),h+1.05,h+2.75,-27.85,-27.53)
-                for low,high in ((.08,1.05),(2.75,3.45)):
-                    box(brick,a,b,h+low,h+high,-27.85,-27.53)
+                for l, r in ((486, 495), (498, 507)):
+                    windows.append(sorted((local(l), local(r))))
                 count += 1
-        box(stone,edges[0],end,16.03,16.47,-28,7.7)
-        box(dark,edges[0]-.15,end+.15,16.44,16.59,7.60,8.02)
-        box(dark,edges[0]-.15,end+.15,16.44,16.59,-28.32,-27.95)
-        box(brick,edges[0],edges[0]+.35,.0,16.40,-28,0)
-        section.link(f'TeachingWing_{key}', collection)
+            _rear_wall(box, trim, windows, edges[0], edges[-1], h, brick, rail, dark)
+        roof = PLAN['floors']*PLAN['floor_height']
+        _roof(box, edges[0], end, roof, stone, rail, dark)
+        box(brick, edges[0]-.15, edges[0]+.12, .0, roof-.12, -27.94, .04)
+        box.link(f'TeachingWing_{key}', collection)
+        trim.link(f'ArchMid_{key}_Gallery', collection)
         signs_batch.link(f'Sign_Teaching_{key}', collection, numbers)
     print('Teaching rooms with independent doors:',count)
     assert count == 108

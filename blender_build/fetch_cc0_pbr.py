@@ -332,7 +332,8 @@ def main() -> None:
             sky_arrays[variant] = _gen_fallback_sky(variant)
             print(f"[Fallback Sky] Generated procedural 2K panorama buffer ({variant})")
 
-    sky_arrays["day"] = _grade_day_sky(sky_arrays["day"])
+    # Retain the photographed cloud contrast. Reserve the stronger grade for dusk.
+    sky_arrays["day"] = .84*sky_arrays["day"] + .16*_grade_day_sky(sky_arrays["day"])
     sky_arrays["sunset"] = _dusk_clouds(sky_arrays["day"], sky_arrays["sunset"])
 
     for variant, arr in sky_arrays.items():

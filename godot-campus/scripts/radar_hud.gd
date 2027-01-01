@@ -1,10 +1,13 @@
 extends CanvasLayer
 class_name RadarHud
 
-## Veloce × Vice City Clean 4-Zone AAA HUD (v6.0.0):
-##   - Top-Left: Circular GTA Minimap Radar (never blocks right-thumb look!) + Always-On Live FPS & SoC Chip Pill
-##   - Top-Right: Borderless Vice City Neon Status ($ Cash, Clock, Stars, thin HP & Armor/Nitro bars) + 2 Glass Pills (☰ 菜单 / ⚡ 快捷轮盘)
-##   - Bottom-Center: Sleek [交互] Prompt + Auto-Fade Station/Toast Banners; PC shortcut bar hidden on mobile!
+## Campus map, activity tracker and contextual controls. The scene stays clear at rest.
+const INK := Color("15283f")
+const PAPER := Color("f8f6ef")
+const MINT := Color("48c6b1")
+const GOLD := Color("f7c469")
+const DARK := Color("15283fe8")
+const EDGE := Color("ffffff48")
 
 signal spawn_selected(idx: int)
 signal menu_requested
@@ -80,60 +83,43 @@ class FpsSparkline extends Control:
 		draw_polyline(pts, Color(0.24, 0.94, 0.66, 0.95), 2.0, true)
 
 
+var _photo := false
+var _photo_row: VBoxContainer
+var _status: PanelContainer
+var _quick_backdrop: Button
+var _mission_summary := ""
+var _distance: Label
+var _objective: Label
+var _layout: Dictionary = {}
+var _track_size := Vector2.ZERO
+var _safe_bottom := 22.0
+var _bind: InputBinder
+var _key := "E"
+var _quick_first: Button
+var _map_button: Button
+var _prompt_key: Label
+var _compact := false
+
+
 func setup(spawns: Array, blocks: Dictionary, origin_px: Vector2, m_per_px: float) -> void:
-	var is_mob: bool = OS.has_feature("android") or OS.get_name() == "Android"
-	var safe_rect := DisplayServer.get_display_safe_area()
-	var win_sz := Vector2(DisplayServer.window_get_size())
-	if win_sz.x > 0.0 and safe_rect.size.x > 0:
-		_safe_left = clampf(float(safe_rect.position.x) * 0.45, 14.0, 48.0)
-		_safe_right = clampf(maxf(0.0, win_sz.x - float(safe_rect.end.x)) * 0.45, 14.0, 48.0)
-		_safe_top = clampf(float(safe_rect.position.y) * 0.35, 12.0, 36.0)
-
-	var cjk_font := SystemFont.new()
-	cjk_font.font_names = PackedStringArray(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "SimHei"])
+	layer = 21
+	mobile_ui = OS.has_feature("mobile") or OS.has_feature("android")
 	ui_theme = Theme.new()
-	ui_theme.default_font = cjk_font
-	ui_theme.default_font_size = 14
+	ui_theme.default_font = preload("res://fonts/CampusUI.otf")
+	ui_theme.default_font_size = 18
+	_bind = get_parent().get_node_or_null("InputBinder") as InputBinder
+	if not _bind:
+		for child in get_parent().get_children():
+			if child is InputBinder:
+				_bind = child
+				break
+	if _bind:
+		_bind.bindings_changed.connect(_refresh_keys)
 
-	var glass_sb := StyleBoxFlat.new()
-	glass_sb.bg_color = Color(0.05, 0.11, 0.20, 0.74)
-	glass_sb.border_color = Color(0.42, 0.84, 1.0, 0.45)
-	glass_sb.set_border_width_all(1)
-	glass_sb.set_corner_radius_all(14)
-	glass_sb.set_content_margin_all(10)
-
-	mobile_ui = is_mob
-	walk_button = Button.new()
-	walk_button.focus_mode = Control.FOCUS_NONE
-	walk_button.theme = ui_theme
-	walk_button.position = Vector2(_safe_left + 6, _safe_top + 6)
-	walk_button.custom_minimum_size = Vector2(0, 46)
-	walk_button.add_theme_font_size_override("font_size", 16)
-	walk_button.add_theme_color_override("font_color", Color(0.95, 0.97, 0.99, 0.96))
-	for state in ["normal", "hover", "pressed"]:
-		var panel := StyleBoxFlat.new()
-		panel.bg_color = Color(0.05, 0.08, 0.13, 0.56) if state == "normal" else Color(0.09, 0.14, 0.22, 0.72)
-		panel.set_corner_radius_all(14)
-		panel.set_border_width_all(1)
-		panel.border_color = Color(0.76, 0.86, 0.96, 0.22) if state == "normal" else Color(0.84, 0.92, 1.0, 0.38)
-		panel.content_margin_left = 20
-		panel.content_margin_right = 20
-		panel.content_margin_top = 8
-		panel.content_margin_bottom = 8
-		walk_button.add_theme_stylebox_override(state, panel)
-	walk_button.pressed.connect(func() -> void: quick_action_triggered.emit("tour"))
-	add_child(walk_button)
-	refresh_season(false)
-
-	# Center subtle 1P reticle
 	crosshair = ColorRect.new()
-	crosshair.color = Color(1, 1, 1, 0.68)
-	crosshair.size = Vector2(4, 4)
-	crosshair.set_anchors_preset(Control.PRESET_CENTER)
-	crosshair.position = Vector2(-2, -2)
+	crosshair.color = Color(PAPER, 0.8)
+	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(crosshair)
-
-	# Keep spawn_opt internally linked for menu/teleport sync without cluttering main screen
 	spawn_opt = OptionButton.new()
 	spawn_opt.visible = false
 	for s in spawns:
@@ -141,315 +127,323 @@ func setup(spawns: Array, blocks: Dictionary, origin_px: Vector2, m_per_px: floa
 	spawn_opt.item_selected.connect(func(idx: int): spawn_selected.emit(idx))
 	add_child(spawn_opt)
 
-	# ZONE 1 (Top-Left): Circular GTA Radar Minimap + Always-On Live FPS Chip Pill
-	var rad_sz: float = 166.0 if is_mob else 174.0
 	radar = RadarMapControl.new()
 	radar.theme = ui_theme
 	radar.setup(blocks, origin_px, m_per_px)
-	radar.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	radar.offset_left = _safe_left
-	radar.offset_top = _safe_top
-	radar.offset_right = _safe_left + rad_sz
-	radar.offset_bottom = _safe_top + rad_sz
 	add_child(radar)
+	_map_button = Button.new()
+	_map_button.theme = ui_theme
+	_map_button.tooltip_text = "校园地图"
+	_map_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	for state in ["normal", "hover", "pressed", "focus"]:
+		var ring := _paper_box(Color.TRANSPARENT, 999, 0)
+		if state != "normal":
+			ring.set_border_width_all(4)
+			ring.border_color = MINT if state == "hover" else GOLD
+		_map_button.add_theme_stylebox_override(state, ring)
+	_map_button.pressed.connect(_action.bind("map"))
+	radar.add_child(_map_button)
+	_map_button.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_map_button.add_to_group("campus_hud_target")
 
-	# Always-On Live FPS & SoC Chip Pill next to Radar (tap or F3 opens detailed card)
-	fps_pill = Button.new()
-	fps_pill.focus_mode = Control.FOCUS_NONE
-	fps_pill.theme = ui_theme
-	var pill_sb := StyleBoxFlat.new()
-	pill_sb.bg_color = Color(0.05, 0.08, 0.13, 0.58)
-	pill_sb.border_color = Color(0.74, 0.85, 0.96, 0.20)
-	pill_sb.set_border_width_all(1)
-	pill_sb.set_corner_radius_all(18)
-	pill_sb.content_margin_left = 14
-	pill_sb.content_margin_right = 14
-	pill_sb.content_margin_top = 5
-	pill_sb.content_margin_bottom = 5
-	fps_pill.add_theme_stylebox_override("normal", pill_sb)
-	fps_pill.add_theme_stylebox_override("hover", pill_sb)
-	fps_pill.add_theme_stylebox_override("pressed", pill_sb)
-	fps_pill.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	fps_pill.offset_left = _safe_left + rad_sz + 12.0
-	fps_pill.offset_top = _safe_top + 4.0
-	fps_pill.offset_right = _safe_left + rad_sz + 240.0
-	fps_pill.offset_bottom = _safe_top + 40.0
-	fps_pill.pressed.connect(func() -> void: toggle_perf_panel())
-	add_child(fps_pill)
+	walk_button = _button("", DARK)
+	walk_button.pressed.connect(_follow_tracker)
+	add_child(walk_button)
+	var track := HBoxContainer.new()
+	walk_button.add_child(track)
+	_fill(track, 18)
+	track.add_theme_constant_override("separation", 18)
+	_objective = _label(track, "", 21, PAPER)
+	_objective.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_objective.clip_text = true
+	_objective.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_distance = _label(track, "", 21, GOLD)
 
-	var fps_row := HBoxContainer.new()
-	fps_row.set_anchors_preset(Control.PRESET_FULL_RECT)
-	fps_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fps_row.add_theme_constant_override("separation", 8)
-	fps_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	fps_pill.add_child(fps_row)
+	_build_performance()
+	_build_corner()
+	_build_messages()
+	_build_photo_controls()
+	_build_quick_drawer()
+	_refresh_keys()
+	refresh_season(false)
+	set_walk_mode(walk_mode)
+	get_viewport().size_changed.connect(_resize)
+	_resize()
 
-	fps_dot = ColorRect.new()
-	fps_dot.custom_minimum_size = Vector2(9, 9)
-	fps_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	fps_dot.color = Color(0.24, 0.96, 0.58)
-	fps_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fps_row.add_child(fps_dot)
 
-	fps_pill_lbl = Label.new()
-	fps_pill_lbl.text = "60 FPS · 16ms · 侦测中"
-	fps_pill_lbl.add_theme_font_size_override("font_size", 14)
-	fps_pill_lbl.add_theme_color_override("font_color", Color(0.94, 0.98, 1.0))
-	fps_pill_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fps_row.add_child(fps_pill_lbl)
+func _paper_box(bg: Color, radius: int, pad: int, edged := false) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = bg
+	style.set_corner_radius_all(radius)
+	style.set_content_margin_all(pad)
+	if edged:
+		style.set_border_width_all(1)
+		style.border_color = EDGE
+		style.shadow_color = Color(INK, 0.22)
+		style.shadow_size = 5
+		style.shadow_offset = Vector2(0, 3)
+	return style
 
-	# Expandable Hardware Telemetry Drawer below FPS Pill
-	perf_panel = PanelContainer.new()
-	perf_panel.theme = ui_theme
-	perf_panel.add_theme_stylebox_override("panel", glass_sb)
-	perf_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	perf_panel.offset_left = _safe_left + rad_sz + 12.0
-	perf_panel.offset_top = _safe_top + 46.0
-	perf_panel.offset_right = _safe_left + rad_sz + 258.0
-	perf_panel.offset_bottom = _safe_top + 226.0
-	perf_visible = false
-	perf_panel.visible = false
-	add_child(perf_panel)
 
-	var pv := VBoxContainer.new()
-	pv.add_theme_constant_override("separation", 4)
-	perf_panel.add_child(pv)
+func _panel(bg: Color, pad: int, interactive := false) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.theme = ui_theme
+	panel.add_theme_stylebox_override("panel", _paper_box(bg, 18, pad, true))
+	if not interactive:
+		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	else:
+		panel.add_to_group("campus_hud_target")
+	return panel
 
-	perf_fps_lbl = Label.new()
-	perf_fps_lbl.add_theme_font_size_override("font_size", 13)
-	pv.add_child(perf_fps_lbl)
 
-	perf_sparkline = FpsSparkline.new()
-	perf_sparkline.custom_minimum_size = Vector2(0, 32)
-	pv.add_child(perf_sparkline)
+func _label(parent: Control, text: String, points: int, color: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_font_size_override("font_size", points)
+	parent.add_child(label)
+	return label
 
-	perf_gpu_lbl = Label.new()
-	perf_gpu_lbl.add_theme_font_size_override("font_size", 12)
-	pv.add_child(perf_gpu_lbl)
-	perf_gpu_bar = _make_load_bar()
-	pv.add_child(perf_gpu_bar)
 
-	perf_cpu_lbl = Label.new()
-	perf_cpu_lbl.add_theme_font_size_override("font_size", 12)
-	pv.add_child(perf_cpu_lbl)
-	perf_cpu_bar = _make_load_bar()
-	pv.add_child(perf_cpu_bar)
+func _button(title: String, bg: Color, points := 22) -> Button:
+	var b := Button.new()
+	b.text = title
+	b.theme = ui_theme
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.add_theme_font_size_override("font_size", points)
+	for state in ["normal", "hover", "pressed"]:
+		var color := bg if state == "normal" else (MINT if state == "hover" else GOLD)
+		b.add_theme_stylebox_override(state, _paper_box(color, 17, 0, bg == DARK))
+		var key := "font_color" if state == "normal" else "font_%s_color" % state
+		b.add_theme_color_override(key, PAPER if color == DARK else INK)
+	var outline := _paper_box(Color.TRANSPARENT, 17, 0)
+	outline.border_color = GOLD if bg == DARK else INK
+	outline.set_border_width_all(3)
+	b.add_theme_stylebox_override("focus", outline)
+	b.add_to_group("campus_hud_target")
+	return b
 
-	perf_mem_lbl = Label.new()
-	perf_mem_lbl.add_theme_font_size_override("font_size", 11)
-	perf_mem_lbl.add_theme_color_override("font_color", Color(0.76, 0.88, 0.96))
-	pv.add_child(perf_mem_lbl)
 
-	# ZONE 2 (Top-Right): Borderless Vice City Neon Status + 2 Clean Glass Pills (☰ 控制中心 / ⚡ 快捷轮盘)
+func _fill(node: Control, margin: float) -> void:
+	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	node.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	node.offset_left = margin
+	node.offset_right = -margin
+
+
+func _build_corner() -> void:
 	vc_box = VBoxContainer.new()
 	vc_box.theme = ui_theme
-	vc_box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	vc_box.offset_right = -_safe_right
-	vc_box.offset_left = -290.0 - _safe_right
-	vc_box.offset_top = _safe_top
-	vc_box.offset_bottom = _safe_top + 132.0
-	vc_box.add_theme_constant_override("separation", 4)
+	vc_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vc_box.add_theme_constant_override("separation", 14)
 	add_child(vc_box)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 16)
+	vc_box.add_child(row)
+	var journal := _button("手帐", PAPER, 25 if mobile_ui else 21)
+	journal.pressed.connect(_action.bind("journal"))
+	btn_quick_pill = _button("快捷", DARK, 25 if mobile_ui else 21)
+	btn_quick_pill.pressed.connect(func(): toggle_quick_drawer())
+	btn_menu_pill = _button("菜单", DARK, 25 if mobile_ui else 21)
+	btn_menu_pill.pressed.connect(func(): menu_requested.emit())
+	for b: Button in [journal, btn_quick_pill, btn_menu_pill]:
+		b.custom_minimum_size = Vector2(122, 100) if mobile_ui else Vector2(94, 58)
+		row.add_child(b)
 
-	var top_st := HBoxContainer.new()
-	top_st.alignment = BoxContainer.ALIGNMENT_END
-	top_st.add_theme_constant_override("separation", 10)
-	vc_box.add_child(top_st)
+	_status = _panel(DARK, 15)
+	vc_box.add_child(_status)
+	var detail := VBoxContainer.new()
+	detail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_status.add_child(detail)
+	var numbers := HBoxContainer.new()
+	numbers.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	detail.add_child(numbers)
+	gta_cash_lbl = _label(numbers, "", 20, PAPER)
+	gta_cash_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gta_stars_lbl = _label(numbers, "", 18, GOLD)
+	var bars := HBoxContainer.new()
+	bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bars.add_theme_constant_override("separation", 10)
+	detail.add_child(bars)
+	_label(bars, "生命", 17, PAPER)
+	gta_hp_bar = _make_load_bar(GOLD)
+	bars.add_child(gta_hp_bar)
+	_label(bars, "体力", 17, PAPER)
+	gta_st_bar = _make_load_bar(MINT)
+	bars.add_child(gta_st_bar)
 
-	gta_stars_lbl = Label.new()
-	gta_stars_lbl.text = "☆☆☆☆☆"
-	gta_stars_lbl.add_theme_font_size_override("font_size", 15)
-	gta_stars_lbl.add_theme_color_override("font_color", Color(1.0, 0.84, 0.24))
-	gta_stars_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
-	gta_stars_lbl.add_theme_constant_override("shadow_offset_x", 1)
-	gta_stars_lbl.add_theme_constant_override("shadow_offset_y", 2)
-	top_st.add_child(gta_stars_lbl)
 
-	gta_cash_lbl = Label.new()
-	gta_cash_lbl.text = "$000500  10:30"
-	gta_cash_lbl.add_theme_font_size_override("font_size", 20)
-	gta_cash_lbl.add_theme_color_override("font_color", Color(0.24, 0.96, 0.68))
-	gta_cash_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
-	gta_cash_lbl.add_theme_constant_override("shadow_offset_x", 2)
-	gta_cash_lbl.add_theme_constant_override("shadow_offset_y", 2)
-	top_st.add_child(gta_cash_lbl)
-
-	gta_hp_bar = _make_load_bar()
-	var hpf := gta_hp_bar.get_theme_stylebox("fill") as StyleBoxFlat
-	if hpf:
-		hpf.bg_color = Color(0.96, 0.26, 0.42)
-	vc_box.add_child(gta_hp_bar)
-
-	gta_st_bar = _make_load_bar()
-	var stf := gta_st_bar.get_theme_stylebox("fill") as StyleBoxFlat
-	if stf:
-		stf.bg_color = Color(0.18, 0.88, 0.98)
-	vc_box.add_child(gta_st_bar)
-
-	var pill_row := HBoxContainer.new()
-	pill_row.alignment = BoxContainer.ALIGNMENT_END
-	pill_row.add_theme_constant_override("separation", 8)
-	vc_box.add_child(pill_row)
-
-	btn_menu_pill = _make_glass_pill("菜单", Color(0.05, 0.08, 0.13, 0.58))
-	btn_menu_pill.pressed.connect(func() -> void: menu_requested.emit())
-	pill_row.add_child(btn_menu_pill)
-
-	btn_quick_pill = _make_glass_pill("快捷操作", Color(0.05, 0.08, 0.13, 0.58))
-	btn_quick_pill.pressed.connect(func() -> void: toggle_quick_drawer())
-	pill_row.add_child(btn_quick_pill)
-
-	# Quick Radial Grid Drawer (hidden until ⚡ tapped or TAB pressed)
-	_build_quick_drawer(glass_sb)
-
-	# Bottom PC shortcut hint bar (STRICTLY HIDDEN on Android mobile to free viewport!)
-	bot_bar = PanelContainer.new()
-	bot_bar.theme = ui_theme
-	bot_bar.visible = not is_mob
-	bot_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	bot_bar.offset_left = 14
-	bot_bar.offset_right = -14
-	bot_bar.offset_bottom = -10
-	bot_bar.offset_top = -44
-	bot_bar.add_theme_stylebox_override("panel", glass_sb)
+func _build_messages() -> void:
+	bot_bar = _panel(DARK, 10)
 	add_child(bot_bar)
-
-	var bv := HBoxContainer.new()
-	bot_bar.add_child(bv)
-	sub_label = Label.new()
-	sub_label.text = "WASD 走/驾 · 刹车+油门 烧胎弹射 · Space 漂移/跳 · Shift 氮气 · TAB 快捷轮盘 · F1 控制中心 · G 罪城1986 · F3 监控 · F4 触控预览"
-	sub_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sub_label.add_theme_font_size_override("font_size", 12)
-	bv.add_child(sub_label)
-
-	aerial_label = Label.new()
+	var hints := VBoxContainer.new()
+	hints.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bot_bar.add_child(hints)
+	sub_label = _label(hints, "", 17, PAPER)
+	sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	aerial_label = _label(hints, "", 18, GOLD)
+	aerial_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	aerial_label.clip_text = true
 	aerial_label.visible = false
-	bv.add_child(aerial_label)
-
-	# Contextual [交互] prompt centered cleanly
-	prompt_panel = PanelContainer.new()
-	prompt_panel.theme = ui_theme
+	prompt_panel = _panel(DARK, 12)
 	prompt_panel.visible = false
-	var psb := glass_sb.duplicate()
-	psb.bg_color = Color(0.06, 0.18, 0.28, 0.86)
-	prompt_panel.add_theme_stylebox_override("panel", psb)
-	prompt_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	prompt_panel.offset_left = -210
-	prompt_panel.offset_right = 210
-	prompt_panel.offset_bottom = -112 if is_mob else -58
-	prompt_panel.offset_top = -152 if is_mob else -96
 	add_child(prompt_panel)
-
-	prompt_label = Label.new()
-	prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	prompt_panel.add_child(prompt_label)
-
-	# Sleek top-center auto-fade Toast / Station Notification
-	toast_panel = PanelContainer.new()
-	toast_panel.theme = ui_theme
+	var prompt_row := HBoxContainer.new()
+	prompt_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	prompt_row.add_theme_constant_override("separation", 16)
+	prompt_panel.add_child(prompt_row)
+	_prompt_key = _label(prompt_row, "", 22, GOLD)
+	prompt_label = _label(prompt_row, "", 23, PAPER)
+	prompt_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	prompt_label.clip_text = true
+	prompt_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	toast_panel = _panel(DARK, 14)
 	toast_panel.visible = false
-	var tsb := glass_sb.duplicate()
-	tsb.bg_color = Color(0.05, 0.08, 0.13, 0.72)
-	tsb.border_color = Color(0.95, 0.80, 0.44, 0.38)
-	tsb.set_border_width_all(1)
-	tsb.set_corner_radius_all(14)
-	tsb.content_margin_left = 18
-	tsb.content_margin_right = 18
-	tsb.content_margin_top = 8
-	tsb.content_margin_bottom = 8
-	toast_panel.add_theme_stylebox_override("panel", tsb)
-	toast_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	toast_panel.offset_left = -230
-	toast_panel.offset_right = 230
-	toast_panel.offset_top = 18
-	toast_panel.offset_bottom = 60
 	add_child(toast_panel)
-
-	toast_label = Label.new()
+	toast_label = _label(toast_panel, "", 22, PAPER)
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	toast_label.add_theme_font_size_override("font_size", 15)
-	toast_label.add_theme_color_override("font_color", Color(0.98, 0.92, 0.72, 0.96))
-	toast_panel.add_child(toast_label)
+	toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	toast_label.max_lines_visible = 3
+	toast_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
 
-func _build_quick_drawer(glass_sb: StyleBoxFlat) -> void:
-	quick_drawer = PanelContainer.new()
-	quick_drawer.theme = ui_theme
-	quick_drawer.visible = false
-	var qsb := glass_sb.duplicate()
-	qsb.bg_color = Color(0.04, 0.08, 0.14, 0.92)
-	qsb.border_color = Color("e9bc73bb")
-	qsb.set_border_width_all(2)
-	qsb.set_corner_radius_all(18)
-	qsb.set_content_margin_all(16)
-	quick_drawer.add_theme_stylebox_override("panel", qsb)
-	quick_drawer.set_anchors_preset(Control.PRESET_CENTER)
-	quick_drawer.offset_left = -280
-	quick_drawer.offset_right = 280
-	quick_drawer.offset_top = -205
-	quick_drawer.offset_bottom = 205
+func _build_photo_controls() -> void:
+	_photo_row = VBoxContainer.new()
+	_photo_row.add_theme_constant_override("separation", 22)
+	_photo_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_photo_row)
+	for item in [["filter", "切换滤镜"], ["capture", "拍摄"], ["photo", "退出"]]:
+		var shutter: bool = item[0] == "capture"
+		var b := _button(str(item[1]), GOLD if shutter else DARK, 28 if shutter else 23)
+		b.custom_minimum_size = Vector2(148, 134 if shutter else 102)
+		b.pressed.connect(_action.bind(str(item[0])))
+		_photo_row.add_child(b)
+
+
+func _build_quick_drawer() -> void:
+	_quick_backdrop = Button.new()
+	_quick_backdrop.focus_mode = Control.FOCUS_NONE
+	var scrim := _paper_box(Color(INK, 0.32), 0, 0)
+	for state in ["normal", "pressed", "hover"]:
+		_quick_backdrop.add_theme_stylebox_override(state, scrim)
+	_quick_backdrop.pressed.connect(toggle_quick_drawer.bind(0))
+	add_child(_quick_backdrop)
+	_quick_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_quick_backdrop.hide()
+	quick_drawer = _panel(PAPER, 24, true)
+	quick_drawer.hide()
 	add_child(quick_drawer)
-
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 10)
-	quick_drawer.add_child(vb)
-
-	var hdr := Label.new()
-	hdr.text = "蓝光中学    /    快捷操作"
-	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hdr.add_theme_font_size_override("font_size", 16)
-	hdr.add_theme_color_override("font_color", Color("f9edd0"))
-	vb.add_child(hdr)
-
-	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
-	vb.add_child(grid)
-
-	var items := [
-		["tour",        "漫游 · 下一站"],
-		["season",      "盛夏 / 金秋"],
-		["walk_hud",    "简洁 / 完整界面"],
-		["outfit",      "主角换装(含汤米)"],
-		["companion",   "召唤/解散同伴"],
-		["mission",     "切换开放任务"],
-		["radio",       "切换FM电台"],
-		["camera_mode", "切换视角/机位"],
-		["lighting",    "切换写实/夕阳/夜"],
-		["vice_mode",   "罪恶都市1986霓虹"],
-		["rain",        "晴雨积水开关"],
-		["time_attack", "环校计时刷圈"],
-		["photo",       "专业拍照模式"],
-		["aerial",      "5143帧航拍卷帘"],
-		["edit_layout", "拖拽自定义键位"],
-		["tp_classroom", "教室索引 · 换楼层"],
-		["tp_lobby",    "直达主楼光追大厅"],
-		["flip_car",    "车辆回正防卡死"],
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 16)
+	quick_drawer.add_child(stack)
+	var heading := HBoxContainer.new()
+	stack.add_child(heading)
+	_label(heading, "快捷操作", 30, INK).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var close := _button("收起", DARK)
+	close.custom_minimum_size = Vector2(128, 86 if mobile_ui else 60)
+	close.pressed.connect(toggle_quick_drawer.bind(0))
+	heading.add_child(close)
+	var sections := [
+		["校园", [["tour", "下一站"], ["tp_classroom", "找教室"], ["tp_lobby", "回主楼"],
+			["outfit", "换装"], ["companion", "同伴"], ["mission", "切换任务"]]],
+		["取景", [["photo", "拍照"], ["camera_mode", "换视角"], ["aerial", "航拍"],
+			["season", "换季"], ["lighting", "换光线"], ["rain", "晴雨"]]],
+		["更多", [["radio", "换电台"], ["time_attack", "环校计时"], ["flip_car", "车辆回正"],
+			["vice_mode", "霓虹夜景"], ["walk_hud", "切换界面"], ["edit_layout", "触控布局"]]],
 	]
-	for it in items:
-		var aid: String = str(it[0])
-		var b := Button.new()
-		b.text = str(it[1])
-		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(166, 52)
-		var bs := StyleBoxFlat.new()
-		bs.bg_color = Color(0.10, 0.19, 0.30, 0.90)
-		bs.border_color = Color(0.32, 0.84, 1.0, 0.45)
-		bs.set_border_width_all(1)
-		bs.set_corner_radius_all(12)
-		b.add_theme_stylebox_override("normal", bs)
-		b.pressed.connect(func() -> void:
-			toggle_quick_drawer(false)
-			quick_action_triggered.emit(aid)
-		)
-		grid.add_child(b)
+	for section in sections:
+		_label(stack, str(section[0]), 19, Color("37685f"))
+		var grid := GridContainer.new()
+		grid.columns = 3
+		grid.add_theme_constant_override("h_separation", 16)
+		grid.add_theme_constant_override("v_separation", 16)
+		stack.add_child(grid)
+		for item in section[1]:
+			var aid := str(item[0])
+			var tile := _button(str(item[1]), MINT if aid == "photo" else Color("e3eae7"), 24 if mobile_ui else 21)
+			tile.custom_minimum_size = Vector2(159, 94) if mobile_ui else Vector2(144, 64)
+			tile.pressed.connect(_action.bind(aid))
+			grid.add_child(tile)
+			if not _quick_first:
+				_quick_first = tile
+
+
+func _action(action_id: String) -> void:
+	if quick_open:
+		toggle_quick_drawer(0)
+	quick_action_triggered.emit(action_id)
+
+
+func toggle_quick_drawer(force_state: int = -1) -> bool:
+	quick_open = (not quick_open if force_state < 0 else force_state == 1) and not _photo
+	quick_drawer.visible = quick_open
+	_quick_backdrop.visible = quick_open
+	if quick_open:
+		if not mobile_ui:
+			_quick_first.grab_focus()
+	elif get_viewport().gui_get_focus_owner():
+		get_viewport().gui_release_focus()
+	_sync_display()
+	return quick_open
+
+
+func _refresh_keys() -> void:
+	_key = OS.get_keycode_string(_bind.get_keycode("interact")) if _bind else "E"
+	var keys := PackedStringArray()
+	if _bind:
+		for pair in [["interact", "互动"], ["camera_mode", "视角"], ["quick_wheel", "快捷"], ["menu", "菜单"]]:
+			keys.append("%s  %s" % [OS.get_keycode_string(_bind.get_keycode(str(pair[0]))), str(pair[1])])
+	sub_label.text = "      ".join(keys) if not keys.is_empty() else "E  互动      V  视角      Tab  快捷      F1  菜单"
+
+
+func set_touch_ui(enabled: bool) -> void:
+	mobile_ui = enabled
+	_sync_display()
+
+
+func set_photo_controls(enabled: bool) -> void:
+	if enabled == _photo:
+		return
+	_photo = enabled
+	if quick_open:
+		toggle_quick_drawer(0)
+	_sync_display()
+
+
+func set_walk_mode(enabled: bool) -> void:
+	walk_mode = enabled
+	_sync_display()
+
+
+func set_activity_controls(active: bool) -> void:
+	if active != activity_controls:
+		activity_controls = active
+		_sync_display()
+
+
+func _sync_display() -> void:
+	_compact = walk_mode and not activity_controls
+	var free := not _photo and not quick_open
+	_photo_row.visible = _photo
+	radar.visible = free
+	walk_button.visible = free
+	vc_box.visible = free
+	_status.visible = not _compact
+	fps_pill.visible = free and (not _compact or perf_visible)
+	perf_panel.visible = free and perf_visible
+	sub_label.visible = not mobile_ui and not walk_mode
+	bot_bar.visible = free and (sub_label.visible or aerial_label.visible)
+	if not free:
+		crosshair.hide()
+		prompt_panel.hide()
 
 
 func refresh_season(autumn: bool) -> void:
 	stop_season = "金秋" if autumn else "盛夏"
-	var hint := "下一站 ›" if mobile_ui else "F6 下一站  ·  F8 教室"
-	walk_button.text = "%s    /    %s      %s" % [stop_season, stop_text, hint]
+	_refresh_tracker()
 
 
 func show_stop(index: int, title: String, autumn: bool) -> void:
@@ -457,82 +451,96 @@ func show_stop(index: int, title: String, autumn: bool) -> void:
 	refresh_season(autumn)
 
 
-func set_walk_mode(enabled: bool) -> void:
-	walk_mode = enabled
-	var compact := walk_mode and not activity_controls
-	walk_button.visible = compact
-	radar.visible = not compact
-	fps_pill.visible = not compact
-	vc_box.get_child(0).visible = not compact
-	gta_hp_bar.visible = not compact
-	gta_st_bar.visible = not compact
-	bot_bar.visible = not compact and not mobile_ui
+func set_mission_summary(text: String) -> void:
+	if text == _mission_summary:
+		return
+	_mission_summary = text
+	_refresh_tracker()
 
 
-func set_activity_controls(active: bool) -> void:
-	if active != activity_controls:
-		activity_controls = active
-		set_walk_mode(walk_mode)
-
-
-func toggle_quick_drawer(force_state: int = -1) -> bool:
-	if force_state == 0:
-		quick_open = false
-	elif force_state == 1:
-		quick_open = true
+func _follow_tracker() -> void:
+	if not _mission_summary.is_empty():
+		_action("journal")
+	elif radar.has_m:
+		_action("map")
 	else:
-		quick_open = not quick_open
-	if quick_drawer:
-		quick_drawer.visible = quick_open
-	return quick_open
+		_action("tour")
 
 
-func _make_glass_pill(txt: String, bg: Color) -> Button:
-	var b := Button.new()
-	b.text = txt
-	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(124, 42)
-	var st := StyleBoxFlat.new()
-	st.bg_color = bg
-	st.border_color = Color(0.76, 0.86, 0.96, 0.22)
-	st.set_border_width_all(1)
-	st.set_corner_radius_all(18)
-	st.content_margin_left = 16
-	st.content_margin_right = 16
-	st.content_margin_top = 6
-	st.content_margin_bottom = 6
-	var st_hi := st.duplicate() as StyleBoxFlat
-	st_hi.bg_color = Color(bg.r + 0.05, bg.g + 0.07, bg.b + 0.10, minf(0.82, bg.a + 0.16))
-	st_hi.border_color = Color(0.82, 0.90, 1.0, 0.36)
-	b.add_theme_stylebox_override("normal", st)
-	b.add_theme_stylebox_override("hover", st_hi)
-	b.add_theme_stylebox_override("pressed", st_hi)
-	b.add_theme_color_override("font_color", Color(0.94, 0.97, 1.0, 0.95))
-	b.add_theme_font_size_override("font_size", 14)
-	return b
+func _refresh_tracker() -> void:
+	var title := _mission_summary.replace(" | ", "  ·  ")
+	var suffix := "手帐"
+	if mobile_ui:
+		title = title.replace("按住Space漂移", "按住漂移")
+	if radar.has_m:
+		var delta := radar.m_pos - radar.player_p
+		suffix = "%d m" % roundi(Vector2(delta.x, delta.z).length())
+		if title.is_empty():
+			title = "导航中"
+	elif title.is_empty():
+		title = "%s  ·  %s" % [stop_season, stop_text]
+		suffix = "下一站"
+	if title == _objective.text and suffix == _distance.text:
+		return
+	_objective.text = title
+	_distance.text = suffix
+	walk_button.tooltip_text = title + "   " + suffix
+	var font := ui_theme.default_font
+	var width := font.get_string_size(title + suffix, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x
+	_track_size = Vector2(clampf(ceilf(width) + 66.0, 230.0, 620.0), 82 if mobile_ui else 56)
+	_position_tracker(get_viewport().get_visible_rect().size)
 
 
-func _make_load_bar() -> ProgressBar:
-	var pb := ProgressBar.new()
-	pb.min_value = 0.0
-	pb.max_value = 100.0
-	pb.show_percentage = false
-	pb.custom_minimum_size = Vector2(0, 5)
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(0.08, 0.12, 0.18, 0.62)
-	bg.set_corner_radius_all(3)
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = Color(0.24, 0.85, 0.56)
-	fill.set_corner_radius_all(3)
-	pb.add_theme_stylebox_override("background", bg)
-	pb.add_theme_stylebox_override("fill", fill)
-	return pb
+func _build_performance() -> void:
+	fps_pill = _button("", DARK)
+	fps_pill.tooltip_text = "性能详情"
+	fps_pill.pressed.connect(toggle_perf_panel)
+	add_child(fps_pill)
+	var row := HBoxContainer.new()
+	fps_pill.add_child(row)
+	_fill(row, 8)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 9)
+	fps_dot = ColorRect.new()
+	fps_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fps_dot.custom_minimum_size = Vector2(7, 7)
+	fps_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	fps_dot.color = MINT
+	row.add_child(fps_dot)
+	fps_pill_lbl = _label(row, "FPS", 17, PAPER)
+	perf_panel = _panel(DARK, 16, true)
+	add_child(perf_panel)
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 6)
+	perf_panel.add_child(stack)
+	perf_fps_lbl = _label(stack, "", 17, MINT)
+	perf_sparkline = FpsSparkline.new()
+	perf_sparkline.custom_minimum_size = Vector2(0, 40)
+	stack.add_child(perf_sparkline)
+	perf_gpu_lbl = _label(stack, "", 17, PAPER)
+	perf_gpu_bar = _make_load_bar()
+	stack.add_child(perf_gpu_bar)
+	perf_cpu_lbl = _label(stack, "", 17, PAPER)
+	perf_cpu_bar = _make_load_bar()
+	stack.add_child(perf_cpu_bar)
+	perf_mem_lbl = _label(stack, "", 17, PAPER)
+
+
+func _make_load_bar(tint: Color = MINT) -> ProgressBar:
+	var bar := ProgressBar.new()
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.show_percentage = false
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.custom_minimum_size = Vector2(0, 7)
+	bar.add_theme_stylebox_override("background", _paper_box(Color("ffffff35"), 4, 0))
+	bar.add_theme_stylebox_override("fill", _paper_box(tint, 4, 0))
+	return bar
 
 
 func toggle_perf_panel() -> bool:
 	perf_visible = not perf_visible
-	if perf_panel:
-		perf_panel.visible = perf_visible
+	_sync_display()
 	return perf_visible
 
 
@@ -541,64 +549,125 @@ func show_toast(msg: String) -> void:
 		return
 	toast_label.text = msg
 	toast_panel.visible = true
+	toast_panel.modulate.a = 1.0
 	toast_timer = 3.0
 
 
-func get_layout_descriptors(vp_sz: Vector2) -> Array:
+func _resize() -> void:
+	var vp := get_viewport().get_visible_rect().size
+	var win := Vector2(DisplayServer.window_get_size())
+	_safe_left = 28.0
+	_safe_right = 28.0
+	_safe_top = 24.0
+	_safe_bottom = 22.0
+	if OS.has_feature("mobile") and win.x > 0 and win.y > 0:
+		var safe := Rect2(DisplayServer.get_display_safe_area())
+		if safe.has_area():
+			_safe_left += safe.position.x * vp.x / win.x
+			_safe_right += maxf(0, win.x - safe.end.x) * vp.x / win.x
+			_safe_top += safe.position.y * vp.y / win.y
+			_safe_bottom += maxf(0, win.y - safe.end.y) * vp.y / win.y
+	crosshair.size = Vector2(4, 4)
+	crosshair.position = vp * 0.5 - crosshair.size * 0.5
+	vc_box.size = vc_box.get_combined_minimum_size()
+	vc_box.position = Vector2(vp.x - _safe_right - vc_box.size.x, _safe_top)
+	_photo_row.size = _photo_row.get_combined_minimum_size()
+	_photo_row.position = Vector2(vp.x - _safe_right - _photo_row.size.x, (vp.y - _photo_row.size.y) * 0.5)
+	quick_drawer.size = quick_drawer.get_combined_minimum_size()
+	quick_drawer.position = Vector2(vp.x - _safe_right - quick_drawer.size.x, (vp.y - quick_drawer.size.y) * 0.5)
+	toast_panel.size = Vector2(minf(740, vp.x * 0.39), 58)
+	toast_panel.position = Vector2((vp.x - toast_panel.size.x) * 0.5, _safe_top)
+	bot_bar.size = Vector2(550, 46)
+	bot_bar.position = Vector2((vp.x - bot_bar.size.x) * 0.5, vp.y - _safe_bottom - 50)
+	apply_custom_layout(_layout, vp)
+
+
+func get_layout_descriptors(_vp_sz: Vector2) -> Array:
+	var map_size := Vector2.ONE * (220.0 if mobile_ui else 194.0)
+	var fps_size := Vector2(196, 84 if mobile_ui else 52)
+	var top := Vector2(_safe_left, _safe_top)
 	return [
-		{"id": "radar", "label": "雷达小地图", "default_pos": radar.position + radar.size * 0.5, "default_size": radar.size},
-		{"id": "fps_pill", "label": "实时FPS胶囊", "default_pos": fps_pill.position + fps_pill.size * 0.5, "default_size": fps_pill.size},
+		{"id": "radar", "label": "校园地图", "default_pos": top + map_size * 0.5, "default_size": map_size},
+		{"id": "fps_pill", "label": "性能", "default_pos": top + Vector2(map_size.x + 16, 0) + fps_size * 0.5, "default_size": fps_size},
 	]
 
 
 func apply_custom_layout(layout: Dictionary, vp_sz: Vector2) -> void:
-	if layout.has("radar"):
-		var e: Dictionary = layout["radar"]
-		var sc: float = clampf(float(e.get("scale", 1.0)), 0.70, 1.50)
-		var base_sz: float = 166.0 if (OS.has_feature("android") or OS.get_name() == "Android") else 174.0
-		var sz := Vector2(base_sz, base_sz) * sc
-		var c := Vector2(float(e.get("nx", 0.08)) * vp_sz.x, float(e.get("ny", 0.12)) * vp_sz.y)
-		radar.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		radar.offset_left = clampf(c.x - sz.x * 0.5, 8.0, vp_sz.x - sz.x - 8.0)
-		radar.offset_top = clampf(c.y - sz.y * 0.5, 8.0, vp_sz.y - sz.y - 8.0)
-		radar.offset_right = radar.offset_left + sz.x
-		radar.offset_bottom = radar.offset_top + sz.y
-		radar.modulate.a = clampf(float(e.get("alpha", 0.95)), 0.25, 1.0)
-	if layout.has("fps_pill"):
-		var e2: Dictionary = layout["fps_pill"]
-		var sc2: float = clampf(float(e2.get("scale", 1.0)), 0.70, 1.60)
-		var sz2 := Vector2(228.0, 36.0) * sc2
-		var c2 := Vector2(float(e2.get("nx", 0.22)) * vp_sz.x, float(e2.get("ny", 0.05)) * vp_sz.y)
-		fps_pill.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		fps_pill.offset_left = clampf(c2.x - sz2.x * 0.5, 8.0, vp_sz.x - sz2.x - 8.0)
-		fps_pill.offset_top = clampf(c2.y - sz2.y * 0.5, 8.0, vp_sz.y - sz2.y - 8.0)
-		fps_pill.offset_right = fps_pill.offset_left + sz2.x
-		fps_pill.offset_bottom = fps_pill.offset_top + sz2.y
-		fps_pill.modulate.a = clampf(float(e2.get("alpha", 0.95)), 0.25, 1.0)
+	_layout = layout.duplicate(true)
+	var occupied := Rect2(vc_box.position, Vector2(vc_box.size.x, 212)).grow(10)
+	for desc in get_layout_descriptors(vp_sz):
+		var entry: Dictionary = layout.get(desc.id, {})
+		var scaling := clampf(float(entry.get("scale", 1.0)), 0.7, 1.8)
+		var sz: Vector2 = desc.default_size * scaling
+		var pos: Vector2 = desc.default_pos
+		var center := Vector2(float(entry.get("nx", pos.x / vp_sz.x)) * vp_sz.x, float(entry.get("ny", pos.y / vp_sz.y)) * vp_sz.y)
+		var target: Control = radar if desc.id == "radar" else fps_pill
+		target.size = sz
+		target.position = (center - sz * 0.5).clamp(Vector2(_safe_left, _safe_top), vp_sz - sz - Vector2(_safe_right, _safe_bottom))
+		if target.get_rect().intersects(occupied):
+			target.position.y = occupied.end.y
+		target.modulate.a = clampf(float(entry.get("alpha", 1.0)), 0.25, 1.0)
+		if target == fps_pill:
+			fps_pill_lbl.add_theme_font_size_override("font_size", maxi(13, roundi(17 * scaling)))
+			if target.get_rect().intersects(radar.get_rect().grow(10)):
+				target.position.x = radar.get_rect().end.x + 12 if radar.get_rect().end.x + 12 + sz.x < vp_sz.x - _safe_right else radar.position.x - sz.x - 12
+	_position_tracker(vp_sz)
+	perf_panel.size = Vector2(400, 220)
+	var below := fps_pill.get_rect().end.y + 12
+	if below + perf_panel.size.y > vp_sz.y - _safe_bottom:
+		below = fps_pill.position.y - perf_panel.size.y - 12
+	perf_panel.position = Vector2(clampf(fps_pill.position.x, _safe_left, vp_sz.x - _safe_right - perf_panel.size.x), below)
+
+
+func _position_tracker(vp: Vector2) -> void:
+	walk_button.size = _track_size
+	var x := minf(radar.position.x, vp.x - _safe_right - _track_size.x)
+	var y := radar.get_rect().end.y + 12
+	if y + _track_size.y > vp.y - _safe_bottom:
+		y = radar.position.y - _track_size.y - 12
+	walk_button.position = Vector2(x, y)
+	if fps_pill.get_rect().grow(8).intersects(walk_button.get_rect()):
+		fps_pill.position.y = radar.position.y
+
+
+func _set_prompt(text: String) -> void:
+	prompt_panel.visible = not text.is_empty() and text != _mission_summary and not _photo and not quick_open
+	if not prompt_panel.visible:
+		return
+	var body := text.trim_prefix("[交互]").trim_prefix("[E]").strip_edges()
+	if mobile_ui:
+		body = body.replace("或 [左键] ", "").replace(" · [Backspace] 球回球场", "").replace("[E]", "互动")
+	else:
+		body = body.replace("[E]", "[%s]" % _key)
+	var action := ("互动" if mobile_ui else _key) if text.begins_with("[") else ""
+	if prompt_label.text == body and _prompt_key.text == action:
+		return
+	_prompt_key.visible = not action.is_empty()
+	_prompt_key.text = action
+	prompt_label.text = body
+	var width := ui_theme.default_font.get_string_size(body + action, HORIZONTAL_ALIGNMENT_LEFT, -1, 23).x
+	prompt_panel.size = Vector2(clampf(ceilf(width) + 54, 140, 740), 64)
+	var vp := get_viewport().get_visible_rect().size
+	prompt_panel.position = Vector2((vp.x - prompt_panel.size.x) * 0.5, vp.y - _safe_bottom - 192)
 
 
 func update_hud(dt: float, _telemetry: String, prompt_text: String, player_pos: Vector3, yaw: float,
 		landmarks: Array, discovered_cnt: int, show_crosshair: bool, perf: Dictionary = {},
 		veh_pts: Array = [], has_m_target: bool = false, m_target: Vector3 = Vector3.ZERO, extra_markers: Array = []) -> void:
-	crosshair.visible = show_crosshair and not walk_button.visible
-
-	if prompt_text.is_empty():
-		prompt_panel.visible = false
-	else:
-		prompt_panel.visible = true
-		prompt_label.text = prompt_text
-
+	crosshair.visible = show_crosshair and not quick_open and not _photo
+	bot_bar.visible = not _photo and not quick_open and (aerial_label.visible or sub_label.visible)
+	_set_prompt(prompt_text)
 	if toast_timer > 0.0:
-		toast_timer -= dt
-		if toast_timer <= 0.0:
-			toast_panel.visible = false
-
+		toast_timer = maxf(0.0, toast_timer - dt)
+		toast_panel.modulate.a = minf(1.0, toast_timer * 5.0)
+		toast_panel.visible = toast_timer > 0.0
 	radar_accum += dt
-	if radar.visible and radar_accum >= 0.066:
-		radar_accum = 0.0
-		radar.update_state(player_pos, yaw, landmarks, discovered_cnt, veh_pts, has_m_target, m_target, extra_markers)
-
-	if not perf.is_empty():
+	if radar_accum < 0.066 or not radar.visible:
+		return
+	radar_accum = 0.0
+	radar.update_state(player_pos, yaw, landmarks, discovered_cnt, veh_pts, has_m_target, m_target, extra_markers)
+	_refresh_tracker()
+	if (fps_pill.visible or perf_visible) and not perf.is_empty():
 		var f_val: int = int(perf.get("fps", 60))
 		var g_ms: float = float(perf.get("gpu_ms", 0.0))
 		var c_ms: float = float(perf.get("cpu_ms", 0.0))
@@ -606,13 +675,13 @@ func update_hud(dt: float, _telemetry: String, prompt_text: String, player_pos: 
 		if ms_show < 0.2:
 			ms_show = 1000.0 / float(maxi(1, f_val))
 		var soc_s: String = str(perf.get("soc", "GPU"))
-		fps_pill_lbl.text = "%d FPS · %.0fms · %s" % [f_val, ms_show, soc_s]
+		fps_pill_lbl.text = "%d FPS  ·  %.0f ms" % [f_val, ms_show]
 		var dot_c := Color(0.24, 0.96, 0.58) if f_val >= 55 else (Color(1.0, 0.80, 0.24) if f_val >= 40 else Color(1.0, 0.34, 0.38))
 		fps_dot.color = dot_c
 
 		if perf_visible:
 			var f1_val: int = int(perf.get("fps_1pct", 60))
-			perf_fps_lbl.text = "FPS %d (1%%低 %d) · 渲染 %d%%" % [f_val, f1_val, int(perf.get("fsr_pct", 100))]
+			perf_fps_lbl.text = "%s   %d FPS   1%%低 %d   渲染 %d%%" % [soc_s, f_val, f1_val, int(perf.get("fsr_pct", 100))]
 			perf_fps_lbl.add_theme_color_override("font_color", dot_c)
 			var hist_raw: Variant = perf.get("history", PackedFloat32Array())
 			if hist_raw is PackedFloat32Array:
@@ -633,13 +702,8 @@ func update_hud(dt: float, _telemetry: String, prompt_text: String, player_pos: 
 func update_gta_status(rpg: GtaRpgSystem, _radio_name: String) -> void:
 	if not vc_box or rpg == null:
 		return
-	gta_cash_lbl.text = "$%06d  %s" % [rpg.cash, rpg.get_clock_str()]
-	var stars_s: String = ""
-	for i in range(5):
-		stars_s += "★" if i < rpg.wanted_stars else "☆"
-	gta_stars_lbl.text = stars_s
-	var blink_on: bool = fmod(Time.get_ticks_msec() * 0.005, 1.0) > 0.4
-	gta_stars_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.22) if (rpg.wanted_stars == 0 or blink_on) else Color(0.24, 0.64, 1.0))
+	gta_cash_lbl.text = "%s    ¥ %d" % [rpg.get_clock_str(), rpg.cash]
+	gta_stars_lbl.text = "警戒 %d/5" % rpg.wanted_stars if rpg.wanted_stars else ""
 	gta_hp_bar.value = rpg.health
 	gta_st_bar.value = rpg.stamina
 
@@ -686,57 +750,69 @@ class RadarMapControl extends Control:
 		vc_markers = ex
 		queue_redraw()
 
+	func _offset(point: Vector3, zoom: float) -> Vector2:
+		return Vector2(point.x - player_p.x, point.z - player_p.z) * zoom
+
 	func _draw() -> void:
-		var ctr := size * 0.5
-		var rad := minf(size.x, size.y) * 0.5 - 4.0
-		var map_scale := 0.36
-
-		draw_circle(ctr, rad, Color(0.04, 0.09, 0.14, 0.78))
-		draw_arc(ctr, rad, 0.0, TAU, 64, Color(0.32, 0.84, 1.0, 0.75), 2.5)
-
-		for r in rects:
-			var p0 := ctr + Vector2(r.position.x - player_p.x, r.position.y - player_p.z) * map_scale
-			var sz := r.size * map_scale
-			var center_rect := p0 + sz * 0.5
-			if center_rect.distance_to(ctr) < rad - 4.0:
-				draw_rect(Rect2(p0, sz), Color(0.58, 0.68, 0.76, 0.62), true)
-
-		for lm in lm_list:
-			var lp: Vector3 = lm["pos"]
-			var d := Vector2(lp.x - player_p.x, lp.z - player_p.z) * map_scale
-			if d.length() > rad - 7.0:
-				d = d.normalized() * (rad - 7.0)
-			var col := Color(1.0, 0.84, 0.28, 0.92) if bool(lm["found"]) else Color(0.75, 0.82, 0.88, 0.48)
-			draw_circle(ctr + d, 3.0, col)
-
-		for vp in veh_list:
-			var vpos: Vector3 = vp["pos"]
-			var vd := Vector2(vpos.x - player_p.x, vpos.z - player_p.z) * map_scale
-			if vd.length() <= rad - 6.0:
-				draw_rect(Rect2(ctr + vd - Vector2(3.0, 3.0), Vector2(6.0, 6.0)), Color(0.24, 0.92, 0.98, 0.92), true)
-
-		for xm in vc_markers:
-			var xp: Vector3 = xm["pos"]
-			var kd: String = str(xm["kind"])
-			var xd := Vector2(xp.x - player_p.x, xp.z - player_p.z) * map_scale
-			if xd.length() > rad - 7.0:
-				xd = xd.normalized() * (rad - 7.0)
-			var mc := Color(1.0, 0.34, 0.78) if kd == "spray" else (Color(1.0, 0.86, 0.20) if kd == "prop_owned" else Color(0.22, 0.96, 0.54))
-			draw_circle(ctr + xd, 4.4, mc)
-
-		if has_m:
-			var md := Vector2(m_pos.x - player_p.x, m_pos.z - player_p.z) * map_scale
-			if md.length() > rad - 6.0:
-				md = md.normalized() * (rad - 6.0)
-			draw_line(ctr, ctr + md, Color(0.92, 0.36, 0.98, 0.65), 2.0)
-			draw_circle(ctr + md, 5.2, Color(1.0, 0.55, 0.14, 0.95))
-
-		var fwd := Vector2(-sin(player_yaw), -cos(player_yaw))
-		var left := fwd.rotated(-0.48) * 24.0
-		var right := fwd.rotated(0.48) * 24.0
-		draw_colored_polygon(PackedVector2Array([ctr, ctr + left, ctr + right]), Color(0.32, 0.85, 1.0, 0.24))
-		draw_circle(ctr, 4.2, Color(0.25, 0.95, 0.65, 1.0))
-		draw_line(ctr, ctr + fwd * 12.0, Color(1, 1, 1, 0.95), 2.0)
-
+		var center := size * 0.5
+		var radius := minf(center.x, center.y) - 6.0
+		var zoom := radius / 138.0
 		var font := get_theme_default_font()
-		draw_string(font, Vector2(0.0, size.y - 7.0), "探索 %d/12" % disc_cnt, HORIZONTAL_ALIGNMENT_CENTER, size.x, 12, Color(0.95, 0.92, 0.74))
+		draw_circle(center + Vector2(0, 3), radius + 6.0, Color(INK, 0.32), true, -1, true)
+		draw_circle(center, radius + 4.0, PAPER, true, -1, true)
+		draw_circle(center, radius, Color("cee1d6"), true, -1, true)
+		# North stays up. Clip only footprints that straddle the paper map's rim.
+		var edge := PackedVector2Array()
+		for i in range(48):
+			edge.append(center + Vector2.from_angle(TAU * i / 48.0) * radius)
+		for r in rects:
+			var block := Rect2(center + (r.position - Vector2(player_p.x, player_p.z)) * zoom, r.size * zoom)
+			var delta := (block.get_center() - center).abs()
+			if (delta - block.size * 0.5).max(Vector2.ZERO).length() > radius:
+				continue
+			var fill := Color("91afa8")
+			if (delta + block.size * 0.5).length() <= radius:
+				draw_rect(block, fill)
+				draw_rect(block, Color("edf4e9"), false, 1.3)
+			else:
+				var polygon := PackedVector2Array([block.position, Vector2(block.end.x, block.position.y), block.end, Vector2(block.position.x, block.end.y)])
+				for part in Geometry2D.intersect_polygons(polygon, edge):
+					if part.size() >= 3:
+						draw_colored_polygon(part, fill)
+		for lm in lm_list:
+			var point := _offset(lm["pos"], zoom)
+			if point.length() < radius - 6:
+				draw_circle(center + point, 5.2, INK, true, -1, true)
+				draw_circle(center + point, 3.4, GOLD if lm["found"] else PAPER, true, -1, true)
+		for vehicle in veh_list:
+			var point := _offset(vehicle["pos"], zoom)
+			if point.length() < radius - 6:
+				draw_rect(Rect2(center + point - Vector2(4, 3), Vector2(8, 6)), Color("245883"))
+		for marker in vc_markers:
+			var point := _offset(marker["pos"], zoom)
+			if point.length() < radius - 6:
+				var tint := Color("aa506d") if marker["kind"] == "spray" else (Color("bb7423") if marker["kind"] == "prop_owned" else Color("107361"))
+				draw_circle(center + point, 4.0, tint, true, -1, true)
+		var north := center + Vector2(0, -radius + 10)
+		draw_circle(north, 12.0, INK, true, -1, true)
+		draw_string(font, north + Vector2(-12, 6), "N", HORIZONTAL_ALIGNMENT_CENTER, 24, 15, PAPER)
+		var badge := Vector2(100.0, 26.0)
+		var caption := center + Vector2(0, radius - 13)
+		draw_line(caption - Vector2(39, 0), caption + Vector2(39, 0), INK, badge.y)
+		for side in [-1, 1]:
+			draw_circle(caption + Vector2(side * 39, 0), 13, INK, true, -1, true)
+		draw_string(font, caption + Vector2(-50, 6), "地图 %d/%d" % [disc_cnt, lm_list.size()], HORIZONTAL_ALIGNMENT_CENTER, badge.x, 16, PAPER)
+		if has_m:
+			var target := center + _offset(m_pos, zoom).limit_length(radius - 9.0)
+			draw_dashed_line(center, target, INK, 3, 6)
+			var diamond := PackedVector2Array([target + Vector2.UP * 10, target + Vector2.RIGHT * 9, target + Vector2.DOWN * 10, target + Vector2.LEFT * 9])
+			draw_colored_polygon(diamond, GOLD)
+			diamond.append(diamond[0])
+			draw_polyline(diamond, INK, 2.4, true)
+		var forward := Vector2(-sin(player_yaw), -cos(player_yaw))
+		var right := forward.rotated(PI * 0.5)
+		var tail := center - forward * 9
+		var arrow := PackedVector2Array([center + forward * 14, tail + right * 10, center - forward * 5, tail - right * 10])
+		draw_colored_polygon(arrow, MINT)
+		arrow.append(arrow[0])
+		draw_polyline(arrow, INK, 2.6, true)

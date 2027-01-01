@@ -29,8 +29,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
 
-	var cjk_font := SystemFont.new()
-	cjk_font.font_names = PackedStringArray(["Microsoft YaHei UI", "Microsoft YaHei", "SimHei", "Noto Sans CJK SC"])
+	var cjk_font := preload("res://fonts/CampusUI.otf")
 	var t := Theme.new()
 	t.default_font = cjk_font
 	t.default_font_size = 15

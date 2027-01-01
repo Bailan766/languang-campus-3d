@@ -1,0 +1,87 @@
+name: Campus world · native environment review
+on:
+  push:
+    branches: [art/campus-journal]
+    paths: ['blender_build/**', '.github/workflows/campus-world.yml', 'tools/verify_world.gd']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  world:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      CAMPUS_TEST_BUILD: '0'
+      CAMPUS_GAMEPLAY_MEDIA: '1'
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      CAMPUS_SHOTS: ${{ github.workspace }}/shots
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            blender_build
+            lab/R2
+            walk-src
+            godot-campus
+            tools
+      - name: Install render tools
+        run: |
+          mkdir -p shots payload tex_work blender_out godot-campus/assets
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk python3-fonttools python3-pil python3-numpy xvfb xauth libgl1-mesa-dri
+          base=https://download.blender.org/release/Blender4.2
+          curl -fsSL --retry 3 "$base/blender-4.2.3-linux-x64.tar.xz" -o blender.tar.xz
+          curl -fsSL --retry 3 "$base/blender-4.2.3.sha256" | awk '/linux-x64.tar.xz$/ {print $1 "  blender.tar.xz"}' | sha256sum -c -
+          tar -xf blender.tar.xz
+          bin=Godot_v4.4.1-stable_linux.x86_64
+          for f in "$bin.zip" SHA512-SUMS.txt; do curl -fsSL --retry 3 "https://github.com/godotengine/godot/releases/download/4.4.1-stable/$f" -o "$f"; done
+          grep -F "$bin.zip" SHA512-SUMS.txt | sha512sum --check -
+          unzip -q "$bin.zip" "$bin"
+          install -m755 "$bin" "$RUNNER_TEMP/godot"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Verify existing public campus inputs
+        run: |
+          for pair in 'v2.0.0/languang-r2.glb' 'v2.1.0/walk-assets-v2.1.0.zip'; do
+            curl -fsSL --retry 3 "https://github.com/${GITHUB_REPOSITORY}/releases/download/$pair" -o "payload/${pair#*/}"
+          done
+          for file in payload/*; do
+            hash=$(jq -er --arg file "${file#*/}" '.[$file]' release-inputs.json)
+            echo "$hash  $file" | sha256sum --check -
+          done
+      - name: Build campus signage, PBR maps and lighting
+        run: |
+          /usr/bin/python3 blender_build/fetch_cc0_pbr.py tex_work
+          /usr/bin/python3 blender_build/gen_signs.py payload tex_work
+          ./blender-4.2.3-linux-x64/blender -b --factory-startup --disable-autoexec --python-exit-code 2 -P blender_build/build_campus_hq.py -- payload . tex_work blender_out 2>&1 | tee bake.log
+          for f in campus_hq.glb campus_tree_hq.glb cycles_baked_classroom101.png cycles_baked_lobby.png; do test -s "blender_out/$f"; done
+          grep -E 'Baked|bake fallback|bake skipped|Exported campus' bake.log > shots/bake-summary.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: campus-environment-${{ github.run_id }}
+          path: blender_out/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Import campus and render in the game engine
+        shell: bash
+        run: |
+          export XDG_DATA_HOME="$RUNNER_TEMP/scene-save"
+          cp blender_out/{campus_hq.glb,campus_tree_hq.glb,interior_room_atlas.png,detail_noise.png,sky_*_2k.jpg} godot-campus/assets/
+          cp lab/R2/{layout,registration}.json walk-src/r2-trees-data.json godot-campus/data/
+          cp lab/R2/航拍相机.json godot-campus/data/aerial_tracks.json
+          cp tools/verify_world.gd godot-campus/
+          /usr/bin/python3 - <<'PY'
+          from fontTools.ttLib import TTFont
+          TTFont('/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc',fontNumber=2).save('godot-campus/fonts/CampusUI.otf')
+          PY
+          godot --headless --path godot-campus --import > import.log 2>&1 || { tail -50 import.log; exit 1; }
+          if grep -E 'SCRIPT ERROR|SHADER ERROR|Parse Error|Failed to load script' import.log; then exit 1; fi
+          timeout 600 xvfb-run -a -s '-screen 0 1600x900x24' godot --path godot-campus --display-driver x11 --audio-driver Dummy --rendering-method gl_compatibility --windowed --resolution 1280x720 --fixed-fps 30 --script res://verify_world.gd 2>&1 | tee shots/world.log
+          if grep -E 'SCRIPT ERROR|SHADER ERROR|Parse Error|Failed to load script|^ERROR:' shots/world.log; then exit 1; fi
+          test -s shots/06-gate.webp
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: campus-views-${{ github.run_id }}
+          path: shots/
+          retention-days: 7

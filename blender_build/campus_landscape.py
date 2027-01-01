@@ -9,7 +9,6 @@ import random
 
 def generate_atlases(folder):
     from PIL import Image, ImageDraw, ImageFilter
-    import numpy as np
     rng = random.Random(8210)
     atlas = Image.new('RGBA', (1024, 1024), (58, 82, 42, 0))
     draw = ImageDraw.Draw(atlas)
@@ -80,8 +79,8 @@ def generate_atlases(folder):
             draw.ellipse((x-r*.8,y-r*.8,x+.66*r,y+.15*r),fill=shade((250,249,234),rng.uniform(.84,1.0)))
     crown.filter(ImageFilter.GaussianBlur(.58)).save(folder/'canopy.png')
 
-    # 1024x1024 high-contrast distant residential/urban tower facade (8x8 bays):
-    # crisp recessed frames, dark glazing with curtain/reflection variation, balcony shadow & AC grilles.
+    # Keep the shader's 8x8 room grid. Broad paired windows, solid piers and
+    # slab edges survive mipmapping; evening lights come from the shader.
     facade = Image.new('RGB', (1024, 1024))
     draw = ImageDraw.Draw(facade)
     for i in range(8):
@@ -89,76 +88,30 @@ def generate_atlases(folder):
             def box(a, b, c, d, rgb):
                 draw.rectangle((i*128+a, j*128+b, i*128+c, j*128+d), fill=rgb)
 
-            base_wall = (182, 168, 154) if i % 4 not in (2, 3) else ((150, 156, 164) if i % 4 == 3 else (138, 120, 108))
-            wall = shade(base_wall, rng.uniform(.93, 1.04))
+            # Bays 0–1 form the recessed gallery in the nearer rows. The
+            # asymmetric pier widths also join bays 6–7 into a longer ribbon.
+            left, right = ((8, 2), (2, 8), (21, 21), (21, 21),
+                           (36, 36), (19, 19), (14, 3), (3, 14))[i]
+            wall = (173, 165, 154) if i != 4 else (157, 151, 144)
+            wall = shade(wall, rng.uniform(.97, 1.03))
             box(0, 0, 127, 127, wall)
-            # Crisp floor-slab belt course + under-ledge shadow
-            box(0, 0, 127, 3, shade(wall, 1.12))
-            box(0, 4, 127, 8, shade(wall, .66))
-            box(0, 0, 3, 127, shade(wall, .78))
-            box(125, 0, 127, 127, shade(wall, .86))
-
-            balcony = i in (0, 3, 4, 7)
-            a = 7 if balcony else 20
-            end = 112 if balcony else 86
-            # Outer recessed reveal shadow + bright window frame trim
-            box(a - 4, 14, 131 - a, end + 4, (44, 46, 52))
-            box(a, 18, 127 - a, end, (186, 184, 176))
-            # Balcony/window top soffit overhang shadow
-            box(a, 18, 127 - a, 24, (36, 38, 44))
-
-            count = 4 if balcony else 3
-            for n in range(count):
-                u = a + 3 + int(n * (128 - 2 * a) / count)
-                v = a - 3 + int((n + 1) * (128 - 2 * a) / count)
-                # Deep dark reflective panes with occasional warm/cool interior lights & sky sheen
-                roll = rng.random()
-                if roll < 0.16:
-                    glass = shade((196, 164, 114), rng.uniform(.78, 1.08))  # Subtle warm lit room
-                elif roll < 0.34:
-                    glass = shade((76, 98, 124), rng.uniform(.85, 1.18))   # Sky reflection tint
-                else:
-                    glass = shade((28, 40, 56), rng.uniform(.72, 1.18))    # Deep crisp dark glass
-                box(u, 22, v, end - 2, glass)
-                # Diagonal sky sheen across pane
-                if roll >= 0.16:
-                    draw.line([(i*128 + u + 2, j*128 + 25), (i*128 + v - 2, j*128 + 52)],
-                              fill=shade(glass, 1.48), width=2)
-                # Interior curtains / blinds variation
-                if rng.random() < 0.52:
-                    curt_c = shade((196, 190, 178) if rng.random() < 0.6 else (132, 144, 158), rng.uniform(.78, 1.05))
-                    if rng.random() < 0.5:
-                        box(u, 22, v, rng.randint(42, end - 8), curt_c)
-                    else:
-                        cw = max(3, (v - u) // 3)
-                        box(u, 22, u + cw, end - 2, curt_c)
-
-            # Horizontal transom bar & crisp mullion divider
-            box(a, 40, 127 - a, 43, (172, 174, 170))
-            box(a, 43, 127 - a, 45, (38, 42, 48))
-
-            if balcony:
-                # Deep balcony floor recess + railing shadow + crisp guardrail bars
-                box(4, 78, 124, 112, (58, 60, 66))
-                box(4, 84, 124, 88, (36, 38, 42))
-                box(3, 86, 125, 90, (178, 180, 176))
-                for k in range(6, 124, 9):
-                    box(k + 2, 90, k + 4, 112, (32, 34, 38))   # Cast bar shadow
-                    box(k, 90, k + 2, 112, (72, 76, 82))       # Metal baluster
-                box(0, 112, 127, 123, shade(wall, 1.16))
-                box(0, 123, 127, 127, shade(wall, .46))
-            else:
-                # Window sill shadow + louvered AC condenser alcove
-                box(a - 2, end + 1, 129 - a, end + 5, shade(wall, .54))
-                if rng.random() < 0.78:
-                    box(56, 92, 108, 121, (48, 52, 58))
-                    box(60, 94, 104, 116, (186, 188, 184))
-                    box(64, 97, 86, 113, (42, 46, 52))
-                    for lx in range(67, 85, 4):
-                        box(lx, 98, lx + 1, 112, (98, 104, 110))
-    data = np.asarray(facade).astype(np.float32)
-    data += np.random.default_rng(82).normal(0, 2.8, (1024, 1024, 1))
-    Image.fromarray(data.clip(0, 255).astype('uint8')).save(folder/'residential.png')
+            box(0, 0, 127, 5, shade(wall, 1.12))
+            box(0, 6, 127, 10, shade(wall, .79))
+            x0, x1 = left, 127-right
+            sill = 100 if i < 2 else 87
+            box(x0, 18, x1, sill, (65, 66, 68))
+            box(x0+3, 25, x1-3, sill-3, (159, 161, 158))
+            panes = 3 if i in (0, 1, 6, 7) else 2
+            for k in range(panes):
+                u = x0 + 4 + (x1-x0-4)*k//panes
+                v = x0 + (x1-x0-4)*(k+1)//panes
+                glass = shade((75, 91, 107), rng.uniform(.84, 1.16))
+                box(u, 27, v, sill-5, glass)
+                if rng.random() < .32:
+                    box(u, 27, v, rng.randint(42, sill-9), (140, 142, 139))
+            box(x0, sill+1, x1, sill+5, shade(wall, 1.14))
+            box(x0, sill+6, x1, sill+10, shade(wall, .72))
+    facade.save(folder/'residential.png')
 
 
 class _Surface:
@@ -247,54 +200,157 @@ def _planting(collection, convert, material):
             foliage.link(f'Campus_Garden_{pz}_{start}', collection, material)
 
 
+def _district_building(walls, caps, point, bays, depth, floors, row, finishes):
+    """One existing plot, local +Y away from campus. No stacked wall skins."""
+    (tint, phase), (roof_tint, shape), (core_tint, detail) = finishes
+    bay, storey, base = 3.6, 3.07, -1.0
+    width = bay*bays
+    # Reduce the foot-to-eaves contrast with distance, leaving actual haze
+    # and time-of-day colour to Godot. No sky colour baked into the walls.
+    foot = (.59, .71, .82)[row]
+
+    def shade(rgb, gain):
+        return tuple(c*gain for c in rgb)
+
+    def solid(points, color):
+        caps.quad([point(*p) for p in points], (0, 0, 1, 1), color, color)
+
+    def strip(p, q, z0, z1, color):
+        solid(((*p, z0), (*q, z0), (*q, z1), (*p, z1)), color)
+
+    def panel(p, q, levels, count, start, gain=1.):
+        z = base + levels*storey
+        color = shade(tint, gain)
+        walls.quad((point(*p, base), point(*q, base), point(*q, z), point(*p, z)),
+                   (start/8, 0, (start+count)/8, levels/8), shade(color, foot), color)
+
+    # A shallow hipped roof on some lower blocks, otherwise a set-back end
+    # wing or a single slab. Only the nearer rows need a deep gallery reveal.
+    hip = floors <= 7 and shape[0] == 0
+    split = not hip and (row == 0 or shape[1] != 0)
+    wing = min(bays//2, 2 + shape[2]//2) if split else 0
+    left_wing = shape[3] < 2
+    setback = 1.25 + .38*detail[0]
+    drop = min(floors-2, 1 + detail[1]//2)
+    fascia = (.52, .40, 0.)[row]
+    main_l, main_r = (wing, bays) if left_wing else (0, bays-wing)
+    sections = [(main_l, main_r, 0., floors)]
+    if split:
+        lo, hi = (0, wing) if left_wing else (bays-wing, bays)
+        sections.append((lo, hi, setback, floors-drop))
+
+    top = base + floors*storey + fascia
+    for lo, hi, front, levels in sections:
+        x0, x1 = lo*bay, hi*bay
+        z = base + levels*storey
+        deck = z + fascia
+        a, b, c, d = (x0, front), (x1, front), (x1, depth), (x0, depth)
+        if front == 0 and hi-lo >= 4 and row < 2:
+            # Replace two bays, not an overlay. The soffit faces downwards.
+            n = (hi-lo-2)//2
+            u, v = x0+n*bay, x0+(n+2)*bay
+            recess = 1.05 if row == 0 else .82
+            panel(a, (u, 0), levels, n, -n)
+            panel((u, recess), (v, recess), levels, 2, 0, .79)
+            panel((v, 0), b, levels, hi-lo-n-2, 2)
+            reveal = shade(tint, .54)
+            strip((u, 0), (u, recess), base, z, reveal)
+            strip((v, recess), (v, 0), base, z, reveal)
+            solid(((u, 0, z), (u, recess, z), (v, recess, z), (v, 0, z)), reveal)
+        else:
+            panel(a, b, levels, hi-lo, phase[0]+lo)
+        panel(c, d, levels, hi-lo, phase[2]+bays-hi)
+        edges = [(a, b), (c, d)]
+        if hi == bays:
+            panel(b, c, levels, round((depth-front)/bay), phase[1])
+            edges.append((b, c))
+        if lo == 0:
+            panel(d, a, levels, round((depth-front)/bay), phase[3])
+            edges.append((d, a))
+        if fascia:
+            for p, q in edges:
+                strip(p, q, z, deck, roof_tint)
+        perimeter = [(x, y, deck) for x, y in (a, b, c, d)]
+        if hip:
+            # Narrow flat ridge keeps the four pitches planar and all-quad.
+            inset = depth*.36
+            ridge = [(x, y, deck+depth*.15) for x, y in
+                     ((inset, depth*.46), (width-inset, depth*.46),
+                      (width-inset, depth*.54), (inset, depth*.54))]
+            tile = (.63, .39, .34) if detail[2] < 2 else (.44, .48, .54)
+            for i in range(4):
+                solid((perimeter[i-1], perimeter[i], ridge[i], ridge[i-1]), tile)
+            solid(ridge, tile)
+        else:
+            solid(perimeter, shade(roof_tint, .64))
+
+    if split:
+        # Only the exposed L of the party wall: front return and upper step.
+        x = (main_l if left_wing else main_r)*bay
+        p, q, r = (x, 0), (x, setback), (x, depth)
+        if left_wing:
+            strip(q, p, base, top, shade(tint, .68))
+            strip(r, q, top-drop*storey, top, tint)
+        else:
+            strip(p, q, base, top, shade(tint, .68))
+            strip(q, r, top-drop*storey, top, tint)
+
+    if not hip and (row < 2 or not split):
+        # One offset stair head instead of a repeated pair of roof boxes.
+        u = (main_l + (main_r-main_l)*(.35 if detail[2] < 2 else .65))*bay
+        v = depth*.57
+        w = min(3.4, (main_r-main_l)*bay*.23)
+        head = [(u-w, v-2.2), (u+w, v-2.2), (u+w, v+2.2), (u-w, v+2.2)]
+        crown = top + 1.9 + .28*detail[3]
+        for p, q in zip(head, head[1:]+head[:1]):
+            strip(p, q, top, crown, core_tint)
+        solid([(*p, crown) for p in head], shade(core_tint, .65))
+
+
 def _district(collection, wall, roof):
-    # Setbacks are outside the playable and fly-camera bounds. The dense north
-    # side follows the aerial reference, other elevations are illustrative.
+    # R2 X is illustrative, not a surveyed set of blocks. Preserve the exact
+    # e990063 lot sequence (including the three original finish/UV draws).
     rng = random.Random(8256)
+    palette = ((.98, .94, .89), (.80, .88, 1.), (.97, .83, .74), (.88, .91, .94))
+
+    def finish():
+        gain = rng.uniform(.68, .98)
+        color = tuple(gain*c for c in rng.choice(palette))
+        return color, tuple(rng.randrange(4) for _ in range(4))
+
+    # North, west, south, east. Keep the denser northern backdrop and the
+    # lower southern view; leave gaps in the skyline for the mountain ridges.
+    ranges = (((4, 7), (7, 12), (9, 17)),
+              ((3, 6), (5, 9), (6, 12)),
+              ((3, 5), (4, 7), (5, 9)),
+              ((4, 7), (6, 10), (7, 14)))
     for side, offset in enumerate((327, 390, 362, 397)):
         blocks, caps = _Surface(), _Surface()
         ca, sa = round(math.cos(side*math.pi/2)), round(math.sin(side*math.pi/2))
-
-        def building(cx, cy, bays, floors, depth, base=-1, mechanical=False):
-            height, width = (3.07*floors, 3.6*bays)
-            dark = rng.uniform(.62, .96)
-            palette = (
-                (.98, .94, .89),   # Warm cream limestone
-                (.80, .88, 1.00),  # Cool blue-slate concrete
-                (.97, .83, .74),   # Warm terracotta / peach
-                (.88, .91, .94),   # Crisp cool architectural grey
-            )
-            tint = tuple(dark*c for c in rng.choice(palette))
-            points = []
-            for x, y in ((-1,-1), (1,-1), (1,1), (-1,1)):
-                u, v = cx+x*width/2, cy+y*depth/2
-                points.append((u*ca-v*sa, v*ca+u*sa))
-            for j, p in enumerate(points):
-                q = points[(j+1)%4]
-                n = bays if j%2 == 0 else round(depth/3.6)
-                u = rng.randrange(4)*.25
-                surface = caps if mechanical else blocks
-                surface.quad(((*p,base), (*q,base), (*q,base+height), (*p,base+height)),
-                             (u, 0, u+n/8, floors/8), tuple(c*.54 for c in tint), tint)
-            caps.quad([(*p, base+height) for p in points], (0,0,1,1), tint, tint)
-            if not mechanical:
-                building(cx+width*.15, cy, 2, 1, 5.6, base+height, True)
-                building(cx-width*.25, cy, 1, .64, 4.2, base+height, True)
-
         for row in range(3):
             edge = -offset-row*79+20
             while edge < offset+row*79-22:
                 bays = rng.randint(6, 14) if row == 0 else rng.randint(5, 11)
+                # Remap the old height distribution without moving the next lot.
                 if row == 0:
-                    floors = rng.randint(4, 10)
+                    rank = (rng.randint(4, 10)-4)/6
                 elif row == 1:
-                    floors = rng.randint(9, 24)
+                    rank = (rng.randint(9, 24)-9)/15
                 else:
-                    floors = rng.randint(14, 34) if rng.random() > 0.25 else rng.randint(32, 44)
-                if side == 2:
-                    floors = max(4, int(floors*.57))
+                    old = rng.randint(14, 34) if rng.random() > .25 else rng.randint(32, 44)
+                    rank = (old-14)/30
+                low, high = ranges[side][row]
+                floors = low + round(rank*(high-low))
                 depth = rng.uniform(13, 21)
-                building(edge+bays*1.8, offset+row*79+rng.uniform(-14, 14), bays, floors, depth)
+                front = offset+row*79+rng.uniform(-14, 14)-depth/2
+
+                def point(x, y, z, edge=edge, front=front, ca=ca, sa=sa):
+                    # Existing setbacks are already Blender metres, +Z up.
+                    u, v = edge+x, front+y
+                    return (u*ca-v*sa, v*ca+u*sa, z)
+
+                _district_building(blocks, caps, point, bays, depth, floors, row,
+                                   (finish(), finish(), finish()))
                 edge += bays*3.6+rng.uniform(12, 38)
         blocks.link('District_Walls_%d' % side, collection, wall)
         caps.link('District_Roofs_%d' % side, collection, roof)
@@ -339,7 +395,7 @@ def add_landscape(collection, convert, folder, load_img, make_mat):
     from campus_foliage import _material
     planting = _material('Mat_Botanical', (.1,.2,.05), load_img(folder/'botanical.png'), leaves=True)
     wall = _material('Mat_Residential', (.42,.39,.34), load_img(folder/'residential.png'))
-    roof = make_mat('Mat_ResidentialRoof', (.21,.195,.17), .85)
+    roof = make_mat('Mat_ResidentialRoof', (.34, .325, .30), .85)
     mountain = make_mat('Mat_Mountain', (.72, .80, .92), .92, double_sided=True)
     _planting(collection, convert, planting)
     _district(collection, wall, roof)

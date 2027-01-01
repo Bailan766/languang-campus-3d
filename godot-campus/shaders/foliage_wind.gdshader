@@ -13,7 +13,7 @@ uniform bool alpha_cutout = false;
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic;
 uniform vec4 albedo_tint : source_color = vec4(1.0);
 uniform float roughness_val : hint_range(0.05, 1.0) = 0.74;
-uniform float sway_amp : hint_range(0.0, 0.4) = 0.08;
+uniform float sway_amp : hint_range(0.0, 0.4) = 0.032;
 uniform bool is_foliage = true;
 uniform bool is_wood = false;
 uniform sampler2D grain_tex : filter_linear_mipmap, repeat_enable;
@@ -28,10 +28,10 @@ varying float v_fold;
 void vertex() {
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world = w;
-	v_wnorm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	v_wnorm = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	season = INSTANCE_CUSTOM.xy;
 	v_fold = 0.0;
-	float t = TIME * 1.85;
+	float t = TIME * 1.12;
 	float w_str = max(0.0, campus_wind);
 	if (is_flag) {
 		float wave = sin(UV.x * 8.0 - TIME * 5.2) * 0.14 + sin(UV.x * 15.0 - TIME * 7.8) * 0.05;
@@ -44,20 +44,19 @@ void vertex() {
 		float flutter = sin(w.x * 1.7 + w.z * 1.3 + TIME * 4.2) * 0.045;
 		VERTEX.z += flutter * w_str;
 		VERTEX.x += flutter * 0.4 * w_str;
-	} else if (is_foliage) {
-		float height_w = smoothstep(0.18, 0.92, VERTEX.y);
-		float gx = sin(t + w.x * 0.45 + w.z * 0.35) + 0.45 * sin(t * 2.3 + VERTEX.y * 5.0);
-		float gz = cos(t * 0.9 + w.z * 0.48 - w.x * 0.25);
-		VERTEX.x += gx * sway_amp * height_w * w_str * 0.35;
-		VERTEX.z += gz * sway_amp * height_w * w_str * 0.30;
+	} else {
+		// All three normalized tree parts share the same low-frequency bend.
+		// Use the instance origin for phase so branch joints stay together.
+		float phase = t + dot(MODEL_MATRIX[3].xz, vec2(0.37, 0.29));
+		float bend = smoothstep(0.28, 1.0, VERTEX.y) * min(w_str, 1.5);
+		VERTEX.xz += vec2(sin(phase), 0.55 * cos(phase * 0.83)) * (0.0032 * bend);
+		if (is_foliage) {
+			// glTF V runs down the atlas. Pin the stem of either tile row.
+			float tip = 1.0 - smoothstep(0.02, 0.93, fract(UV.y * 2.0));
+			float flutter = sin(t * 2.6 + dot(w, vec3(1.8, 1.2, 1.6)));
+			VERTEX.xz += vec2(1.0, 0.48) * (flutter * tip * sway_amp * 0.077 * min(w_str, 1.5));
+		}
 	}
-}
-
-// Mirror the interior of the scanned bark island. The surrounding atlas
-// padding is stretched to the outermost texel and must never be projected.
-vec3 sample_bark(vec2 coord) {
-	vec2 tile = 1.0 - abs(fract(coord * 0.5) * 2.0 - 1.0);
-	return texture(albedo_tex, vec2(0.064, 0.47) + tile * vec2(0.102, 0.398)).rgb;
 }
 
 void fragment() {
@@ -109,48 +108,35 @@ void fragment() {
 		float translucency = clamp(sun_through * 0.72 + looking_up * 0.34 + rim * 0.18, 0.0, 1.10);
 
 		if (campus_autumn > 0.01) {
-			float h_var = fract(sin(dot(floor(v_world.xz * 0.25), vec2(12.9898, 78.233))) * 43758.5453);
-			vec3 gold_leaf = mix(vec3(0.94, 0.66, 0.12), vec3(0.80, 0.24, 0.06), season.y * 0.70 + h_var * 0.30);
-			float lum = dot(col, vec3(0.299, 0.587, 0.114));
-			col = mix(col, gold_leaf * (0.28 + lum * 1.56), campus_autumn * step(0.5, season.x) * (0.80 + 0.18 * season.y));
+			// Follow the sprig tint rather than imposing square patches on the crown.
+			float h_var = smoothstep(0.47, 0.92, COLOR.g);
+			vec3 gold_leaf = mix(vec3(0.77, 0.405, 0.136), vec3(1.0, 0.765, 0.425), season.y * 0.45 + h_var * 0.55);
+			// Preserve the dark veins and twig silhouette within each spray.
+			float leaf_mask = smoothstep(0.018, 0.068, luma);
+			col = mix(col, gold_leaf * (0.28 + luma * 1.66), campus_autumn * step(0.5, season.x) * leaf_mask * 0.96);
 		}
 
-		vec3 sss_hue = mix(vec3(0.38, 0.54, 0.22), vec3(0.94, 0.58, 0.16), campus_autumn * step(0.5, season.x));
+		vec3 sss_hue = mix(vec3(0.38, 0.54, 0.22), vec3(0.99, 0.72, 0.36), campus_autumn * step(0.5, season.x));
 		sss_hue = mix(sss_hue, vec3(0.94, 0.62, 0.42), dusk * 0.65);
 		sss_hue = mix(sss_hue, vec3(0.98, 0.96, 0.94), petal * 0.85);
 		emissive_sss = sss_hue * translucency * (0.07 + 0.07 * sunlit + 0.10 * petal);
 		BACKLIGHT = mix(col * vec3(0.54, 0.64, 0.32), sss_hue * 0.62, 0.45) + vec3(0.02, 0.03, 0.01);
 	} else if (is_wood) {
-		// Deep-relief bark ridges/furrows & warm sun / cool shadow temperature separation (Ref #3)
-		vec2 grain_uv = vec2(v_world.x * 1.4 + v_world.z * 1.9, v_world.y * 0.24);
+		// Stem-following grain, including the painted base. The shared noise
+		// texture averages 0.90. UV wraps once around each swept wood ring.
+		vec2 grain_uv = UV * vec2(1.0, 0.12);
 		float grain = texture(grain_tex, grain_uv).r;
-		vec2 ridge_uv = grain_uv * vec2(3.6, 1.4);
-		float bark_h0 = texture(grain_tex, ridge_uv).r;
-		float bark_hx = texture(grain_tex, ridge_uv + vec2(0.035, 0.0)).r;
-		float bark_hy = texture(grain_tex, ridge_uv + vec2(0.0, 0.035)).r;
-		float pore = texture(grain_tex, grain_uv * vec2(8.8, 3.6)).r;
-
-		if (has_albedo) {
-			vec3 n = abs(wnorm);
-			vec3 weights = n * n * n * n;
-			weights /= max(dot(weights, vec3(1.0)), 0.001);
-			vec3 q = v_world * vec3(1.9, 0.52, 1.9);
-			q.xz += vec2(2.65, 3.8) * (grain - 0.90);
-			vec3 bark = sample_bark(q.zy) * weights.x + sample_bark(q.xy) * weights.z;
-			bark += sample_bark(q.xz) * weights.y;
-			col = mix(col, bark * vec3(1.02, 0.90, 0.76), 0.86);
-		}
-
-		// World-space bump perturbation along trunk circumference and vertical fissures
+		vec2 ridge_uv = grain_uv * vec2(3.0, 1.9);
+		ridge_uv.x += (grain - 0.90) * 0.22;
+		float ridge = texture(grain_tex, ridge_uv).r;
+		float neighbor = texture(grain_tex, ridge_uv + vec2(0.009, 0.0)).r;
+		float relief = mix(1.0, 0.42, smoothstep(0.22, 0.36, col.r));
 		vec3 up_ref = abs(wnorm.y) > 0.92 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
 		vec3 horiz_t = normalize(cross(up_ref, wnorm));
-		vec3 vert_b = normalize(cross(wnorm, horiz_t));
-		vec3 bumped_wnorm = normalize(wnorm + horiz_t * ((bark_h0 - bark_hx) * 4.8) + vert_b * ((bark_h0 - bark_hy) * 2.2));
+		vec3 bumped_wnorm = normalize(wnorm + horiz_t * ((ridge - neighbor) * 4.5 * relief));
 		NORMAL = normalize((VIEW_MATRIX * vec4(bumped_wnorm, 0.0)).xyz);
-
-		// Deep furrow crevice darkening & ridge contrast
-		float furrow = smoothstep(0.78, 0.98, bark_h0 * 0.60 + pore * 0.40);
-		col *= mix(0.56, 1.18, furrow) * (0.74 + 0.42 * grain) * mix(0.60, 1.04, smoothstep(0.0, 0.90, v_world.y));
+		float furrow = smoothstep(0.82, 0.97, ridge * 0.68 + grain * 0.32);
+		col *= mix(1.0, 0.61 + 0.68 * furrow, relief) * mix(0.65, 1.0, smoothstep(0.0, 0.42, v_world.y));
 
 		// Warm sunlit bark ridges vs cool sky-lit shadow crevices
 		float sun_face = clamp(dot(bumped_wnorm, sun_d) * 0.5 + 0.5, 0.0, 1.0);

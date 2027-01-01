@@ -98,15 +98,14 @@ var sfx_spray_player: AudioStreamPlayer
 var sfx_cash_player: AudioStreamPlayer
 var ground_callable: Callable
 var px_callable: Callable
-var banner_font: SystemFont
+var banner_font: Font
 
 
 func setup_vice_city(px_to_world: Callable, ground_fn: Callable) -> void:
 	px_callable = px_to_world
 	ground_callable = ground_fn
 
-	banner_font = SystemFont.new()
-	banner_font.font_names = PackedStringArray(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "sans-serif"])
+	banner_font = preload("res://fonts/CampusUI.otf")
 
 	_setup_audio()
 	_setup_banner_overlay()
@@ -859,7 +858,7 @@ func get_radar_markers() -> Array:
 	return out
 
 
-func save_v6_state() -> void:
+func save_v6_state() -> bool:
 	var owned_ids: Array = []
 	for pr in properties:
 		if bool(pr["owned"]):
@@ -873,6 +872,9 @@ func save_v6_state() -> void:
 	var fa := FileAccess.open(SAVE_V6_PATH, FileAccess.WRITE)
 	if fa:
 		fa.store_string(JSON.stringify(data))
+		fa.flush()
+		return fa.get_error() == OK
+	return false
 
 
 func load_v6_state() -> void:

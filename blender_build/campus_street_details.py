@@ -213,6 +213,33 @@ def _stone_sets(batch, granite, base):
                 batch.box(base, leg, side*0.84, 0.193, 0.16, 0.29, 0.386)
 
 
+def _after_class(batch, ink, red, paper, steel, green):
+    # Leave the two quiet tables bare. Study materials sit on the measured stone
+    # surface at the two occupied benches, clear of the seated elbows.
+    for (x, z), yaw, side in zip(STONE_SETS[2:], (8, -14), (1, -1)):
+        batch.at(x, z, PLAZA_Y + .7875, yaw)
+        batch.box(ink, -.18, 0, .002, .338, .225, .004, .006)
+        for edge in (-1, 1):
+            batch.box(paper, -.18 + edge*.082, 0, .009, .159, .217, .012, .004)
+            for i in range(7):
+                batch.box(steel, -.18 + edge*.082, .07 - i*.019, .0155, .12, .001, .001)
+        batch.tube(red,[(-.18,-.108,.017),(-.18,-.02,.019),(-.18,.102,.017)],.002)
+        batch.tube(ink,[(.042,.08,.793-.7875),(.134,-.053,.0055)],.0055,8)
+        batch.at(x, z, PLAZA_Y + .7875, -yaw*.38)
+        for j in range(1 if side < 0 else 3):
+            batch.box((red,ink,green)[j],.355+.007*j,.05-.01*j,.013+.026*j,.175,.228,.026,.006)
+            batch.box(paper,.359+.007*j,.05-.01*j,.013+.026*j,.171,.229,.019,.003)
+        batch.at(x, z, PLAZA_Y + .7875)
+        for low, high, radius, mat in [(0,.17,.037,green),(.17,.184,.032,steel),(.184,.215,.035,ink)]:
+            batch.tube(mat,[(.54,side*.17,low),(.54,side*.17,high)],radius,12)
+    # A pair of paddles left at opposite ends of just one table.
+    for sign in (-1,1):
+        batch.at(*TABLES[8], COURT_Y + .761)
+        cx,cy=.32*sign,sign*1.02
+        batch.tube(ink,[(cx,cy,.009),(cx+.072*sign,cy+.164*sign,.009)],.009,8)
+        batch.tube(red if sign == 1 else ink,[(cx,cy,0),(cx,cy,.018)],.078,16)
+
+
 def _stations(batch, steel, dark, green, base):
     for x, z in WATER_STATIONS:
         # The two outer kiosks are on the verge beside the paved plaza.
@@ -322,6 +349,7 @@ def add_street_details(detail_col, px_to_blender_m, make_simple_mat, make_textur
     props = _Batch(px_to_blender_m)
     _table_tennis(props, blue, red, white)
     _stone_sets(props, stone, base)
+    _after_class(props, dark, red, white, steel, green)
     _stations(props, steel, dark, green, base)
     _notices(props, steel, green, dark, make_textured_plane, signs, detail_col)
     props.link('Campus_StreetDetails', detail_col)

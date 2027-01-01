@@ -7,6 +7,7 @@ class_name CampusInteractions
 ## - South Basketball Court pickup & parabolic shooting mini-game
 ## - 12-landmark Campus Discovery Tracker (auto-unlock + E check-in)
 
+signal landmark_found(id: String)
 signal discovery_updated(count: int, total: int, unlocked_name: String)
 
 var audio: AudioManager
@@ -53,6 +54,7 @@ func setup(campus_root: Node, spawns: Array, p_origin: Vector2, p_m_per_px: floa
 				"id": "lobby", "label": "推开/关闭 主楼大门", "node": ml,
 				"open": false, "angle": 0.0, "target": 0.0,
 				"pos": _px_to_w(781.5, 655.8, 1.4),
+				"hinge": _px_to_w(777, 655.7, 1.16), "side": 1.0, "width": 2.85,
 			})
 	# 2. Main Lobby duty desk bell position
 	bell_pos = _px_to_w(793.5, 643.5, 1.8)
@@ -168,6 +170,7 @@ func reset_basketball() -> void:
 func _mark_discovered(lm: Dictionary) -> void:
 	lm["found"] = true
 	discovered[lm["id"]] = true
+	landmark_found.emit(str(lm["id"]))
 	if audio:
 		audio.play_sfx("discover_chime", -3.0, 1.0)
 	discovery_updated.emit(get_discovered_count(), landmarks.size(), "已探索地标: " + String(lm["name"]))
@@ -207,7 +210,7 @@ func trigger_interact(player_pos: Vector3, camera: Camera3D) -> bool:
 
 	for d in door_nodes:
 		if _door_near(d, player_pos):
-			if d.has("number") and d["open"]:
+			if d.has("hinge") and d["open"]:
 				var hinge: Vector3 = d.hinge
 				var relative := Vector2(player_pos.x - hinge.x, player_pos.z - hinge.z) * float(d.side)
 				if relative.y <= 0.4 and relative.x >= -0.68 and relative.length() < float(d.width)+0.4:

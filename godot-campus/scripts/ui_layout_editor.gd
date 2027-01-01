@@ -29,7 +29,7 @@ var size_val_lbl: Label
 var alpha_slider: HSlider
 var alpha_val_lbl: Label
 var pedal_chk: CheckButton
-var _ui_font: SystemFont
+var _ui_font: Font
 
 
 class GridBackdrop extends Control:
@@ -51,8 +51,7 @@ class GridBackdrop extends Control:
 func setup_editor() -> void:
 	layer = 45
 	visible = false
-	_ui_font = SystemFont.new()
-	_ui_font.font_names = PackedStringArray(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "sans-serif"])
+	_ui_font = preload("res://fonts/CampusUI.otf")
 
 	bg_grid = GridBackdrop.new()
 	bg_grid.set_anchors_preset(Control.PRESET_FULL_RECT)

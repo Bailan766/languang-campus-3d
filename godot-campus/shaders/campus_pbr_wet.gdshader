@@ -29,8 +29,6 @@ uniform bool is_pitch = false;
 uniform bool is_residential = false;
 uniform bool is_architecture = false;
 uniform bool is_side_wing_glass = false;
-uniform float side_wing_x_west = -44.7567;
-uniform float side_wing_x_east = 15.2397;
 uniform sampler2D room_atlas : source_color, filter_linear_mipmap;
 uniform bool has_rooms = false;
 uniform bool is_lamp_bulb = false;
@@ -109,8 +107,8 @@ void fragment() {
 		base *= mix(lush_cool, lush_warm, warm_mix) * (0.84 + 0.26 * blade_fine);
 		raw_r = clamp(0.86 - 0.12 * value_noise(wpos.xz * 0.22), 0.70, 0.94);
 		if (is_pitch) {
-			float mow = smoothstep(-0.22, 0.22, sin(wpos.z * 0.92));
-			base *= mix(0.86, 1.09, mow);
+			float mow = smoothstep(-0.32, 0.32, sin(wpos.z * 0.92 + 0.09 * patch_mid));
+			base *= mix(0.94, 1.045, mow);
 		}
 		spec_val = 0.24;
 	}
@@ -126,7 +124,12 @@ void fragment() {
 		vec3 arch_tint = mix(vec3(1.0), mix(arch_cool, arch_warm, arch_sun), wall_mask * arch_w);
 		base *= arch_tint;
 		if (is_architecture) {
-			base *= mix(0.86, 1.0, smoothstep(0.0, 1.6, wpos.y));
+			// Ground splash collects close to masonry, not on roof slabs or doors.
+			float vertical = 1.0 - smoothstep(0.18, 0.65, abs(wnorm.y));
+			float splash = vertical * (1.0 - smoothstep(0.12, 0.82 + 0.32*det.r, wpos.y));
+			float damp = splash * (0.12 + 0.10*campus_wetness);
+			base *= mix(vec3(1.0),vec3(0.30,0.23,0.13),damp);
+			raw_r = mix(raw_r,0.67,splash*0.35);
 		}
 		env_refl_emission += campus_sky_tint * (1.0 - arch_sun) * wall_mask * (is_architecture ? 0.042 : 0.022) * (1.0 - night * 0.65);
 	}
@@ -191,14 +194,16 @@ void fragment() {
 		vec2 pane_id = floor(frame);
 		vec2 f_uv = fract(frame);
 		if (is_side_wing_glass) {
-			float x_base = wpos.x < 0.0 ? side_wing_x_west : side_wing_x_east;
-			float u_grid = (wpos.x - x_base) / 1.8448;
-			float fl_id = floor((wpos.y - 0.679) / 3.9570);
-			float v_grid = clamp((wpos.y - 0.679 - fl_id * 3.9570) / 1.45, 0.0, 0.9999);
-			frame = vec2(u_grid, fl_id + v_grid);
-			pane_id = vec2(floor(u_grid), fl_id);
-			f_uv = vec2(fract(u_grid), v_grid);
+			// The UV island is one padded atlas tile. Don't draw a second,
+			// world-aligned window grid over rotated or differently sized bays.
+			pane_id = floor(UV * 4.0);
+			f_uv = clamp((fract(UV * 4.0) - .02) / .96, vec2(.0), vec2(1.0));
+			f_uv.y = 1.0 - f_uv.y;
+			base = vec3(.085,.15,.23) * macro_mod;
 		}
+		// Group lights by classroom rather than turning each pane on independently.
+		vec2 bank = floor(vec2(bay.x / 8.2, (wpos.y-0.16) / 3.95));
+		float occupied = hash21(bank + 11.6 * horizontal);
 		float pane = hash21(pane_id);
 		float pane2 = hash21(pane_id + vec2(19.3, 7.1));
 		room_seed = hash21(floor(pane_id * vec2(0.5, 1.0)) + vec2(3.1, 7.7));
@@ -224,7 +229,7 @@ void fragment() {
 		float hit_wall = step(min(tx, ty), tz);
 
 		float cell_idx = min(floor(room_seed * 16.0), 15.0);
-		vec2 cell = vec2(mod(cell_idx, 4.0), floor(cell_idx / 4.0));
+		vec2 cell = is_side_wing_glass ? pane_id : vec2(mod(cell_idx, 4.0), floor(cell_idx / 4.0));
 		vec2 room_uv = clamp(vec2(p_hit.x, 1.0 - p_hit.y), vec2(0.03), vec2(0.97));
 		if (has_rooms) {
 			room = texture(room_atlas, (cell + room_uv) / vec2(4.0, 4.0)).rgb;
@@ -253,7 +258,7 @@ void fragment() {
 		float outer_frame = step(0.94, max(abs(f_uv.x - 0.5) * 2.0, abs(f_uv.y - 0.5) * 2.0));
 		float center_mullion = step(0.965, 1.0 - abs(f_uv.x - 0.5) * 2.0);
 		float transom_bar = step(0.968, 1.0 - abs(f_uv.y - 0.68) * 2.0);
-		float mullion = clamp(max(outer_frame, max(center_mullion, transom_bar)), 0.0, 1.0);
+		float mullion = is_side_wing_glass ? outer_frame : max(outer_frame, max(center_mullion, transom_bar));
 		float frame_sun = smoothstep(-0.2, 0.6, dot(wnorm, sun_d));
 		vec3 frame_col = mix(vec3(0.11, 0.14, 0.19), vec3(0.24, 0.27, 0.32), frame_sun);
 
@@ -263,11 +268,11 @@ void fragment() {
 		base = mix(glass_body, sky_refl * 0.74, fresnel * 0.68 * (1.0 - night * 0.62));
 		base = mix(base, frame_col, mullion * 0.86);
 
-		env_refl_emission += sky_refl * (0.14 + 0.30 * fresnel) * (1.0 - mullion * 0.90) * (1.0 - night * 0.75);
+		env_refl_emission += sky_refl * (0.08 + 0.25 * fresnel) * (1.0 - mullion * 0.90) * (1.0 - night * 0.75);
 		raw_r = mix(mix(0.06, 0.13, pane), 0.44, mullion);
 		glass_metal = mix(0.32, 0.56, mullion);
 		spec_val = mix(0.88, 0.42, mullion);
-		window_light = step(0.32, hash21(pane_id + vec2(41.2, 13.9))) * (1.0 - mullion);
+		window_light = smoothstep(0.32,0.52,occupied) * mix(0.75,1.0,pane2) * (1.0 - mullion);
 	}
 
 	ALBEDO = base;

@@ -272,7 +272,7 @@ func get_clock_str() -> String:
 	return "%02d:%02d" % [h, m]
 
 
-func save_progress() -> void:
+func save_progress() -> bool:
 	var data := {
 		"cash": cash,
 		"respect": respect,
@@ -284,6 +284,9 @@ func save_progress() -> void:
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(data))
+		f.flush()
+		return f.get_error() == OK
+	return false
 
 
 func load_save() -> void:
