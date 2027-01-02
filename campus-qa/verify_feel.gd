@@ -23,6 +23,15 @@ func _run() -> void:
 	game = current_scene
 	check(root.gui_get_focus_owner() == game.title_screen.resume_button,"cover focus")
 	game._enter_campus()
+	if OS.get_environment("CAMPUS_GAMEPLAY_MEDIA") == "1" or ResourceLoader.exists("res://audio/amb_breeze.wav"):
+		check(game.audio.get_child_count() == 16, "campus audio inventory")
+		for player: AudioStreamPlayer in game.audio.get_children():
+			check(player.stream is AudioStreamWAV and player.stream.get_length() > 0, "loaded " + str(player.name))
+			check(player.bus == GameSettings.SFX_BUS, "sound effects bus")
+		for ambience: AudioStreamPlayer in [game.audio.amb_breeze, game.audio.amb_birds, game.audio.amb_rain]:
+			var wave := ambience.stream as AudioStreamWAV
+			check(wave != null and wave.loop_mode == AudioStreamWAV.LOOP_FORWARD and wave.loop_end > wave.loop_begin, "ambient loop")
+			check(ambience.playing == (AudioServer.get_driver_name() != "Dummy"), "audio device playback")
 	var rig: CameraRig = game.rig
 	rig.step_triggered.connect(func(_p, _s, _amount): cues += 1)
 	for hz in [30,60,120]:

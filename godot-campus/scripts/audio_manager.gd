@@ -4,6 +4,7 @@ class_name AudioManager
 ## Adaptive surface footsteps + ambient wind/birds/rain + campus bell/door/basketball SFX.
 
 var muted: bool = false
+var _has_output := false
 var step_players: Dictionary = {}
 var sfx_players: Dictionary = {}
 var amb_breeze: AudioStreamPlayer
@@ -21,6 +22,9 @@ func setup(p_origin: Vector2, p_m_per_px: float) -> void:
 	# v5.0.3: all AudioManager players (footsteps, SFX, ambience) route to the
 	# "SFX" bus so the settings SFX slider controls them; master stacks on top.
 	GameSettings.ensure_buses()
+	# Dummy has no output device. Configure the streams but avoid creating
+	# looping playback objects that cannot drain on a short headless run.
+	_has_output = AudioServer.get_driver_name() != "Dummy"
 	origin_px = p_origin
 	m_per_px = p_m_per_px
 
@@ -56,9 +60,16 @@ func _make_loop_player(path: String, vol_db: float) -> AudioStreamPlayer:
 	p.bus = GameSettings.SFX_BUS
 	p.volume_db = vol_db
 	add_child(p)
-	if st != null:
+	if st != null and _has_output:
 		p.play()
 	return p
+
+
+func _exit_tree() -> void:
+	for player in get_children():
+		if player is AudioStreamPlayer:
+			player.stop()
+			player.stream = null
 
 
 func _load_wav(path: String) -> AudioStream:
@@ -122,7 +133,7 @@ func classify_surface(world_pos: Vector3) -> String:
 
 
 func play_footstep(world_pos: Vector3, sprinting: bool, impact: float = 1.0) -> void:
-	if muted:
+	if muted or not _has_output:
 		return
 	var surf := classify_surface(world_pos)
 	var p: AudioStreamPlayer = step_players.get(surf, null)
@@ -134,7 +145,7 @@ func play_footstep(world_pos: Vector3, sprinting: bool, impact: float = 1.0) -> 
 
 
 func play_sfx(sfx_name: String, vol_offset_db: float = 0.0, pitch: float = 1.0) -> void:
-	if muted:
+	if muted or not _has_output:
 		return
 	var p: AudioStreamPlayer = sfx_players.get(sfx_name, null)
 	if p == null or p.stream == null:

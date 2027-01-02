@@ -105,6 +105,18 @@ func step_npcs(dt: float, ground_fn: Callable, blocked_fn: Callable, eye: Vector
 		if not is_instance_valid(hero):
 			continue
 		var distance_sq := hero.position.distance_squared_to(eye)
+		# Distant walkers keep a contact disc. Only nearby students need
+		# skinned meshes in each directional shadow cascade.
+		var casts: bool = n.get("casts", true)
+		var shadow_range_sq := _full_pose_range_sq * (1.44 if casts else 1.0)
+		var needs_shadow := distance_sq < shadow_range_sq
+		if casts != needs_shadow:
+			if not n.has("casters"):
+				n.casters = hero.current_root.find_children("*", "MeshInstance3D", true, false).filter(
+					func(mesh): return mesh.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+			for mesh: MeshInstance3D in n.casters:
+				mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if needs_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			n.casts = needs_shadow
 		var near_camera := distance_sq < 115.0 * 115.0
 		var just_shown := near_camera and not hero.visible
 		hero.visible = near_camera
