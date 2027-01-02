@@ -1,0 +1,113 @@
+name: Campus · stage v8.3.0
+on:
+  push:
+    branches: [release/v8.3.0]
+    paths: [.github/workflows/campus-publish.yml]
+permissions:
+  actions: read
+  contents: write
+concurrency: campus-v830-draft
+jobs:
+  stage:
+    if: github.repository == 'Bailan766/languang-campus-3d'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    env:
+      BUILD_ID: '53221872149'
+      SOURCE: 'e342927ebdc0292306b0f6de45fb4e525b27bb3d'
+      TAG: v8.3.0
+    steps:
+      - name: Check the tested source, tag and job conclusions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          gh api "$repo/actions/runs/$BUILD_ID" > run.json
+          jq -e '.conclusion=="success" and .head_sha==env.SOURCE and .head_branch=="release/v8.3.0" and .path==".github/workflows/campus-release.yml" and .head_repository.full_name==env.GITHUB_REPOSITORY' run.json
+          gh api "$repo/actions/runs/$BUILD_ID/jobs" | jq -e '([.jobs[]|select(.conclusion=="success").name]|sort)==["android","assemble","macos","playtest","tools","windows","windows-test"]'
+          gh api "$repo/git/matching-refs/tags/$TAG" | jq -e 'all(.[]; .ref != ("refs/tags/"+env.TAG) or .object.sha == env.SOURCE)'
+          gh api "$repo/compare/$SOURCE...$GITHUB_SHA" | jq -e '[.files[].filename]==[".github/workflows/campus-publish.yml"]'
+          gh api "$repo/actions/runs/$BUILD_ID/artifacts" > artifacts.json
+      - name: Verify original GitHub artifact archives and stage packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          mkdir dist
+          for name in macos-universal windows-x64 android-arm64 gameplay-proof; do
+            lookup='.artifacts[]|select(.name==$name and (.expired|not) and .workflow_run.head_sha==env.SOURCE)'
+            id=$(jq -er --arg name "$name" "$lookup|.id" artifacts.json)
+            digest=$(jq -er --arg name "$name" "$lookup|.digest" artifacts.json)
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$name.zip"
+            echo "${digest#sha256:}  $name.zip" | sha256sum -c -
+            unzip -tq "$name.zip"
+          done
+          for pair in 'macos-universal macOS-Universal zip' 'windows-x64 Windows-x64 zip' 'android-arm64 Android-arm64 apk'; do
+            read -r name platform suffix <<< "$pair"
+            file="LanguangCampus-$platform-$TAG.$suffix"
+            test "$(unzip -Z1 "$name.zip")" = "$file"
+            unzip -q "$name.zip" "$file" -d dist
+            unzip -tq "dist/$file"
+            unzip -Z1 "dist/$file" > "$name.list"
+            if grep -Ei '(^|/)(\.\.|\.git|.*portrait.*|.*private.*|.*\.(p12|keystore|jks|log|pass))(/|$)' "$name.list"; then exit 1; fi
+          done
+          grep -Fx LanguangCampus.exe windows-x64.list
+          grep -Fx LanguangCampus.pck windows-x64.list
+          LC_ALL=C grep -aE '^LanguangCampus.app/Contents/MacOS/[^/]+$' macos-universal.list
+          LC_ALL=C grep -aE '^LanguangCampus.app/Contents/Resources/.+\.pck$' macos-universal.list
+          grep -Fx 'assets/data/trackside.json' android-arm64.list
+          grep -E '^lib/arm64-v8a/libgodot[^/]*\.so$' android-arm64.list
+          unzip -q gameplay-proof.zip 'shots/*.webp' 'logs/*.log'
+          for suite in navigation journal exploration feel; do grep -F 'failures=0' "logs/$suite.log"; done
+          grep -F '[Release views] complete' logs/views.log
+          test "$(find shots -name '*.webp' -type f | wc -l)" -eq 19
+          (cd shots && TZ=UTC touch -t 202701010000 *.webp && zip -q -X "../dist/LanguangCampus-Views-$TAG.zip" *.webp)
+          cp shots/02-campus.webp dist/Campus.webp
+          cp shots/10-dusk.webp dist/Dusk.webp
+          (cd dist && sha256sum *.zip *.apk *.webp | tee SHA256SUMS.txt)
+      - name: Assemble and verify the release draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          repo="$GITHUB_REPOSITORY"
+          cat > notes.md <<'NOTES'
+          ## 放学以后
+
+          按 **L** 打开任务手帐，选一站导航。可以先去石桌翻书，再到球台连回三拍，沿东翼连廊走到北端，去旗台取景，最后在田径场跑一次计时折返。顺序由你决定。集齐五枚星章后，手帐里会出现快速回访入口，折返跑保留个人最好成绩。
+
+          ![主楼广场与漫游界面](https://github.com/Bailan766/languang-campus-3d/releases/download/v8.3.0/Campus.webp)
+
+          四层教学楼有 108 间可进教室。校园还包括 23 处公共空间和主楼门厅，新增场边围网、八道跑道标线、旗台、乒乓球桌和带书本的石桌。四套骨骼角色更新了头发、眼睛和衣服细节，首次进入默认穿水手服。
+
+          ### 下载与启动
+
+          - [macOS 通用版](https://github.com/Bailan766/languang-campus-3d/releases/download/v8.3.0/LanguangCampus-macOS-Universal-v8.3.0.zip) 适用于 Apple 芯片和 Intel Mac。解压后打开应用。采用本机临时签名，尚未经过 Apple 公证，首次打开可能出现系统提示。
+          - [Windows x64](https://github.com/Bailan766/languang-campus-3d/releases/download/v8.3.0/LanguangCampus-Windows-x64-v8.3.0.zip) 整包解压后运行 `LanguangCampus.exe`，请将同目录的数据包一起保留。兼容模式使用 `OpenGL.cmd`。本版未做 Windows 发布者签名。
+          - [Android ARM64](https://github.com/Bailan766/languang-campus-3d/releases/download/v8.3.0/LanguangCampus-Android-arm64-v8.3.0.apk) 使用独立的正式签名和应用 ID `com.languang.campus3d.shiguang`。可与旧版并存，两版存档各自独立。
+
+          桌面端用 **WASD** 移动，鼠标转向，**Shift** 冲刺，**E** 互动或上下车，**F2** 地图，**V** 切视角，**U** 换装，**T** 调光，**R** 切换晴雨，**P** 拍照。触屏用左侧摇杆走动，在右侧滑动转向，靠近目标后点交互。
+
+          ![操场黄昏](https://github.com/Bailan766/languang-campus-3d/releases/download/v8.3.0/Dusk.webp)
+
+          [引擎截图合集](https://github.com/Bailan766/languang-campus-3d/releases/download/v8.3.0/LanguangCampus-Views-v8.3.0.zip) · [SHA-256 校验清单](https://github.com/Bailan766/languang-campus-3d/releases/download/v8.3.0/SHA256SUMS.txt) · [源码](https://github.com/Bailan766/languang-campus-3d/commit/e342927ebdc0292306b0f6de45fb4e525b27bb3d) · [构建与测试](https://github.com/Bailan766/languang-campus-3d/actions/runs/53221872149)
+
+          用 Godot 4.4.1 在 Linux 软件渲染环境采集画面。macOS 和 Windows 在各自平台解压并通过无窗口启动检查。Android 已验证发布签名、架构和清单，手机实测帧率待测。
+          NOTES
+          gh release list -R "$repo" --limit 100 --json tagName,isDraft > releases.json
+          if ! jq -e 'any(.[]; .tagName==env.TAG)' releases.json >/dev/null; then
+            gh release create "$TAG" -R "$repo" --draft --target "$SOURCE" --title '蓝光中学 · 拾光 | 放学以后 (v8.3.0)' --notes-file notes.md
+          fi
+          gh release view "$TAG" -R "$repo" --json isDraft,targetCommitish,body,assets > draft.json
+          jq -e '.isDraft and .targetCommitish==env.SOURCE and (.body|contains(env.BUILD_ID))' draft.json
+          for file in dist/*; do
+            if ! jq -e --arg name "${file##*/}" 'any(.assets[]; .name==$name)' draft.json >/dev/null; then
+              gh release upload "$TAG" "$file" -R "$repo"
+            fi
+          done
+          gh release view "$TAG" -R "$repo" --json databaseId,url --jq .url
+          mkdir readback
+          gh release download "$TAG" -R "$repo" -D readback -p '*'
+          diff -qr dist readback
+          (cd readback && sha256sum -c SHA256SUMS.txt)
